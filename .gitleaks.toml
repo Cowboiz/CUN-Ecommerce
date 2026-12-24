@@ -1,0 +1,14 @@
+# Secret scanning: all default Gitleaks rules, plus one exception for one documented example.
+# Verified with Gitleaks 8.30.1. Rules for exceptions: docs/DEVELOPMENT_WORKFLOW.md
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Made-up Idempotency-Key in the checkout example of the API contract"
+targetRules = ["generic-api-key"]
+# All conditions must match: this rule, this file, and a line with exactly this header and value.
+condition = "AND"
+paths = ['''^docs/API_CONTRACT\.md$''']
+regexTarget = "line"
+regexes = ['''^\s*Idempotency-Key: 5a0c7a52-8a55-4a86-9f0e-0a4b8a0f2d11\s*$''']

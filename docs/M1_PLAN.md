@@ -4,7 +4,7 @@ Status: M1 was approved by the owner on 2026-12-24; each task still starts only 
 [ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded only in [TASKS.md](TASKS.md).
 
 M1 contains no business feature. Commands are for PowerShell from the repository root, in a window activated as described in
-[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-02, they describe the intended result and **have not been run**.
+[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 and M1-02, they describe the intended result and **have not been run**.
 
 ## Order
 
@@ -45,9 +45,9 @@ Rollback for every code task: revert its pull request. Only differences are list
 | | |
 |---|---|
 | Prerequisites | M0 baseline commit |
-| Work | `.editorconfig`, pull request template. (`.gitignore` and `.gitattributes` were completed in M0) |
-| Accept when | Editor and Git agree on UTF-8 and LF |
-| Verify | `git ls-files --eol` shows `i/lf` for text files |
+| Work | `.editorconfig`, pull request template, narrow Gitleaks exception for the known false positive. (`.gitignore` and `.gitattributes` were completed in M0) |
+| Accept when | Editor and Git agree on UTF-8 and line endings; Gitleaks reports nothing, but still finds other made-up secrets in the same file |
+| Verify | `git ls-files --eol` shows `i/lf` for text files; `gitleaks git . --redact` |
 
 ## Backend foundation
 
@@ -140,7 +140,7 @@ The status page checks the technical path only. It is not a design for a real sc
 | | |
 |---|---|
 | Prerequisites | M1-06, M1-11; GitHub repository approved and pushed |
-| Work | Parallel backend, frontend, secret, dependency and image jobs; read-only token by default; actions pinned to a commit; Dependabot |
+| Work | Parallel backend, frontend, secret (with `.gitleaks.toml`), dependency and image jobs; read-only token by default; actions pinned to a commit; Dependabot |
 | Accept when | All gates marked M1 in [TESTING_STRATEGY.md](TESTING_STRATEGY.md#3-quality-gates) run; a deliberate failing test blocks a pull request |
 | Verify | `gh pr checks` |
 | Rollback | Revert the workflow. Do not disable a gate to merge |
