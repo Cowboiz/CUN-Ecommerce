@@ -7,7 +7,6 @@ None of these blocks the start of M1.
 | ID | Question | Working assumption | Resolve before |
 |---|---|---|---|
 | OQ-11 | Is the wording of FR-CAT-09, FR-SEL-04 and FR-ADM-05 right? They were derived from the owner's directions | Yes | M3 |
-| OQ-18 | GitHub repository: visibility and licence | Public, all rights reserved | M1-08 (CI) |
 | OQ-17 | Shop name and description are also seller-written public text. Should changing them after approval need review? | Proposed: yes for the name, no for the description | M3 |
 | OQ-15 | Owner registers for the VNPay sandbox | Done by then; a local fake is used otherwise | M6 |
 | OQ-12 | Real settlement policy: who handles COD cash, payout timing, cost of failed deliveries, tax | Simulation under BR-11, BR-12 and BR-17 | M7 |
@@ -27,6 +26,7 @@ None of these blocks the start of M1.
 | OQ-05 | Shipping fee | Configurable flat rate, applied per seller order (BR-16) |
 | OQ-06 | Password reset | In MVP |
 | OQ-07 | Gateway | VNPay sandbox |
+| OQ-18 | GitHub repository | Public at `Cowboiz/CUN-Ecommerce`; no licence at this stage |
 | OQ-09 | What CUN sells | Fashion & Lifestyle first, extensible to others |
 | OQ-10 | Product approval | Required before first publication |
 
@@ -63,5 +63,5 @@ Likelihood and impact: L, M, H.
 | A-02 | One backend instance is enough for MVP |
 | A-03 | VND only, Vietnamese UI only |
 | A-04 | Documentation is in English; learning material is in Vietnamese |
-| A-05 | `D:\CUN-Ecommerce` is a local repository; no remote exists until the owner approves one |
+| A-05 | Development happens on Windows with PowerShell; CI and deployment run on Linux |
 | A-06 | Shipping and commission values used in development are examples, not policy |

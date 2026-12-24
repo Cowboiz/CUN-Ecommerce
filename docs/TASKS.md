@@ -20,14 +20,14 @@ Later milestones are divided into tasks when they become next; see [ROADMAP.md](
 
 **M0 is complete.** Open for later: ADR-0013, OQ-11 and OQ-17 before M3; ADR-0014 before M6.
 
-## M1 — Foundation (not started; needs explicit owner approval)
+## M1 — Foundation (approved 2026-12-24; tasks start one at a time)
 
 Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
 | M1-01 | Repository conventions | TODO | M0 |
-| M1-02 | Install JDK 21 and Node 24, start Docker (owner) | TODO | — |
+| M1-02 | Isolated JDK 21 and Node.js 24, activation script; Docker Engine running | IN REVIEW | — |
 | M1-03 | Spring Boot skeleton | TODO | M1-01, M1-02 |
 | M1-04 | PostgreSQL and Flyway | TODO | M1-03 |
 | M1-05 | Error format, request ID, health | TODO | M1-03 |
@@ -35,5 +35,5 @@ Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
 | M1-07 | React skeleton with design tokens | TODO | M1-01, M1-02 |
 | M1-10 | Test infrastructure | TODO | M1-04, M1-07 |
 | M1-11 | Containers and nginx | TODO | M1-05, M1-10 |
-| M1-08 | CI (needs an approved GitHub repository) | TODO | M1-06, M1-11 |
+| M1-08 | CI | TODO | M1-06, M1-11 |
 | M1-09 | Clean clone check and M1 report | TODO | M1-08 |

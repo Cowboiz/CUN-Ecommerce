@@ -56,7 +56,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Requirements | NFR-06, NFR-08 |
 | Scope | Backend and frontend skeletons, PostgreSQL in Compose, first migration, theme tokens, error format, request ID, health endpoint, CI |
 | Out of scope | Business features, login, production deployment |
-| Dependencies | M0 closed; owner approval; JDK 21 and Node 24 installed |
+| Dependencies | M0 closed; owner approval; isolated JDK 21 and Node.js 24 |
 | Tasks | See [M1_PLAN.md](M1_PLAN.md): Spring Boot with Maven Wrapper; Vite app with design tokens; Compose; Flyway; ProblemDetail handler; Modulith verification; CI; dependency compatibility check |
 | Deliverables | One documented command sequence from clone to running app |
 | Acceptance | A clean clone starts by following README; the page shows backend health through the proxy; CI passes; a deliberate boundary violation fails the build |

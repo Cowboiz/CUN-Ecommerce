@@ -21,6 +21,7 @@ CUN-Ecommerce/
 ├── backend/          Spring Boot application (M1)
 ├── frontend/         React application (M1)
 ├── infrastructure/   Compose files, nginx configuration, backup scripts (M1, M9)
+├── scripts/          Development environment activation and its tests (M1)
 ├── docs/             Documentation, adr/, diagrams/
 ├── .github/          CI workflows, pull request template (M1)
 ├── AGENTS.md         Engineering rules for people and agents
