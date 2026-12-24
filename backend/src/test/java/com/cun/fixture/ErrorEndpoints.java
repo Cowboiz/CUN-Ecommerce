@@ -15,10 +15,12 @@ import jakarta.validation.constraints.Pattern;
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import org.apache.coyote.BadRequestException;
 import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -60,8 +62,22 @@ public class ErrorEndpoints {
     /** Logs the caller in, without a password and without a session. */
     public static final String USER_HEADER = "X-Test-User";
 
-    /** Makes a filter fail, so that the error happens outside Spring MVC. */
+    /** Makes a filter fail, so that the error happens outside Spring MVC. The value says how. */
     public static final String FAIL_HEADER = "X-Test-Fail";
+
+    /** Has a secret in every place where an exception can have text. */
+    static IllegalStateException failure() {
+        var cause = new SQLException("Key (email)=(" + SECRET + "-in-cause) already exists", "23505");
+        cause.addSuppressed(new IllegalArgumentException(SECRET + "-suppressed-in-cause"));
+        var failure = new IllegalStateException("SELECT * FROM account WHERE token = '" + SECRET + "'", cause);
+        failure.addSuppressed(new UnsupportedOperationException(SECRET + "-suppressed"));
+        return failure;
+    }
+
+    private static void startResponse(HttpServletResponse response) throws IOException {
+        response.getWriter().write("part");
+        response.flushBuffer();
+    }
 
     @Bean
     @Order(1)
@@ -85,7 +101,17 @@ public class ErrorEndpoints {
         protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
                 throws ServletException, IOException {
             if (request.getHeader(FAIL_HEADER) != null) {
-                throw new IllegalStateException(SECRET);
+                switch (request.getHeader(FAIL_HEADER)) {
+                    case "io" -> throw new IOException(SECRET, failure());
+                    case "servlet" -> throw new ServletException(SECRET, failure());
+                    case "error" -> throw new AssertionError(SECRET, failure());
+                    case "connection" -> throw new BadRequestException(SECRET, failure());
+                    case "late" -> {
+                        startResponse(response);
+                        throw failure();
+                    }
+                    default -> throw failure();
+                }
             }
             if (request.getHeader(USER_HEADER) != null) {
                 SecurityContextHolder.getContext()
@@ -118,7 +144,14 @@ public class ErrorEndpoints {
 
         @GetMapping("/test/failure")
         void failure() {
-            throw new IllegalStateException("SELECT * FROM account WHERE token = '" + SECRET + "'");
+            throw ErrorEndpoints.failure();
+        }
+
+        /** The status 200 and a part of the body are already sent when it fails. */
+        @GetMapping("/test/late-failure")
+        void lateFailure(HttpServletResponse response) throws IOException {
+            startResponse(response);
+            throw ErrorEndpoints.failure();
         }
 
         @GetMapping("/test/conflict")
@@ -142,7 +175,7 @@ public class ErrorEndpoints {
         @GetMapping("/test/async-failure")
         Callable<List<String>> asyncFailure() {
             return () -> {
-                throw new IllegalStateException(SECRET);
+                throw ErrorEndpoints.failure();
             };
         }
     }

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.servlet.FilterChain;
 import java.io.IOException;
+import org.apache.catalina.connector.ClientAbortException;
+import org.apache.coyote.CloseNowException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,20 +48,34 @@ class RequestIdFilterTests {
         assertThat(MDC.get("requestId")).isNull();
     }
 
-    /** The answer is already on its way. Only a broken connection can tell the client that it is incomplete. */
+    /** Spring Security wraps an Error of its own filters, but other filters are outside. The container would log it raw. */
+    @Test
+    void errorNeverReachesTheContainer() throws Exception {
+        new RequestIdFilter().doFilter(request, response, (req, res) -> {
+            throw new AssertionError("sensitive-value");
+        });
+
+        assertThat(response.getStatus()).isEqualTo(500);
+        assertThat(MDC.get("requestId")).isNull();
+    }
+
+    /** The container closes the connection for this exception. It must not get the original, which it would log. */
     @Test
     void errorAfterTheResponseHasStartedReachesTheContainer() {
         response.setCommitted(true);
 
         assertThatThrownBy(() ->
                         new RequestIdFilter().doFilter(request, response, failing(new IllegalStateException("late"))))
-                .hasMessage("late");
+                .isExactlyInstanceOf(CloseNowException.class)
+                .hasMessage(null)
+                .hasNoCause();
         assertThat(MDC.get("requestId")).isNull();
     }
 
     @Test
     void brokenConnectionReachesTheContainer() {
-        assertThatThrownBy(() -> new RequestIdFilter().doFilter(request, response, failing(new IOException("closed"))))
+        assertThatThrownBy(() ->
+                        new RequestIdFilter().doFilter(request, response, failing(new ClientAbortException("closed"))))
                 .hasMessage("closed");
         assertThat(MDC.get("requestId")).isNull();
     }

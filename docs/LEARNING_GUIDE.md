@@ -401,7 +401,7 @@ Ba cửa ra nhưng chỉ một nơi tạo body, nên client luôn nhận cùng m
 - **Logs:** chuyện gì đã xảy ra với request này. **Metrics:** bao nhiêu request lỗi trong 5 phút qua. **Traces:** request chậm ở chặng nào.
 - **Trong CUN:** đã có logs. Chưa có metrics và traces.
 
-**14. Vì sao không log mật khẩu, không gửi stack trace?**
+**14. Vì sao không log mật khẩu, không gửi stack trace?** (xem thêm phần *Log exception an toàn* ở dưới)
 - **Log** được sao chép tới nhiều nơi, giữ lâu và nhiều người đọc được. Mật khẩu vào log coi như đã lộ.
 - **Stack trace** cho kẻ tấn công biết thư viện, phiên bản và cấu trúc code. Client chỉ cần `requestId`; người vận hành dùng nó để tìm chi tiết.
 
@@ -420,5 +420,47 @@ Ba cửa ra nhưng chỉ một nơi tạo body, nên client luôn nhận cùng m
 - **Cố ý phá code:** bỏ dọn MDC, trả `error.getMessage()`, tắt CSRF. Test nào vẫn xanh thì test đó chưa kiểm tra gì.
 
 - **Đánh đổi:** mỗi request có một dòng log, tốn chỗ hơn nhưng luôn trả lời được "request này có tới server không?".
+
+### Log exception an toàn (M1-05.1)
+
+Bản đầu của M1-05 trả response sạch, nhưng `log.error("Request failed", error)` vẫn ghi nguyên câu SQL kèm token vào log. Review đã phát hiện điều này.
+
+**Response an toàn khác log an toàn thế nào?**
+- Response đi tới **một** client không đáng tin. Log đi tới **nhiều** nơi: file, hệ thống tìm kiếm, bản sao lưu, màn hình của nhiều người, và được giữ lâu.
+- Hai đường này độc lập. Che ở response không che gì ở log, nên phải test riêng từng đường.
+
+**Vì sao message có thể chứa secret?**
+- Message do người viết code hoặc thư viện ghép từ dữ liệu lúc chạy. PostgreSQL viết `Key (email)=(an@example.com) already exists`; thư viện JSON trích đoạn body bị lỗi.
+- Không có cách nào nhìn một chuỗi mà biết chắc nó có nhạy cảm hay không. Vì vậy CUN bỏ hẳn message, không dùng regex để tìm và che. Regex chỉ bắt được dạng mà ai đó đã nghĩ tới.
+
+**Bên trong một `Throwable`**
+
+| Phần | Là gì | Đến từ | Ghi log? |
+|---|---|---|---|
+| Class | Loại lỗi | Code | Có |
+| Stack frames | Class, method, số dòng đã đi qua | Code | Có |
+| Message | Câu mô tả | **Dữ liệu lúc chạy** | Không |
+| Cause | Lỗi gốc, cũng là một `Throwable` đầy đủ | — | Chép lại theo cùng quy tắc |
+| Suppressed | Lỗi phụ, ví dụ khi đóng tài nguyên trong `try-with-resources` | — | Chép lại theo cùng quy tắc |
+
+Đây là một **cây**: che message ở gốc mà quên cause thì vẫn lộ. [LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java) đi hết cây đó.
+
+**Cân bằng với việc tìm lỗi**
+- Giữ mọi thứ đến từ code: loại lỗi, dòng code, chuỗi nguyên nhân. Thêm SQLState, vì `23505` cho biết là trùng dữ liệu mà không nói dữ liệu nào.
+- Mất: giá trị cụ thể đã gây lỗi. Dùng request ID để biết request nào, rồi tái hiện bằng test.
+
+**Vì sao Gitleaks không thay được test này?**
+- Gitleaks đọc **file trong Git**. Token của khách chỉ tồn tại lúc chương trình chạy và chưa bao giờ nằm trong Git.
+- Test đặt một secret giả vào exception, chạy ứng dụng thật, rồi tìm nó trong log.
+
+**Bài học từ chính test cũ:** test đã thấy secret trong log, và tôi thêm một ngoại lệ cho nó thay vì sửa. Ngoại lệ trong một test bảo mật thường chính là chỗ có lỗi.
+
+**Còn những đường khác:** Spring và Tomcat cũng tự ghi exception mà chúng nhận được, ví dụ khi response đã gửi dở. Sửa hai câu `log.error` là chưa đủ; phải thử từng đường rồi đọc log.
+
+- **Phỏng vấn:** "Em không cố lọc secret khỏi message, em không ghi message. Em chỉ giữ phần đến từ code. Em cũng biết giới hạn: thư viện vẫn có thể tự ghi log, nên cơ chế này không bảo vệ được tất cả."
+
+**Tự kiểm tra:** nếu ai đó viết `log.warn("Login failed for {}", email)` trong một service, cơ chế này có che được không? Vì sao?
+
+### Câu hỏi cuối mục
 
 **Tự kiểm tra:** ở M2, đăng nhập sai mật khẩu nên trả mã nào, và `detail` không được tiết lộ điều gì? Nếu dùng `@Async` để gửi email, dòng log của nó có request ID không, vì sao?

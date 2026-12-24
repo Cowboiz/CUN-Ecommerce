@@ -98,7 +98,7 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     protected ResponseEntity<Object> handleExceptionInternal(
             Exception error, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         if (status.is5xxServerError()) {
-            log.error("Request failed", error);
+            log.error("Request failed", LoggableException.of(error));
         }
         return respond(
                 error, Problems.create(status, ((ServletWebRequest) request).getRequest()), headers, status, request);
@@ -113,6 +113,11 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     private ResponseEntity<Object> respond(
             Exception error, ProblemDetail problem, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        var response = ((ServletWebRequest) request).getResponse();
+        if (response != null && response.isCommitted()) {
+            // Too late for an error response. Spring would do the same, but quote the exception in the log.
+            return null;
+        }
         var all = new HttpHeaders(headers);
         // Set explicitly, so that the error is sent even if the client accepts only other formats.
         all.setContentType(MediaType.APPLICATION_PROBLEM_JSON);

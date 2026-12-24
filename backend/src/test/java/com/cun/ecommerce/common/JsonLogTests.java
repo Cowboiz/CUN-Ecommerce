@@ -24,6 +24,9 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class JsonLogTests {
 
+    private static final List<String> FAILURES =
+            List.of("json-log-failure", "json-log-async-failure", "json-log-filter-failure");
+
     @Test
     void everyLineIsOneJsonObjectWithTheRequestId(@TempDir Path directory) throws Exception {
         var output = SeparateProcess.outputOf(Application.class, directory, "nodb");
@@ -47,18 +50,18 @@ class JsonLogTests {
             assertThat(completion.toString()).doesNotContain(ErrorEndpoints.SECRET);
         });
 
-        // Tomcat reports such requests itself, once per process, and would quote them. Exceptions are the exception:
-        // their messages stay in the log, because without them nobody could find the cause.
-        assertThat(entries.stream()
-                        .filter(entry -> !entry.path("requestId").asString("").equals("json-log-failure"))
-                        .map(JsonNode::toString))
-                .noneMatch(entry -> entry.contains(ErrorEndpoints.SECRET));
+        // No exceptions to this rule. Also covers requests that Tomcat cannot read: it would quote them, once per
+        // process.
+        assertThat(output).doesNotContain(ErrorEndpoints.SECRET);
 
         // The stack trace has many lines, but stays inside one object.
-        assertThat(of("json-log-failure", entries)).hasSize(2).first().satisfies(error -> {
-            assertThat(error.at("/log/level").asString()).isEqualTo("ERROR");
-            assertThat(error.at("/error/stack_trace").asString()).contains("IllegalStateException", "\n");
-        });
+        for (var id : FAILURES) {
+            assertThat(of(id, entries)).as(id).hasSize(2).first().satisfies(error -> {
+                assertThat(error.at("/log/level").asString()).isEqualTo("ERROR");
+                assertThat(error.at("/error/stack_trace").asString())
+                        .contains("IllegalStateException", "java.sql.SQLException", "ErrorEndpoints.failure(", "\n");
+            });
+        }
     }
 
     @Test
@@ -77,7 +80,12 @@ class JsonLogTests {
                 .singleElement()
                 .asString()
                 .contains(" INFO ", "GET /test/ok 200 ");
-        assertThat(output).doesNotContain("{\"@timestamp\"");
+        assertThat(output).doesNotContain("{\"@timestamp\"", ErrorEndpoints.SECRET);
+        for (var id : FAILURES) {
+            assertThat(output.lines().filter(line -> line.contains(" ERROR ") && line.contains("[" + id + "]")))
+                    .hasSize(1);
+        }
+        assertThat(output).contains("java.lang.IllegalStateException", "at com.cun.fixture.ErrorEndpoints.failure(");
     }
 
     private static List<JsonNode> of(String requestId, List<JsonNode> entries) {
@@ -86,7 +94,7 @@ class JsonLogTests {
                 .toList();
     }
 
-    /** Starts the application, sends two requests and stops. */
+    /** Starts the application, sends requests and stops. */
     static class Application {
 
         public static void main(String[] arguments) throws IOException {
@@ -104,6 +112,8 @@ class JsonLogTests {
                 var api = new ApiClient(port);
                 api.get("/test/ok?token=" + ErrorEndpoints.SECRET, "X-Request-ID", "json-log-ok");
                 api.get("/test/failure", "X-Request-ID", "json-log-failure");
+                api.get("/test/async-failure", "X-Request-ID", "json-log-async-failure");
+                api.get("/test/ok", "X-Request-ID", "json-log-filter-failure", ErrorEndpoints.FAIL_HEADER, "runtime");
             }
         }
 

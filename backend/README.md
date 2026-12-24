@@ -49,7 +49,21 @@ INFO ... [6f784401-f482-4e3f-b996-3bf80f566aec] ...RequestIdFilter : GET /api/v1
 `spring-boot:run` logs readable text. The packaged JAR logs one JSON object per line, for log collectors.
 Threads that the application starts itself have no request ID.
 
-Never put a password, token or personal data into a log or exception message.
+The log of a 5xx shows classes and code lines, but no exception message, because a message can contain personal data or secrets
+([why](../docs/SECURITY.md#6-implemented-baseline)):
+
+```text
+ERROR ... [6f784401-...] ...GlobalExceptionHandler : Request failed
+com.cun.ecommerce.common.LoggableException: java.lang.IllegalStateException
+    at com.cun.ecommerce.order.internal.OrderService.place(OrderService.java:71)
+Caused by: com.cun.ecommerce.common.LoggableException: java.sql.SQLException (SQLState 23505)
+```
+
+Start with the first line of `com.cun` in the last `Caused by`. [SQLState codes](https://www.postgresql.org/docs/18/errcodes-appendix.html) name the
+kind of database error. If that is not enough, reproduce the error in a test, where the original exception is visible.
+
+To log an exception yourself, use `LoggableException.of(error)`, never the exception or its message. This covers only what
+goes through it, so never put a password, token or personal data into any log statement.
 
 ## Database settings
 

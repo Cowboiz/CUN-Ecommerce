@@ -11,6 +11,8 @@ import java.util.Collections;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import org.apache.coyote.BadRequestException;
+import org.apache.coyote.CloseNowException;
 import org.apache.tomcat.util.http.InvalidParameterException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +37,7 @@ public class RequestIdFilter extends OncePerRequestFilter {
 
     private static final String ID_ATTRIBUTE = RequestIdFilter.class.getName() + ".id";
     private static final String START_ATTRIBUTE = RequestIdFilter.class.getName() + ".start";
+    private static final String ABORTED_ATTRIBUTE = RequestIdFilter.class.getName() + ".aborted";
     private static final Pattern ACCEPTED = Pattern.compile("[A-Za-z0-9_-]{8,64}");
     private static final Logger log = LoggerFactory.getLogger(RequestIdFilter.class);
 
@@ -46,6 +49,10 @@ public class RequestIdFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        if (request.getAttribute(ABORTED_ATTRIBUTE) != null) {
+            // The container tries to add its error page to a response that is half sent. Then it closes the connection.
+            return;
+        }
         var firstDispatch = requestId(request) == null;
         if (firstDispatch) {
             request.setAttribute(ID_ATTRIBUTE, chooseId(request));
@@ -56,19 +63,11 @@ public class RequestIdFilter extends OncePerRequestFilter {
             response.setHeader(HEADER, requestId(request));
             try {
                 chain.doFilter(request, response);
-            } catch (InvalidParameterException error) {
-                // Parameters that cannot be decoded: a mistake of the client. The exception quotes them, so no log.
-                if (response.isCommitted()) {
-                    throw error;
-                }
-                response.sendError(error.getErrorCode());
-            } catch (ServletException | RuntimeException error) {
-                // Failed outside a controller. Logged here, because the container would do it after the ID is removed.
-                log.error("Request failed outside a controller", error);
-                if (response.isCommitted()) {
-                    throw error;
-                }
-                response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            } catch (BadRequestException error) {
+                // The connection broke or the body is not valid HTTP. The container answers this without an error log.
+                throw error;
+            } catch (ServletException | IOException | RuntimeException | Error error) {
+                answerFailure(error, request, response);
             }
             // Once per request: not before an async request has its result, and not again for its error page. The error
             // page is the first dispatch when the container itself rejects a request, such as TRACE.
@@ -94,6 +93,23 @@ public class RequestIdFilter extends OncePerRequestFilter {
         return sent.size() == 1 && ACCEPTED.matcher(sent.getFirst()).matches()
                 ? sent.getFirst()
                 : UUID.randomUUID().toString();
+    }
+
+    /** Handles what no controller advice can see. Never passed on, because the container would log it with its message. */
+    private static void answerFailure(Throwable error, HttpServletRequest request, HttpServletResponse response)
+            throws IOException {
+        if (error instanceof InvalidParameterException parameter && !response.isCommitted()) {
+            // Parameters that cannot be decoded: a mistake of the client.
+            response.sendError(parameter.getErrorCode());
+            return;
+        }
+        log.error("Request failed outside a controller", LoggableException.of(error));
+        if (response.isCommitted()) {
+            // A part is already sent. Only a broken connection can tell the client that the rest is missing.
+            request.setAttribute(ABORTED_ATTRIBUTE, true);
+            throw new CloseNowException();
+        }
+        response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
     }
 
     private static void logCompletion(HttpServletRequest request, HttpServletResponse response) {
