@@ -1,0 +1,104 @@
+# Technology Stack
+
+Versions checked on **2026-12-24** against Maven Central, the npm registry, endoflife.date and official docs.
+The owner accepted the technologies on 2026-12-24. **That does not approve each version**: rows below give the proposed
+version, and section "Compatibility" separates what was checked from what only an M1 build can prove.
+
+## Backend
+
+| Technology | Version | Status | Why |
+|---|---|---|---|
+| Java | 21 LTS | Accepted | Baseline from the brief. Spring Boot 4.2 supports Java 17–27. See ADR-0004 for Java 25 |
+| Spring Boot | 4.2.x (4.2.1) | Accepted | Newest supported line; 4.0 support ends 2026-12-31, 3.5 already ended |
+| Maven Wrapper | Maven 3.9.x | Accepted | Boot needs 3.6.3 or later; wrapper gives everyone the same version |
+| Spring Web MVC, Validation, Data JPA (Hibernate 7.4), Security 7.2 | Managed by Boot | Accepted | Standard, well-documented stack |
+| Spring Session JDBC | Managed by Boot | Proposed | Sessions survive a redeploy without adding Redis |
+| Flyway | Managed by Boot (12.11) | Accepted | Versioned schema changes. Do not override with 13.x |
+| springdoc-openapi | 3.3.x | Accepted | OpenAPI and Swagger UI; 3.3.1 is built on Boot 4.2.0 |
+| Spring Mail | Managed by Boot | Proposed, for the accepted password reset | SMTP is provider-neutral; no vendor library |
+| Spring Modulith | 2.2.x, test scope | Accepted | Fails the build on cycles or access to module internals |
+
+Do not set versions for anything Spring Boot manages. **Not adopted:** Lombok (records and explicit code are better
+for learning), MapStruct (hand-written mapping is enough at this size).
+
+## Database
+
+| Technology | Version | Status | Why |
+|---|---|---|---|
+| PostgreSQL | 18 | Accepted | Mature and supported to 2030-11. Version 19 is only one month old; reconsider after a few minor releases |
+
+## Frontend
+
+| Technology | Version | Status | Responsibility |
+|---|---|---|---|
+| Node.js | 24 LTS | Proposed | Build tool runtime |
+| React | 19 | Accepted | UI |
+| TypeScript | **6.0.x, not 7** | Accepted | `typescript-eslint` 8.77 accepts only versions below 6.1 |
+| Vite | 8 | Accepted | Dev server and build |
+| React Router | 8 | Proposed | Routing |
+| TanStack Query | 5 | Proposed | Server state: caching, refetching, mutations |
+| React Hook Form + Zod | 7 / 4 | Proposed | Complex forms, such as variant editing |
+| Tailwind CSS | 4 | Proposed | Styling |
+| `@hey-api/openapi-ts` | 0.99, exact pin | Proposed | API types and client from OpenAPI. Still pre-1.0. `openapi-typescript` declares TypeScript 5 only |
+| Lucide (`lucide-react`) | 1.x | Proposed | Icons, imported one by one |
+| Inter (`@fontsource-variable/inter`) | 5.x | Proposed | Self-hosted font with Vietnamese subset |
+
+No global state library: server data belongs to TanStack Query, and little else is shared.
+
+## Testing and quality
+
+| Area | Tools |
+|---|---|
+| Backend | JUnit 6 and Mockito 5 (both managed by Boot), Spring Boot Test, Testcontainers 2 |
+| Frontend | Vitest 5, Testing Library, MSW 3 |
+| End to end | Playwright |
+| Static checks | Spotless (Java formatting), ESLint, Prettier, `tsc` |
+| Supply chain | Dependabot, Trivy, Gitleaks |
+
+The brief lists JUnit 5. Spring Boot 4.2 manages JUnit 6, whose Jupiter programming model is the same, so it is used
+instead of forcing an older version.
+
+## Infrastructure
+
+Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit catches email in development (Proposed).
+
+## Compatibility
+
+| Combination | Verified from published metadata or documentation | Needs the M1 build |
+|---|---|---|
+| Spring Boot 4.2 and Java 21 | Documentation: Java 17–27 | Compile and run |
+| Spring Boot 4.2 and Maven 3.9 | Documentation: 3.6.3 or later | Wrapper build |
+| Spring Modulith 2.2.0 and Boot 4.2 | Its published POM depends on Boot 4.2.0 and ArchUnit 1.5.1 | Verification test, including a deliberate violation |
+| springdoc 3.3.1 and Boot 4.2 | Its parent POM is Boot 4.2.0 | OpenAPI document is produced |
+| Hibernate 7.4, Security 7.2, Session, JUnit 6, Testcontainers 2 | Versions managed together by Boot 4.2.1 | Context start and one database test |
+| Flyway 12.11 and PostgreSQL 18 | **Not confirmed** from documentation | Migration on a PostgreSQL 18 container; fallback PostgreSQL 17 |
+| React 19, Vite 8, React Router 8, TanStack Query 5, React Hook Form 7 | Peer dependency ranges match | Install and build |
+| TypeScript 6.0 and `typescript-eslint` 8.77 | Range is below 6.1 | Lint and type check |
+| Vitest 5, MSW 3 and Vite 8 | Peer ranges match | Test run |
+
+## Optional technologies: not included
+
+| Technology | Condition for adding it |
+|---|---|
+| Redis | More than one backend instance, or a measured read bottleneck |
+| Object storage | Host has no persistent disk, or image volume outgrows it |
+| Message queue | Work must survive a restart and cannot use a database table |
+| Search engine | PostgreSQL search misses NFR-02 or relevance needs |
+| Extra monitoring | Logs and Actuator metrics cannot answer an actual incident |
+
+## Developer machine gaps (observed 2026-12-24)
+
+| Tool | Found | Needed |
+|---|---|---|
+| JDK | OpenJDK 24.0.1 in `.jdks` (end of life) and the runtime inside IntelliJ (25); none on PATH, no `JAVA_HOME` | JDK 21 |
+| Maven | Not installed | Not needed: the wrapper downloads it |
+| Node.js | 22.16.0 | 24 LTS. React Router 8 needs at least 22.22.0 |
+| Docker | CLI 28.2.2, Compose 2.37.1; engine stopped | Start Docker Desktop. Its data is on C:, which has 21 GB free |
+| Git, GitHub CLI | Present | — |
+
+## References
+
+- [Spring Boot system requirements](https://docs.spring.io/spring-boot/system-requirements.html)
+- [Spring Boot support dates](https://endoflife.date/spring-boot) · [PostgreSQL support dates](https://endoflife.date/postgresql)
+- [Spring Security: CSRF for single-page applications](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
+- [VNPay PAY integration](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html)

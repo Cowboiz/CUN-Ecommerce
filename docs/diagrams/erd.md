@@ -1,0 +1,151 @@
+# Entity Relationship Diagram
+
+Logical model; not implemented. Only key columns are shown; full constraints are in
+[DATABASE_DESIGN.md](../DATABASE_DESIGN.md#2-tables).
+
+```mermaid
+erDiagram
+    user_account ||--|{ user_role : has
+    user_account ||--o{ address : saves
+    user_account ||--o| shop : owns
+    user_account ||--o{ cart_item : holds
+    user_account ||--o{ customer_order : places
+    category |o--o{ category : contains
+    category ||--o{ category_attribute : defines
+    user_account ||--o{ password_reset_token : requests
+    user_account |o--o{ audit_log : acts_in
+    product ||--o{ product_status_history : reviewed_in
+    category ||--o{ product : classifies
+    shop ||--o{ product : sells
+    product ||--o{ product_option : defines
+    product_option ||--|{ product_option_value : lists
+    category_attribute |o--o{ product_option : controls
+    product_option_value |o--o{ product_image : pictured_by
+    product_option_value |o--o{ product_variant : first_value
+    product_option_value |o--o{ product_variant : second_value
+    product ||--|{ product_variant : offers
+    product ||--o{ product_image : shows
+    product_variant ||--o| inventory_item : stocked_as
+    product_variant ||--o{ stock_movement : records
+    product_variant ||--o{ cart_item : in
+    product_variant ||--o{ order_item : bought_as
+    customer_order ||--|{ seller_order : splits_into
+    shop ||--o{ seller_order : fulfils
+    seller_order ||--|{ order_item : contains
+    seller_order ||--|{ order_status_history : logs
+    customer_order ||--o| payment : paid_by
+    payment ||--o{ payment_attempt : tries
+    payment_attempt ||--o{ refund : returned_by
+    seller_order |o--o{ refund : concerns
+
+    user_account {
+        uuid id PK
+        text email UK
+        text password_hash
+        text status
+    }
+    password_reset_token {
+        uuid id PK
+        uuid user_id FK
+        text token_hash UK
+        timestamptz expires_at
+        timestamptz used_at
+    }
+    category_attribute {
+        uuid id PK
+        uuid category_id FK
+        text code
+        text type
+        boolean required
+        boolean variant_option
+    }
+    shop {
+        uuid id PK
+        uuid owner_user_id FK
+        text slug UK
+        text status
+    }
+    product {
+        uuid id PK
+        uuid shop_id FK
+        uuid category_id FK
+        jsonb attributes
+        text moderation_status
+        text listing_status
+        int content_revision
+        int approved_content_revision
+        bigint version
+    }
+    product_option {
+        uuid id PK
+        uuid product_id FK
+        uuid category_attribute_id FK
+        text name
+    }
+    product_option_value {
+        uuid id PK
+        uuid product_option_id FK
+        text code
+        text label
+    }
+    product_variant {
+        uuid id PK
+        uuid product_id FK
+        uuid option1_value_id FK
+        uuid option2_value_id FK
+        text sku
+        bigint price_vnd
+    }
+    inventory_item {
+        uuid variant_id PK
+        int on_hand
+        int reserved
+    }
+    customer_order {
+        uuid id PK
+        text order_code UK
+        uuid customer_id FK
+        text payment_method
+        text idempotency_key
+        bigint total_vnd
+    }
+    seller_order {
+        uuid id PK
+        uuid customer_order_id FK
+        uuid shop_id FK
+        text status
+        int commission_rate_bps
+        bigint commission_vnd
+        timestamptz delivered_at
+        timestamptz cod_collected_at
+    }
+    order_item {
+        uuid id PK
+        uuid seller_order_id FK
+        uuid variant_id FK
+        text product_name
+        bigint unit_price_vnd
+        int quantity
+    }
+    payment {
+        uuid id PK
+        uuid customer_order_id FK
+        text provider
+        bigint amount_vnd
+        text status
+        timestamptz expires_at
+    }
+    payment_attempt {
+        uuid id PK
+        uuid payment_id FK
+        text gateway_ref UK
+        text status
+    }
+    refund {
+        uuid id PK
+        uuid payment_attempt_id FK
+        uuid seller_order_id FK
+        bigint amount_vnd
+        text status
+    }
+```

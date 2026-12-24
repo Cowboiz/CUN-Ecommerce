@@ -1,0 +1,27 @@
+# CUN E-commerce
+
+A multi-vendor marketplace, starting with Fashion & Lifestyle, designed for Spring Boot, React and PostgreSQL.
+
+> **Status: M0 (architecture and planning) is complete. M1 has not started.** This repository contains design documents only.
+> There is no application to run yet.
+
+## Planned highlights
+
+- Modular monolith with automatically verified module boundaries
+- Stock reservation designed to prevent overselling
+- One checkout split across several shops, protected against duplicate requests
+- Sandbox payment confirmed only by signed server-to-server messages
+- Reviewed products, with categories that can grow beyond fashion
+
+These are design goals, not finished features.
+
+## Start here
+
+1. [Project overview and document map](docs/PROJECT_OVERVIEW.md)
+2. [Requirements](docs/REQUIREMENTS.md) and [open questions](docs/RISK_REGISTER.md)
+3. [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/adr/README.md)
+4. [Checkout and payment](docs/CHECKOUT_AND_PAYMENT.md)
+5. [UI/UX direction](docs/UI_UX_GUIDELINES.md) and [design system](docs/DESIGN_SYSTEM.md)
+6. [Roadmap](docs/ROADMAP.md), [task status](docs/TASKS.md) and [M1 plan](docs/M1_PLAN.md)
+
+Contributors and AI agents follow [AGENTS.md](AGENTS.md). Setup instructions will be added in M1.

@@ -1,0 +1,228 @@
+# API Contract
+
+Status: standards **Accepted**, endpoints **Proposed**. **No endpoint is implemented or tested.** Once a milestone ships, the
+generated OpenAPI document is the authority for its endpoints, and this file keeps the standards and the plan.
+
+## 1. Standards
+
+| Topic | Rule |
+|---|---|
+| Base path | `/api/v1`. A new version only for breaking changes; adding optional fields is not breaking |
+| Naming | Plural nouns, kebab-case paths, camelCase JSON |
+| Actions | A state change with business rules is a sub-resource: `POST /seller/orders/{id}/ship`. A free-form `PATCH status` would bypass intent |
+| Methods | GET reads (except the VNPay IPN, whose method VNPay fixes), POST creates or acts, PUT replaces, PATCH updates part, DELETE removes |
+| IDs and time | UUID strings; ISO 8601 UTC |
+| Money | Integer VND, field suffix `Vnd` |
+| Authentication | Session cookie; `X-XSRF-TOKEN` header on every unsafe method ([SECURITY.md](SECURITY.md)) |
+
+### Status codes
+
+| Code | Use |
+|---|---|
+| 200 / 201 / 204 | Success / created with `Location` / no body |
+| 400 | Malformed or invalid input |
+| 401 / 403 | Not logged in / wrong role or CSRF failure |
+| 404 | Missing, **or owned by someone else**, so existence is not revealed |
+| 409 | Conflicts with current state: stock, price, transition, duplicate |
+| 413 / 415 / 429 | Upload too large / wrong type / too many requests |
+| 500 | Unexpected; no internal details |
+
+### Errors
+
+RFC 9457 `application/problem+json`, natively supported by Spring (`ProblemDetail`), with a stable `code`:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Conflict",
+  "status": 409,
+  "detail": "Some items are no longer available.",
+  "code": "OUT_OF_STOCK",
+  "requestId": "01JFX2M7",
+  "items": [{ "variantId": "0193f0a1-0000-7000-8000-000000000001", "available": 1 }]
+}
+```
+
+Validation errors use `VALIDATION_FAILED` and `errors: [{ "field": "quantity", "message": "..." }]`.
+The frontend decides by `code`, never by text.
+
+### Lists
+
+`?page=0&size=20&sort=createdAt,desc`; size is at most 100; sort fields are on an allowlist; ID is always the final
+sort key so paging is stable.
+
+```json
+{ "items": [], "page": 0, "size": 20, "totalItems": 0, "totalPages": 0 }
+```
+
+Offset paging is simple and supports page numbers. Its weakness is very deep pages, which is acceptable at this size.
+
+### Idempotency
+
+`POST /checkout` requires an `Idempotency-Key` header (UUID created when the checkout page opens). The same key and
+body returns the existing order with 200; the same key with another body returns 409.
+
+## 2. Planned endpoints
+
+Access: Public, User (any logged-in account), Seller (own shop, which must be active: otherwise 403 `SHOP_SUSPENDED`), Admin.
+
+### M2 — Identity
+| Endpoint | Access | Requirement |
+|---|---|---|
+| `POST /auth/register` | Public | FR-ID-01 |
+| `POST /auth/login`, `POST /auth/logout` | Public, User | FR-ID-02 |
+| `GET /auth/me` | Public; 401 when not logged in. Also issues the CSRF cookie | FR-ID-02 |
+| `POST /auth/password-reset-requests` | Public; always 202 | FR-ID-05 |
+| `POST /auth/password-resets` | Public; token in the body | FR-ID-05 |
+| `PATCH /me`, `PUT /me/password` | User | FR-ID-03 |
+| `GET, POST /me/addresses`; `PUT, DELETE /me/addresses/{id}` | User | FR-ID-04 |
+
+### M3 — Sellers and catalog
+| Endpoint | Access | Requirement |
+|---|---|---|
+| `POST /shop-applications` | User | FR-SEL-01 |
+| `GET /seller/shop` | Applicant or owner, any status | FR-SEL-01 |
+| `PATCH /seller/shop` | Seller | FR-SEL-01 |
+| `GET /admin/shops`; `POST /admin/shops/{id}/approve`, `/reject`, `/suspend`, `/reinstate` | Admin | FR-SEL-02 |
+| `GET /shops/{slug}` | Public | FR-SEL-03 |
+| `GET /categories` | Public | FR-CAT-01 |
+| `POST /admin/categories`; `PUT, DELETE /admin/categories/{id}` | Admin | FR-CAT-01 |
+| `GET /categories/{id}/attributes`; `PUT /admin/categories/{id}/attributes` | Public, Admin | FR-CAT-09 |
+| `GET, POST /seller/products`; `GET, PUT /seller/products/{id}`; `POST /seller/products/{id}/variants`; `PATCH /seller/products/{id}/variants/{variantId}` (price, SKU, active); `POST /seller/products/{id}/submit`, `/withdraw`, `/list`, `/unlist`, `/archive` | Seller | FR-CAT-02, FR-CAT-03, FR-CAT-08 |
+| `GET /admin/products?moderationStatus=`; `GET /admin/products/{id}`; `POST /admin/products/{id}/approve`, `/reject`, `/suspend`, `/reinstate` | Admin | FR-CAT-08, FR-ADM-02 |
+| `GET /media/{imageId}` | Public if the product is visible; otherwise owner and Admin; else 404 | FR-CAT-04, FR-CAT-05 |
+| `POST /seller/products/{id}/images`; `PATCH /seller/products/{id}/images/{imageId}` (alt text, linked value); `PUT /seller/products/{id}/images/order`; `DELETE /seller/products/{id}/images/{imageId}` | Seller | FR-CAT-04 |
+| `GET /products?q=&category=&shop=&minPriceVnd=&maxPriceVnd=` | Public | FR-CAT-06 |
+| `GET /products/{slug}` | Public | FR-CAT-05 |
+
+### M4 — Inventory and cart
+| Endpoint | Access | Requirement |
+|---|---|---|
+| `GET /availability?variantIds=` | Public | FR-CAT-05 |
+| `GET /seller/inventory`; `POST /seller/inventory/{variantId}/adjustments`; `GET /seller/inventory/{variantId}/movements` | Seller | FR-INV-01, FR-INV-03 |
+| `GET /cart`; `POST /cart/items`; `PATCH, DELETE /cart/items/{variantId}` | User | FR-CART-01, FR-CART-02 |
+
+FR-INV-02 (reserve, release, deduct) has no endpoint: only the `order` module calls these operations, inside its transactions.
+
+### M5 — Checkout and orders
+| Endpoint | Access | Requirement |
+|---|---|---|
+| `POST /checkout/preview` | User | FR-ORD-04, FR-SHP-01 |
+| `POST /checkout` | User | FR-ORD-01 to FR-ORD-04, FR-PAY-01, FR-SET-01 |
+| `GET /orders`, `GET /orders/{id}` | User | FR-ORD-05 |
+| `POST /orders/{id}/cancel` (unpaid, whole order) | User | FR-ORD-06 |
+| `POST /orders/{id}/seller-orders/{sellerOrderId}/cancel` | User | FR-ORD-06 |
+| `GET /seller/orders`, `GET /seller/orders/{id}` | Seller | FR-ORD-07 |
+| `POST /seller/orders/{id}/confirm`, `/cancel`, `/ship`, `/deliver`, `/fail-delivery` | Seller | FR-ORD-07, FR-SHP-02 |
+| `POST /seller/orders/{id}/cod-collection` | Seller | FR-PAY-07 |
+| `POST /admin/seller-orders/{id}/cancel`, `/deliver`, `/fail-delivery`, `/cod-collection` | Admin, for open orders of suspended shops (BR-03); cancel for any shop (BR-08) | FR-ORD-07 |
+
+### M6 — Payment
+| Endpoint | Access | Requirement |
+|---|---|---|
+| `POST /payments/{id}/attempts` | User (own order) | FR-PAY-02, FR-PAY-04 |
+| `GET /payments/vnpay/ipn` | Public, authenticated by signature | FR-PAY-03, FR-PAY-05 |
+
+### M7 — Administration and settlement
+| Endpoint | Access | Requirement |
+|---|---|---|
+| `GET /seller/settlement?from=&to=`; `GET /admin/settlement?shopId=&from=&to=` | Seller, Admin | FR-SET-02 |
+| `GET /admin/users`; `POST /admin/users/{id}/lock`, `/unlock` | Admin | FR-ADM-01 |
+| `GET /admin/orders`; `GET /admin/payments`; `POST /admin/payment-attempts/{id}/recheck`; `GET /admin/refunds`; `POST /admin/refunds/{id}/complete` | Admin | FR-ADM-03 |
+| `GET, PUT /admin/settings` | Admin | FR-ADM-04 |
+| `GET /admin/audit-log?actor=&action=&targetId=&from=&to=` | Admin | FR-ADM-05 |
+
+The seller dashboard (FR-SEL-04) has no endpoint of its own. It uses `GET /seller/orders/summary`,
+`GET /seller/inventory?maxAvailable=` and `GET /seller/products?moderationStatus=`.
+
+## 3. Examples
+
+### Approve a product
+
+Approve, reject and reinstate name the revision shown on the review screen. The server compares it with the current one in the same
+statement that changes the status.
+
+```http
+POST /api/v1/admin/products/0193f0a1-0000-7000-8000-0000000000bb/approve
+Content-Type: application/json
+
+{ "contentRevision": 7 }
+```
+
+Reject, suspend and reinstate also need `reason`. Suspend needs no revision: it must work on whatever is public now.
+
+| 409 code | Meaning |
+|---|---|
+| `REVISION_CONFLICT` | The content changed after it was opened. The response contains `currentRevision` |
+| `REVIEW_REQUIRED` | Reinstate refused: the content differs from the approved revision |
+| `PRODUCT_SUSPENDED` | A seller tried to list a suspended product |
+| `EDIT_LOCKED_IN_REVIEW` | Material edit during a review; withdraw first |
+| `INVALID_TRANSITION` | Any other transition that is not allowed |
+| `VERSION_CONFLICT` | Seller's editor holds an old copy (`version` is sent with `PUT /seller/products/{id}`) |
+
+The answer to a seller's edit includes `materialChange`, `moderationStatus` and `visible`, so that the editor can explain the effect. The seller's
+client cannot set any of them.
+
+### Request a password reset
+
+```http
+POST /api/v1/auth/password-reset-requests
+Content-Type: application/json
+
+{ "email": "someone@example.com" }
+```
+
+`202 Accepted` with no body, whether or not the account exists.
+
+### Checkout
+
+```http
+POST /api/v1/checkout
+Idempotency-Key: 5a0c7a52-8a55-4a86-9f0e-0a4b8a0f2d11
+X-XSRF-TOKEN: <token>
+Content-Type: application/json
+
+{
+  "variantIds": ["0193f0a1-0000-7000-8000-000000000001", "0193f0a1-0000-7000-8000-000000000002"],
+  "addressId": "0193f0a1-0000-7000-8000-0000000000aa",
+  "paymentMethod": "VNPAY",
+  "expectedTotalVnd": 560000
+}
+```
+
+Quantities come from the server-side cart; `variantIds` selects lines. Fees below are examples only.
+
+```http
+HTTP/1.1 201 Created
+Location: /api/v1/orders/0193f0b2-0000-7000-8000-000000000010
+
+{
+  "id": "0193f0b2-0000-7000-8000-000000000010",
+  "orderCode": "CUN-7K3M9Q2X",
+  "paymentMethod": "VNPAY",
+  "subtotalVnd": 500000,
+  "shippingVnd": 60000,
+  "totalVnd": 560000,
+  "payment": { "id": "0193f0b2-0000-7000-8000-000000000020", "status": "PENDING", "expiresAt": "2026-12-24T09:15:00Z" },
+  "sellerOrders": [
+    { "id": "0193f0b2-0000-7000-8000-000000000011", "shopName": "Shop A", "status": "PENDING_PAYMENT", "subtotalVnd": 200000, "shippingVnd": 30000 },
+    { "id": "0193f0b2-0000-7000-8000-000000000012", "shopName": "Shop B", "status": "PENDING_PAYMENT", "subtotalVnd": 300000, "shippingVnd": 30000 }
+  ]
+}
+```
+
+### VNPay IPN responses
+
+VNPay requires HTTP 200 with its own JSON format, so this endpoint does not use the problem format.
+
+| Situation | `RspCode` | VNPay then |
+|---|---|---|
+| Result recorded, whether payment succeeded or failed | `00` | Stops |
+| Already recorded | `02` | Stops |
+| Unknown reference | `01` | Retries |
+| Wrong amount | `04` | Retries |
+| Invalid signature | `97` | Retries |
+| Unexpected error | `99` | Retries |
+
+The amount received is divided by 100 before comparison. How each result is applied: [CHECKOUT_AND_PAYMENT.md](CHECKOUT_AND_PAYMENT.md#3-applying-a-result). Recheck the
+[official documentation](https://sandbox.vnpayment.vn/apis/docs/thanh-toan-pay/pay.html) when M6 starts.

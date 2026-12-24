@@ -1,0 +1,171 @@
+# Database Design
+
+Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
+milestone. No tables or migrations exist. ERD: [diagrams/erd.md](diagrams/erd.md).
+
+## 1. Conventions
+
+| Topic | Rule | Reason |
+|---|---|---|
+| Primary key | `uuid`, version 7 | Cannot be guessed by counting, and time-ordered, so index inserts stay local |
+| Money | `bigint`, whole VND, column suffix `_vnd` | VND has no commonly used minor unit; integers are exact. Never `float` or `double` |
+| Rates | `integer` basis points (1% = 100) | Exact |
+| Time | `timestamptz`, UTC | One unambiguous instant |
+| Enumerations | `text` plus `CHECK` | Easier to change than a PostgreSQL enum |
+| Names | `snake_case`, singular tables | `customer_order` also avoids the reserved word `order` |
+| Audit | `created_at` everywhere, `updated_at` on changeable rows; actor only where needed (stock, order status, refunds, shop decisions) | Useful evidence without noise |
+| Deletion | Archive business data; delete only cart lines and addresses | Orders keep their own copies |
+
+## 2. Tables
+
+UQ = unique, FK = foreign key.
+
+| Owner | Table | Main columns and constraints |
+|---|---|---|
+| identity | `user_account` | email, password_hash, display_name, status. UQ `lower(email)` |
+| identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN |
+| identity | `address` | user_id FK, recipient, phone, address fields, is_default. Partial UQ (user_id) where is_default |
+| identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
+| identity | Spring Session tables | Defined by Spring Session, created through Flyway |
+| seller | `shop` | owner_user_id FK UQ, name, slug UQ, description, status, decision_reason, decided_by, decided_at |
+| catalog | `category` | parent_id FK, name, slug UQ, sort_order |
+| catalog | `category_attribute` | category_id FK, code, label, type (TEXT, NUMBER, BOOLEAN, SELECT), required, allowed_values (code, label, retired), variant_option, position. UQ (category_id, code) |
+| catalog | `product` | shop_id FK, category_id FK, name, slug UQ, description, attributes jsonb, moderation_status (DRAFT, PENDING_REVIEW, APPROVED, REJECTED, SUSPENDED), listing_status (LISTED, UNLISTED, ARCHIVED), shop_active, submitted_at, content_revision ≥ 1, approved_content_revision nullable, version. CHECK approved_content_revision ≤ content_revision; CHECK that an APPROVED row has equal revisions |
+| catalog | `product_status_history` | product_id FK, action, from_status, to_status, content_revision, actor_id, reason, created_at. Moderation and listing. Append-only |
+| catalog | `product_option` | product_id FK, name, category_attribute_id FK nullable (set when the option uses a controlled vocabulary), position. UQ (product_id, position), position 1–2 |
+| catalog | `product_option_value` | product_option_id FK, code nullable (controlled), label, position. UQ (product_option_id, normalised label) |
+| catalog | `product_variant` | product_id FK, shop_id FK, sku (letters, digits, `-`, `_`), option1_value_id FK, option2_value_id FK, price_vnd > 0, active, version. UQ (shop_id, sku); UQ NULLS NOT DISTINCT (product_id, option1_value_id, option2_value_id) |
+| catalog | `product_image` | product_id FK, option_value_id FK nullable (image for a variant value), storage_key UQ, alt_text, position. Files are never overwritten |
+| inventory | `inventory_item` | variant_id PK FK, on_hand, reserved. CHECK 0 ≤ reserved ≤ on_hand |
+| inventory | `stock_movement` | variant_id FK, type, on_hand_delta, reserved_delta, seller_order_id, reason, actor_id. Append-only |
+| cart | `cart_item` | PK (user_id, variant_id), quantity > 0 |
+| order | `customer_order` | order_code UQ, customer_id FK, payment_method, address snapshot, subtotal_vnd, shipping_vnd, total_vnd, idempotency_key, request_hash. UQ (customer_id, idempotency_key); CHECK total = subtotal + shipping |
+| order | `seller_order` | customer_order_id FK, shop_id FK, shop_name, status, subtotal_vnd, shipping_vnd, commission_rate_bps, commission_vnd, carrier, tracking_code, delivered_at, cod_collected_at, cod_collected_by. UQ (customer_order_id, shop_id); CHECK collection only after delivery |
+| order | `order_item` | seller_order_id FK, variant_id FK, product_name, variant_label, sku, unit_price_vnd, quantity, line_total_vnd. CHECK line total = price × quantity |
+| order | `order_status_history` | seller_order_id FK, from_status, to_status, actor_id, reason. Append-only |
+| order | `platform_setting` | Single row: commission_rate_bps, shipping_fee_vnd, updated_by, updated_at |
+| payment | `payment` | customer_order_id FK UQ, provider, amount_vnd, status (PENDING, PAID, EXPIRED, CANCELLED), expires_at. Online payments only; COD is recorded on the seller order |
+| payment | `payment_attempt` | payment_id FK, gateway_ref UQ, status (CREATED, SUCCEEDED, FAILED, UNRESOLVED), gateway_created_at, gateway_transaction_no, response_code, last_checked_at |
+| payment | `refund` | payment_attempt_id FK, seller_order_id FK nullable, amount_vnd > 0, reason, status (REQUIRED, COMPLETED), completed_by, completed_at. UQ NULLS NOT DISTINCT (payment_attempt_id, seller_order_id) |
+| audit | `audit_log` | actor_id, action, target_type, target_id, details jsonb, request_id, created_at. Append-only: the application's database user may only insert and read |
+
+Notes
+
+- A missing `inventory_item` row means zero stock. The first adjustment creates it.
+- `product_variant.shop_id` and `product.shop_active` are deliberate copies: the first makes the SKU rule enforceable;
+  the second lets search hide suspended shops without querying the `seller` module.
+- **Fashion is data, not schema.** Size and colour are values of `product_option`; material or fit are category attributes.
+  No column is named after a fashion property. Attributes in `jsonb` are validated against `category_attribute` by the
+  application. Filtering by attribute is not in MVP; it would need a GIN index ([ADR-0013](adr/0013-category-attributes.md)).
+- Visibility (BR-14) and the three revision fields are defined in [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md). The CHECK
+  on revisions means that an index condition does not need to repeat the comparison.
+- COD columns on `seller_order` allow one full collection per seller order. Partial collection would need its own table.
+- `refund.seller_order_id` is null when a whole payment must be returned (late or duplicate payment).
+- `option2_value_id` can be set only when a second option exists. This is checked by the application.
+
+## 3. Data ownership
+
+Only the owning module reads or writes its tables. Foreign keys across modules are allowed because integrity in one
+database is worth more now than easier extraction later.
+
+## 4. Indexes
+
+Unique constraints already create indexes. In addition:
+
+| Index | Serves |
+|---|---|
+| `product (category_id, created_at desc)` where visible (BR-14) | Category pages |
+| `product (shop_id, moderation_status)` | Seller product list |
+| `product (submitted_at)` where PENDING_REVIEW | Admin review queue, oldest first |
+| `product_variant (product_id)` | Detail page, price filter |
+| `pg_trgm` GIN on an unaccented product name | Vietnamese keyword search with or without accents (validate in M3) |
+| `customer_order (customer_id, created_at desc)` | Order history |
+| `seller_order (shop_id, status, created_at desc)` | Seller order list |
+| `payment (expires_at)` where status is PENDING | Expiry job |
+| `payment_attempt (created_at)` where CREATED | Recovery job |
+| `password_reset_token (user_id, created_at)` | Limits per account |
+| `audit_log (created_at)`, `audit_log (target_type, target_id)` | Audit search |
+| `stock_movement (variant_id, created_at)` | Stock history |
+| Foreign keys that are joined and not covered above | Joins and deletes |
+
+Confirm each one with `EXPLAIN ANALYZE` on realistic data before adding more.
+
+## 5. Transactions and concurrency
+
+Isolation level: PostgreSQL's default, READ COMMITTED, plus explicit protection below.
+
+### Integrity risks
+
+| Risk | Protection |
+|---|---|
+| Price changes after viewing the cart | Server recalculates and compares with `expectedTotal`; mismatch returns 409 |
+| Product edits altering old orders | Snapshot columns on order tables |
+| Two customers buy the last unit | Atomic conditional update (below) and CHECK constraint |
+| Same checkout sent twice | UQ (customer_id, idempotency_key). The losing request rolls back and returns the existing order |
+| Same key with different content | `request_hash` differs: 409 |
+| Two status changes at once | Lock the seller order, then check the current status |
+| Stock released twice | Release happens in the same transaction as the transition to CANCELLED, which can succeed only once |
+| IPN repeated | Attempt status is checked while holding the payment lock |
+| IPN and expiry at the same time | Both lock the same payment row; the second sees the first's result |
+| Payment after cancellation, or two successful attempts | A refund row, protected by its unique constraint |
+| IPN never arrives | Recovery job asks VNPay ([CHECKOUT_AND_PAYMENT.md](CHECKOUT_AND_PAYMENT.md#5-delayed-and-lost-results)) |
+| Two edits of one product | Optimistic locking through `version` |
+| Content changes during a review | Conditional update on the reviewed `content_revision` ([PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#5-concurrency)) |
+| Product suspended or edited during checkout | Checkout holds `FOR SHARE` on its product rows until commit |
+| One reset link used twice | `UPDATE ... SET used_at = now() WHERE token_hash = ? AND used_at IS NULL AND expires_at > now()`; one row means success |
+| COD collected twice | Update only where `cod_collected_at` is null |
+| Commission rate changed during checkout | Read once in the transaction and stored on each seller order |
+
+### Reserving stock
+
+```sql
+UPDATE inventory_item
+   SET reserved = reserved + :quantity
+ WHERE variant_id = :variantId
+   AND on_hand - reserved >= :quantity;
+```
+
+One updated row means success; zero means out of stock. The check and the change are one statement, so no other
+transaction can act between them. Reading in Java and then saving would allow an oversell.
+
+### Lock order
+
+Every transaction takes locks in this order, which prevents deadlocks between them:
+
+1. `payment` (if the order uses VNPay)
+2. `seller_order`, ascending ID
+3. `shop`, then `product`, each in ascending ID
+4. `inventory_item`, ascending variant ID
+
+Bulk changes, such as hiding all products of a suspended shop, first lock the rows with `SELECT ... ORDER BY id FOR UPDATE`, because an
+`UPDATE` alone does not guarantee an order.
+
+### Boundaries
+
+Order and payment transactions T1–T7 are listed in
+[CHECKOUT_AND_PAYMENT.md](CHECKOUT_AND_PAYMENT.md#2-local-transactions). Others:
+
+| Use case | In one transaction |
+|---|---|
+| Suspend shop | Shop status, `shop_active` on its products, audit entry |
+| Decide on a product | Moderation status, approved revision, history, audit entry |
+| Material edit | Product row, options, values, images, `content_revision`, history if the product becomes hidden |
+| Reset password | Token use, password, deletion of the user's sessions, audit entry |
+
+## 6. Migrations
+
+- Flyway SQL files `V<number>__<description>.sql`, one sequence for the whole application. Merged files are never edited.
+- Hibernate uses `ddl-auto=validate` and never changes the schema.
+- CI runs all migrations on an empty PostgreSQL container.
+- Prefer forward fixes. For breaking changes: add, copy data, switch code, remove in a later release.
+- Demo data is kept apart from schema migrations and is never loaded in production.
+
+## 7. Unresolved
+
+| Decision | Current proposal | Decide by |
+|---|---|---|
+| Address format after Vietnam's 2025 administrative changes | Province, ward, street line, all as text; verify a data source | M2 |
+| More than 2 options per product | Two is enough for fashion. A third can be added as another nullable column when a new category needs it | When such a category is approved |
+| Search relevance | Trigram matching; measure first | M3 |
+| Commission and shipping values | Set from configuration at first start, then by an admin; no default in code | Development examples in M5; real values in M9 |
+| Retention of personal data | Not defined | M9 (OQ-14) |

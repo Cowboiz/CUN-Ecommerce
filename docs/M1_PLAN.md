@@ -1,0 +1,162 @@
+# M1 Plan: Environment and Foundation
+
+Status: **Proposed. Not started.** Work begins only after the owner explicitly approves M1. Scope and purpose are in
+[ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded in [TASKS.md](TASKS.md).
+
+M1 contains no business feature. Commands are for PowerShell from the repository root. They describe the intended result and
+**have not been run**.
+
+## Order
+
+```mermaid
+flowchart LR
+    T1[M1-01 Repository] --> T3[M1-03 Backend]
+    T2[M1-02 Environment] --> T3
+    T1 --> T7[M1-07 Frontend]
+    T2 --> T7
+    T3 --> T4[M1-04 Database]
+    T3 --> T5[M1-05 Web basics]
+    T3 --> T6[M1-06 Modules]
+    T4 --> T10[M1-10 Test infrastructure]
+    T7 --> T10
+    T5 --> T11[M1-11 Containers]
+    T10 --> T11
+    T6 --> T8[M1-08 CI]
+    T11 --> T8
+    T8 --> T9[M1-09 Final check]
+```
+
+Rollback for every code task: revert its pull request. Only differences are listed below.
+
+## Environment preparation
+
+### M1-02 Install tools (owner)
+
+| | |
+|---|---|
+| Prerequisites | None |
+| Work | JDK 21, Node.js 24, start Docker Desktop |
+| Accept when | A **new** terminal shows Java 21, `javac` 21 and Node 24, and Docker reports a server version |
+| Verify | `java -version`; `javac -version`; `node -v`; `docker version`; `docker run --rm hello-world` |
+| Rollback | Uninstall the package; earlier JDKs are not touched. Node 24 replaces Node 22, so check other projects first |
+
+### M1-01 Repository conventions
+
+| | |
+|---|---|
+| Prerequisites | M0 baseline commit |
+| Work | `.editorconfig`, pull request template. (`.gitignore` and `.gitattributes` were completed in M0) |
+| Accept when | Editor and Git agree on UTF-8 and LF |
+| Verify | `git ls-files --eol` shows `i/lf` for text files |
+
+## Backend foundation
+
+### M1-03 Spring Boot skeleton
+
+| | |
+|---|---|
+| Prerequisites | M1-01, M1-02 |
+| Work | Maven Wrapper, Spring Boot 4.2.x, Java 21, Spotless, base package, profiles, deny-by-default security with only health public |
+| Accept when | Builds without a global Maven; an unknown URL without login returns 401; no generated default password is used |
+| Verify | `cd backend; .\mvnw.cmd verify`; `.\mvnw.cmd dependency:tree` compared with [TECH_STACK.md](TECH_STACK.md#compatibility) |
+| Risk | A library does not work with Boot 4.2: record it, then choose another version or the fallback in the ADR |
+
+### M1-05 Web basics
+
+| | |
+|---|---|
+| Prerequisites | M1-03 |
+| Work | Problem response with `code` and `requestId`, request ID filter, JSON logs, health under `/api/actuator/health` |
+| Accept when | Validation, unknown URL and unexpected errors follow [API_CONTRACT.md](API_CONTRACT.md#errors) and reveal no stack trace; the same request ID is in response and log |
+| Verify | `.\mvnw.cmd test`; `curl.exe -i http://localhost:8080/api/actuator/health` |
+
+## Database and migration foundation
+
+### M1-04 PostgreSQL and Flyway
+
+| | |
+|---|---|
+| Prerequisites | M1-03, Docker running |
+| Work | PostgreSQL 18 in Compose with a named volume, `.env.example`, separate migration and application users, first migration that sets default privileges, Hibernate `validate` |
+| Accept when | Migration works on an empty database and does nothing the second time; the application user cannot create a table |
+| Verify | `docker compose -f infrastructure/compose.yaml up -d --wait db`; start the backend twice; run `CREATE TABLE` as the application user and expect a refusal |
+| Risk | Flyway 12.11 with PostgreSQL 18 is unconfirmed. Fallback: PostgreSQL 17, recorded in TECH_STACK |
+| Rollback | Local data may be recreated with `docker compose down -v`. This **deletes the local database**; use it only in development |
+
+## Module boundary verification
+
+### M1-06 Spring Modulith
+
+| | |
+|---|---|
+| Prerequisites | M1-03 |
+| Work | Verification test over the packages that exist. No empty business modules are created |
+| Accept when | The test passes, and fails for a deliberate cycle and for access to an `internal` package |
+| Verify | `.\mvnw.cmd test`, once normally and once for each temporary violation, which is not committed |
+| Risk | Modulith does not fit: use ArchUnit as described in ADR-0007 |
+
+Because M1 has almost no modules, test fixtures in the test source tree are used to prove that violations are detected.
+
+## Frontend foundation
+
+### M1-07 React skeleton
+
+| | |
+|---|---|
+| Prerequisites | M1-01, M1-02 |
+| Work | Vite, React 19, TypeScript 6.0 (exact), strict mode, routing, design tokens, Inter font, ESLint, Prettier, `/api` proxy, status page with loading, error and success |
+| Accept when | The page shows backend health, and a clear error when the backend is stopped; no raw colours outside the theme file |
+| Verify | `cd frontend; npm ci; npm run lint; npm run typecheck; npm run build` |
+
+The status page checks the technical path only. It is not a design for a real screen.
+
+## Testing infrastructure
+
+### M1-10 Tests
+
+| | |
+|---|---|
+| Prerequisites | M1-04, M1-07 |
+| Work | Testcontainers base with PostgreSQL 18, separate fast and integration tests, Vitest with Testing Library and MSW |
+| Accept when | One integration test uses real PostgreSQL and one component test covers success and failure; both fail when the behaviour is broken |
+| Verify | `cd backend; .\mvnw.cmd verify`; `cd frontend; npm test -- --run` |
+
+## Docker integration
+
+### M1-11 Containers
+
+| | |
+|---|---|
+| Prerequisites | M1-05, M1-10 |
+| Work | Multi-stage images with non-root users, nginx for static files and `/api`, health checks, `.dockerignore`, Mailpit deferred to M2 |
+| Accept when | One command starts everything on one origin; the database port is reachable only from this computer; images contain no secrets |
+| Verify | `docker compose -f infrastructure/compose.yaml up -d --build --wait`; `curl.exe -i http://localhost:8088/api/actuator/health` |
+| Rollback | `docker compose down` keeps data |
+
+## CI configuration
+
+### M1-08 GitHub Actions
+
+| | |
+|---|---|
+| Prerequisites | M1-06, M1-11; GitHub repository approved and pushed |
+| Work | Parallel backend, frontend, secret, dependency and image jobs; read-only token by default; actions pinned to a commit; Dependabot |
+| Accept when | All gates marked M1 in [TESTING_STRATEGY.md](TESTING_STRATEGY.md#3-quality-gates) run; a deliberate failing test blocks a pull request |
+| Verify | `gh pr checks` |
+| Rollback | Revert the workflow. Do not disable a gate to merge |
+
+## Final integration and quality gates
+
+### M1-09 Clean clone check
+
+| | |
+|---|---|
+| Prerequisites | M1-08 |
+| Work | README setup steps, compatibility table updated with real results, M1 report |
+| Accept when | A new clone in another folder starts by following only README; all M1 gates pass; no critical defect is open |
+| Verify | Clone to a temporary folder, then follow README |
+| Rollback | None needed; documentation and evidence only |
+
+## Not in M1
+
+Login, users, business tables, real screens, public deployment, Redis, message queues.

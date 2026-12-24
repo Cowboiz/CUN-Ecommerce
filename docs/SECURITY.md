@@ -1,0 +1,102 @@
+# Security Architecture
+
+Status: session-based approach **Accepted** on 2026-12-24. Nothing is implemented.
+
+## 1. Authentication
+
+| Option | Strengths | Weaknesses here |
+|---|---|---|
+| **Server session, HttpOnly cookie** (chosen) | JavaScript cannot read it; logout and account locking take effect at once; well supported by Spring | Needs a server-side store and CSRF protection |
+| Access token in `localStorage` | Simple to demonstrate | Any XSS can steal it; hard to revoke |
+| Access and refresh tokens | Useful for mobile apps and several APIs | Rotation, reuse detection and revocation recreate a session store |
+| JWT in HttpOnly cookie | Not readable by JavaScript | Still needs CSRF protection and still cannot be revoked immediately |
+
+CUN has one browser client and one backend on one origin, so stateless tokens would add complexity without solving a
+problem it has. Reconsider when a mobile app or third-party client is approved ([ADR-0006](adr/0006-session-authentication.md)).
+
+### Session settings
+
+- Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, path `/`. `Lax` still sends it when VNPay redirects the browser back.
+- Stored through Spring Session JDBC. New session ID on login. Idle timeout 30 minutes, to be reviewed for usability.
+- Changing or resetting a password, or locking an account ends that user's sessions.
+
+### Passwords
+
+- Spring `DelegatingPasswordEncoder` with bcrypt; the stored prefix allows a later algorithm change.
+- 12 characters minimum and 72 **bytes** maximum, because bcrypt has a 72-byte input limit. No forced symbol rules.
+- Login gives the same message for an unknown email and a wrong password.
+- Registration does reveal that an email is taken; without email verification this cannot be avoided, so it is rate limited.
+
+### Password reset (FR-ID-05)
+
+| Step | Protection |
+|---|---|
+| Request | Always 202 with the same text. The email is prepared outside the request, so timing does not reveal the account |
+| Limits | 3 requests per account per hour, applied silently, plus a limit per IP |
+| Token | 32 random bytes from `SecureRandom`; valid 30 minutes; only its SHA-256 hash is stored. A fast hash is suitable because the token is random, unlike a password |
+| Link | `/reset-password#token=...`. The part after `#` is not sent to servers, so it stays out of access logs. The base URL comes from configuration, never from the `Host` header |
+| Use | One atomic update consumes it, which prevents reuse even with parallel requests. All other tokens and sessions of the user end |
+| After | A generic error for invalid, used and expired links. The user logs in with the new password; there is no automatic login |
+
+A locked account receives no link. Mailpit captures email in development; nothing is sent to real addresses.
+
+## 2. Authorization
+
+Two separate questions, both answered on the server:
+
+1. **Role**: may this kind of user call this endpoint? Deny by default in the filter chain.
+2. **Ownership**: is this particular record theirs? The owner is part of the query, such as
+   `findByIdAndShopId(id, currentShopId)`. The shop ID comes from the session user, never from the request.
+
+| Capability | Guest | Customer | Seller | Admin |
+|---|---|---|---|---|
+| Browse published products | ✓ | ✓ | ✓ | ✓ |
+| Own profile, addresses, cart, orders | | ✓ | ✓ | ✓ |
+| Apply for a shop | | ✓ | | |
+| Own products, stock, shop orders, settlement | | | ✓ own shop, while active | |
+| Approve shops and products, suspend them, lock users | | | | ✓ |
+| Finish open orders of a suspended shop | | | | ✓ |
+| View all orders and payments, complete refunds, settings | | | | ✓ |
+| Edit a seller's product content or stock | | | ✓ own shop | |
+
+A suspended seller loses **every** seller operation. The shop's status is read on each request instead of being trusted from
+the session, so suspension works immediately. The user can still buy as a customer. An admin finishes open orders (BR-03). The first admin is created by a one-time
+command using environment variables, never by a default password in code.
+
+## 3. Threats and controls
+
+| Threat | Control |
+|---|---|
+| CSRF | Spring Security `csrf.spa()`: token cookie plus `X-XSRF-TOKEN` header. Only the IPN is outside the browser model; it is a GET verified by signature |
+| CORS misuse | One origin, so CORS stays disabled. The Vite dev server proxies `/api` |
+| SQL injection | Bound parameters only; sort fields from an allowlist |
+| XSS | React escaping; no `dangerouslySetInnerHTML`; descriptions are plain text; Content Security Policy from nginx |
+| Accessing others' data | Ownership in queries, 404 responses, cross-user and cross-shop tests |
+| Mass assignment | Request DTOs contain only fields the user may set |
+| Forged payment result | HMAC-SHA512 with constant-time comparison, amount and reference check; the browser return is ignored |
+| Unreviewed content made public | Visibility is enforced on the server and by a database constraint (BR-14); an approval names one content revision (BR-21); every seller-written public field is material, including alt text; images of hidden products are not served publicly |
+| Malicious upload | Size limit, content check, decode and re-encode, generated file name, served as an image only |
+| Password guessing | nginx rate limit by IP plus a failure limit by account |
+| Scraping and abuse | nginx rate limits, maximum page size, request size limits |
+| Clickjacking, sniffing, downgrade | `frame-ancestors 'none'`, `nosniff`, HSTS once HTTPS is stable |
+| Vulnerable dependencies | Dependabot and Trivy in CI |
+
+## 4. Secrets and sensitive data
+
+- Secrets come from environment variables. `.env` is ignored by git; `.env.example` holds names and safe placeholders.
+- A leaked secret is **rotated first**, then removed.
+- Separate database users for migrations and for the running application, the latter without schema rights.
+- No card data ever reaches CUN: customers enter it on VNPay's page.
+- Address and phone are shown only to the customer, the seller fulfilling that order, and admins.
+- API documentation and non-health Actuator endpoints are not public in production.
+
+## 5. Security logging
+
+Log login success and failure, lockout, password change and reset, denied access, shop and product decisions, account
+locks, admin actions on orders, refund completion, setting changes (old and new value) and rejected IPNs, each with time, actor, target, IP and request ID. Never log passwords,
+session IDs, CSRF tokens, signatures or full addresses.
+
+Two destinations: the **audit log** in the database holds completed business actions for admins to search (FR-ADM-05), and
+**application logs** hold technical events, such as failed logins and rejected IPNs, that could arrive in large numbers.
+Audit entries cover shop and product decisions (with reason and content revision), changes to controlled vocabularies, account locks, password changes and resets, admin order actions, refund
+completion and setting changes.

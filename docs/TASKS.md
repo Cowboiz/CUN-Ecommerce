@@ -1,0 +1,39 @@
+# Tasks
+
+Only place where progress is recorded. Status: `TODO`, `IN PROGRESS`, `BLOCKED`, `IN REVIEW`, `DONE`.
+Later milestones are divided into tasks when they become next; see [ROADMAP.md](ROADMAP.md).
+
+## M0 — Planning
+
+| ID | Task | Status | Note |
+|---|---|---|---|
+| M0-01 | Discover existing context | DONE | No earlier CUN material found |
+| M0-02 | Requirements baseline | DONE | Accepted 2026-12-24; wording of 3 items open (OQ-11) |
+| M0-03 | Architecture, data, API, security design | DONE | Direction accepted |
+| M0-04 | Testing, workflow, roadmap | DONE | Direction accepted |
+| M0-05 | ADRs | DONE | 0001–0012 Accepted; 0013 and 0014 Proposed, not needed for M1 |
+| M0-06 | UI/UX direction, screens, journeys | DONE | Direction accepted; detailed screens validated per milestone |
+| M0-07 | Checkout and payment review | DONE | Design only; proven by tests in M4–M6 |
+| M0-08 | Owner approves M0 closure | DONE | Approved 2026-12-24 |
+| M0-09 | ADR-0012 final review | DONE | Accepted 2026-12-24 |
+| M0-10 | Final audit, repository configuration, baseline commit | DONE | Documentation checks and secret scan passed before the commit |
+
+**M0 is complete.** Open for later: ADR-0013, OQ-11 and OQ-17 before M3; ADR-0014 before M6.
+
+## M1 — Foundation (not started; needs explicit owner approval)
+
+Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
+
+| ID | Task | Status | Depends on |
+|---|---|---|---|
+| M1-01 | Repository conventions | TODO | M0 |
+| M1-02 | Install JDK 21 and Node 24, start Docker (owner) | TODO | — |
+| M1-03 | Spring Boot skeleton | TODO | M1-01, M1-02 |
+| M1-04 | PostgreSQL and Flyway | TODO | M1-03 |
+| M1-05 | Error format, request ID, health | TODO | M1-03 |
+| M1-06 | Module boundary verification | TODO | M1-03 |
+| M1-07 | React skeleton with design tokens | TODO | M1-01, M1-02 |
+| M1-10 | Test infrastructure | TODO | M1-04, M1-07 |
+| M1-11 | Containers and nginx | TODO | M1-05, M1-10 |
+| M1-08 | CI (needs an approved GitHub repository) | TODO | M1-06, M1-11 |
+| M1-09 | Clean clone check and M1 report | TODO | M1-08 |

@@ -1,0 +1,61 @@
+# Secrets and local configuration. Commit only the example file.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+application-local.yml
+application-local.yaml
+application-local.properties
+.claude/settings.local.json
+CLAUDE.local.md
+
+# Java and Maven. The Maven Wrapper (mvnw, mvnw.cmd, .mvn/wrapper) is committed.
+target/
+*.class
+hs_err_pid*.log
+replay_pid*.log
+pom.xml.versionsBackup
+dependency-reduced-pom.xml
+
+# Node.js and React. Lockfiles are committed.
+node_modules/
+frontend/dist/
+.vite/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+
+# Test output
+coverage/
+test-results/
+playwright-report/
+blob-report/
+
+# Local data created by the application or Docker
+/data/
+/uploads/
+*.dump
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+.factorypath
+
+# Operating system
+.DS_Store
+Thumbs.db
+Desktop.ini

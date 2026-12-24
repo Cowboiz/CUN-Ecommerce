@@ -1,0 +1,185 @@
+# Learning Guide
+
+Tài liệu học gắn với dự án CUN. Thuật ngữ kỹ thuật giữ tiếng Anh. Mỗi khái niệm trả lời: là gì, vì sao CUN cần,
+hoạt động ra sao, dùng ở đâu, lỗi thường gặp, đánh đổi, thực tế và cách trả lời phỏng vấn.
+
+> Các câu trả lời phỏng vấn mô tả **thiết kế**. Chỉ nói "em đã làm" sau khi milestone tương ứng có code và test.
+
+## Lộ trình
+
+| Milestone | Học gì | Tự kiểm tra: bạn làm được khi không nhìn tài liệu? |
+|---|---|---|
+| M1 | OOP trong Java, IoC/DI, auto-configuration, Maven, Docker, CI | Giải thích một request đi từ nginx đến controller; tự tạo một bean và test nó |
+| M2 | Spring Security, session, CSRF, reset mật khẩu, JPA cơ bản | Vẽ luồng login; giải thích vì sao thiếu CSRF token bị 403 và vì sao chỉ lưu hash của reset token |
+| M3 | Quan hệ JPA, N+1, index, phân quyền theo dữ liệu, state machine kiểm duyệt, design tokens | Tìm và sửa một lỗi N+1; đọc được `EXPLAIN` |
+| M4 | Transaction, isolation, lock | Viết test làm lộ lỗi oversell rồi sửa |
+| M5 | Idempotency, state machine, thiết kế transaction | Bảo vệ thiết kế checkout trước câu hỏi "nếu mất mạng ở bước này?" |
+| M6 | Webhook, HMAC, ports and adapters | Nêu 4 thời điểm IPN có thể đến và kết quả của từng trường hợp |
+| M7 | Truy vấn báo cáo, audit | Tính tay một báo cáo và đối chiếu |
+| M8 | Load test, profiling, OWASP | Trình bày một cải thiện có số đo trước và sau |
+| M9 | Triển khai, backup, vận hành | Tự rollback và restore |
+
+**Cách học với AI:** tự phác thảo trước, để AI phản biện, rồi giải thích lại bằng lời của mình. Ở mỗi milestone, hãy tự viết
+ít nhất một phần cốt lõi. Gợi ý: câu lệnh giữ hàng ở M4 và state machine ở M5.
+
+---
+
+## 1. Dependency Injection và IoC (M1)
+
+- **Là gì:** class không tự `new` thứ nó cần mà nhận qua constructor. IoC là việc giao quyền tạo và nối object cho Spring.
+- **Vì sao CUN cần:** `order` cần `PaymentGateway`; lúc chạy là VNPay, lúc test là bản giả.
+- **Hoạt động:** Spring quét các bean, dựng đồ thị phụ thuộc, tạo object theo thứ tự rồi truyền vào constructor.
+- **Dùng ở đâu:** mọi service, `Clock` (để test hết hạn thanh toán), `ImageStorage`.
+- **Lỗi thường gặp:** field injection (`@Autowired` trên field) làm khó test và che giấu class có quá nhiều phụ thuộc; giữ state thay đổi trong bean singleton gây lỗi khi nhiều request chạy song song.
+- **Đánh đổi:** dễ thay thế và test, nhưng luồng tạo object khó thấy hơn.
+- **Thực tế:** là nền tảng của hầu hết ứng dụng Spring; constructor injection là chuẩn.
+- **Phỏng vấn:** "DI giúp em tách nghiệp vụ khỏi hạ tầng. Ví dụ order chỉ biết interface PaymentGateway, nên em test được luồng thanh toán mà không cần gọi VNPay."
+
+## 2. Modular Monolith (M1)
+
+- **Là gì:** một ứng dụng, một lần deploy, nhưng bên trong chia module có ranh giới được kiểm tra tự động.
+- **Vì sao CUN cần:** checkout phải ghi order, tồn kho và payment cùng lúc. Với microservices, việc này cần saga và xử lý bù trừ; với monolith chỉ cần một transaction.
+- **Hoạt động:** mỗi module công khai một API nhỏ, phần còn lại nằm trong `internal`. Spring Modulith làm build thất bại nếu có vòng lặp hoặc truy cập trái phép.
+- **Dùng ở đâu:** toàn bộ backend. Ví dụ `payment` không biết `order`; nó phát `PaymentSucceeded` và `order` lắng nghe.
+- **Lỗi thường gặp:** chia package nhưng vẫn gọi repository của nhau; đưa mọi thứ vào `common`.
+- **Đánh đổi:** đơn giản và nhất quán, nhưng không scale riêng từng phần và một lỗi nặng có thể ảnh hưởng cả hệ thống.
+- **Thực tế:** thường là điểm khởi đầu hợp lý khi team nhỏ và ranh giới nghiệp vụ chưa ổn định.
+- **Phỏng vấn:** "Em chọn modular monolith vì một người phát triển và checkout cần ACID. Em chỉ tách service khi có bằng chứng cần scale hoặc deploy độc lập."
+
+## 3. Entity, DTO và N+1 (M2–M3)
+
+- **Là gì:** entity ánh xạ bảng; DTO là dữ liệu qua API. N+1 là 1 truy vấn lấy danh sách rồi thêm N truy vấn cho từng phần tử.
+- **Vì sao CUN cần:** trả entity `UserAccount` có thể lộ `password_hash`; trang 20 sản phẩm có thể thành 41 truy vấn.
+- **Hoạt động:** quan hệ lazy chỉ truy vấn khi được truy cập. Cách xử lý: `JOIN FETCH`, `@EntityGraph`, batch fetching hoặc DTO projection.
+- **Dùng ở đâu:** danh sách sản phẩm, lịch sử đơn hàng.
+- **Lỗi thường gặp:** đổi sang `EAGER` để chữa N+1; join fetch collection cùng phân trang khiến Hibernate phân trang trong bộ nhớ.
+- **Đánh đổi:** DTO thêm code mapping nhưng tách API khỏi database.
+- **Thực tế:** một trong những nguyên nhân chậm phổ biến nhất ở ứng dụng JPA; cần đếm truy vấn trong test.
+- **Phỏng vấn:** "Em phát hiện N+1 bằng cách đếm truy vấn trong integration test, rồi chọn projection cho màn hình danh sách."
+
+## 4. Session, JWT và CSRF (M2)
+
+- **Là gì:** session lưu trạng thái đăng nhập ở server, trình duyệt chỉ giữ ID. JWT chứa thông tin đã ký ở phía client. CSRF là việc trang khác lợi dụng cookie của bạn để gửi request.
+- **Vì sao CUN cần:** admin khóa tài khoản phải có hiệu lực ngay. Session xóa được ngay; JWT vẫn dùng được đến khi hết hạn nếu không có thêm danh sách thu hồi.
+- **Hoạt động:** cookie `HttpOnly` nên JavaScript không đọc được. Request thay đổi dữ liệu phải kèm CSRF token trong header, thứ mà trang khác không đọc được.
+- **Dùng ở đâu:** toàn bộ đăng nhập. IPN không dùng session mà xác thực bằng chữ ký.
+- **Lỗi thường gặp:** tắt CSRF "cho chạy được"; lưu JWT trong `localStorage`; nghĩ rằng JWT được mã hóa, trong khi thường chỉ được ký.
+- **Đánh đổi:** session cần nơi lưu chung khi chạy nhiều server; JWT hợp với mobile hoặc nhiều API.
+- **Thực tế:** cả hai đều phổ biến; chọn theo loại client và nhu cầu thu hồi.
+- **Phỏng vấn:** "Em không mặc định dùng JWT. Client duy nhất là SPA cùng origin nên session cookie đơn giản hơn và thu hồi được ngay. Nếu có mobile app em sẽ xem lại."
+
+## 5. Authentication, role và ownership (M2–M3)
+
+- **Là gì:** authentication hỏi "bạn là ai"; role hỏi "loại người dùng này được làm gì"; ownership hỏi "bản ghi này có phải của bạn không".
+- **Vì sao CUN cần:** mọi seller có cùng role, nên role không ngăn được Seller A sửa hàng của Seller B.
+- **Hoạt động:** thêm chủ sở hữu vào điều kiện truy vấn: `findByIdAndShopId(id, shopIdFromSession)`.
+- **Dùng ở đâu:** mọi endpoint `/seller`, `/orders`, `/me`.
+- **Lỗi thường gặp:** chỉ ẩn nút ở frontend; nhận `shopId` từ request; dựa vào UUID khó đoán thay cho kiểm tra quyền.
+- **Đánh đổi:** trả 404 che giấu sự tồn tại của dữ liệu, nhưng khó debug hơn 403.
+- **Thực tế:** Broken Access Control là nhóm rủi ro đứng đầu OWASP Top 10.
+- **Phỏng vấn:** "Role là chưa đủ với marketplace. Em đưa ownership vào truy vấn và có test tự động dùng seller B truy cập dữ liệu seller A."
+
+## 6. Transaction, isolation và chống oversell (M4)
+
+- **Là gì:** transaction gom nhiều thay đổi thành một: thành công hết hoặc không gì cả. Isolation quy định các transaction song song thấy gì của nhau.
+- **Vì sao CUN cần:** còn 1 sản phẩm, hai người cùng đọc "còn 1" và cùng mua. Đây là lỗi *lost update*; chỉ thêm `@Transactional` **không** sửa được ở READ COMMITTED.
+- **Hoạt động:** `UPDATE ... SET reserved = reserved + q WHERE on_hand - reserved >= q`. Lệnh thứ hai chờ lệnh đầu commit, sau đó PostgreSQL kiểm tra lại điều kiện trên dữ liệu mới; kết quả 0 dòng nghĩa là hết hàng.
+
+| Cách | Khi nào hợp |
+|---|---|
+| Atomic update (CUN dùng cho kho) | Điều kiện đơn giản, tranh chấp cao |
+| Optimistic lock, `@Version` (CUN dùng cho sửa sản phẩm) | Ít tranh chấp, có thể yêu cầu người dùng thử lại |
+| Pessimistic lock, `SELECT FOR UPDATE` (CUN dùng cho đổi trạng thái) | Cần đọc, xét nhiều luật rồi mới ghi |
+
+- **Lỗi thường gặp:** gọi method `@Transactional` từ trong cùng class nên proxy không can thiệp; checked exception mặc định không rollback; khóa theo thứ tự khác nhau gây deadlock; gọi API ngoài trong transaction.
+- **Đánh đổi:** khóa càng chặt càng an toàn nhưng càng giảm khả năng chạy song song.
+- **Thực tế:** giữ hàng, đặt vé và trừ số dư đều là cùng một bài toán.
+- **Phỏng vấn:** "Em đẩy kiểm tra và cập nhật vào một câu SQL, thêm CHECK constraint làm lớp chặn cuối, sắp thứ tự khóa theo variant ID để tránh deadlock, và chứng minh bằng test 50 luồng mua 10 sản phẩm."
+
+## 7. Idempotency (M5–M6)
+
+- **Là gì:** gửi cùng một yêu cầu nhiều lần cho cùng kết quả như một lần.
+- **Vì sao CUN cần:** người dùng bấm hai lần, mạng timeout rồi gửi lại, VNPay gửi lại IPN.
+- **Hoạt động:** client tạo key; unique constraint `(customer_id, idempotency_key)` cho phép đúng một request thắng; request còn lại nhận về đơn đã tạo.
+- **Dùng ở đâu:** `POST /checkout` dùng key; IPN dùng mã tham chiếu và trạng thái attempt.
+- **Lỗi thường gặp:** kiểm tra "đã có chưa" rồi mới insert mà không có unique constraint; tạo key mới mỗi lần retry; chỉ disable nút ở frontend.
+- **Đánh đổi:** thêm cột và cách xử lý khi cùng key nhưng khác nội dung.
+- **Thực tế:** Stripe và nhiều API thanh toán dùng `Idempotency-Key`.
+- **Phỏng vấn:** "Timeout không cho biết server đã xử lý hay chưa. Idempotency key giúp client retry an toàn, còn database mới là nơi đảm bảo."
+
+## 8. Webhook thanh toán (M6)
+
+- **Là gì:** server của cổng thanh toán gọi server của mình để báo kết quả (VNPay gọi là IPN).
+- **Vì sao CUN cần:** khách có thể đóng trình duyệt sau khi trả tiền, và URL trả về trình duyệt không đáng tin để cập nhật đơn.
+- **Hoạt động:** kiểm tra chữ ký HMAC, mã tham chiếu và số tiền; khóa payment; cập nhật nếu chưa xử lý; trả mã để VNPay dừng gửi lại, và chỉ trả sau khi commit.
+- **Dùng ở đâu:** `GET /payments/vnpay/ipn`.
+- **Lỗi thường gặp:** đánh dấu đã trả tiền từ trang return; không so số tiền; quên VNPay nhân số tiền với 100; bỏ qua trường hợp tiền đến sau khi đơn hết hạn.
+- **Đánh đổi:** trạng thái cuối có thể đến trễ, nên giao diện phải có bước "đang xác nhận".
+- **Thực tế:** mọi tích hợp thanh toán đều phải chấp nhận webhook đến trễ, trùng hoặc sai thứ tự.
+- **Phỏng vấn:** "Em chỉ tin IPN đã xác thực. Nếu tiền đến sau khi đơn hết hạn, em không hồi sinh đơn vì hàng có thể đã bán, mà ghi nhận một khoản cần hoàn."
+
+## 9. State machine và snapshot (M5)
+
+- **Là gì:** state machine liệt kê các chuyển trạng thái hợp lệ. Snapshot là sao chép dữ liệu tại thời điểm mua.
+- **Vì sao CUN cần:** không thể giao đơn đã hủy; seller đổi giá hôm nay không được làm đổi hóa đơn hôm qua.
+- **Hoạt động:** entity có hành vi như `ship(...)` tự kiểm tra trạng thái, thay cho `setStatus(...)`.
+- **Dùng ở đâu:** `seller_order`, `shop`, `order_item`.
+- **Lỗi thường gặp:** `if` rải rác ở nhiều service; `order_item` chỉ lưu `product_id` rồi join lấy giá hiện tại.
+- **Đánh đổi:** snapshot lặp dữ liệu, nhưng đây là dữ liệu lịch sử chứ không phải dư thừa sai chuẩn hóa.
+- **Thực tế:** hóa đơn, hợp đồng, vận đơn đều lưu giá trị tại thời điểm phát sinh.
+- **Phỏng vấn:** "Giá trong catalog là giá hiện tại, giá trong order là sự kiện đã xảy ra. Hai khái niệm khác nhau nên em lưu riêng."
+
+## 10. Optimistic locking và content revision (M3)
+
+- **Là gì:** `version` trả lời "bản tôi đang giữ còn mới không"; `content_revision` trả lời "đây là nội dung nào".
+- **Vì sao CUN cần:** admin mở màn hình duyệt lúc 9:00, seller sửa ảnh lúc 9:01, admin bấm duyệt lúc 9:02. Không được duyệt nhầm ảnh mới.
+- **Hoạt động:** `UPDATE ... WHERE status = 'PENDING_REVIEW' AND content_revision = 7`; 0 dòng nghĩa là nội dung đã đổi.
+- **Dùng ở đâu:** [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#5-concurrency).
+- **Lỗi thường gặp:** đọc trạng thái, kiểm tra trong Java rồi mới ghi; nghĩ rằng sửa bảng con sẽ tự tăng `@Version` của bảng cha; viết UPDATE trực tiếp mà quên tăng `version`.
+- **Đánh đổi:** thêm hai cột và phải phân loại mọi thay đổi.
+- **Thực tế:** hệ thống duyệt nội dung, hợp đồng và pull request đều gắn phê duyệt với một phiên bản cụ thể.
+- **Phỏng vấn:** "Phê duyệt phải gắn với đúng nội dung đã xem. Giống như GitHub có thể hủy approval khi có commit mới."
+
+## 11. Local transaction và hệ thống bên ngoài (M5–M6)
+
+- **Là gì:** ACID chỉ có hiệu lực trong một database. Với VNPay chỉ có *eventual consistency*: hai bên khớp nhau sau một thời gian, nhờ thông báo và đối soát.
+- **Vì sao CUN cần:** không thể rollback tiền khách đã trả, cũng không thể bắt VNPay chờ database của mình commit.
+- **Hoạt động:** ghi ý định trước (`payment_attempt`), thanh toán diễn ra ngoài transaction, rồi áp dụng kết quả trong một transaction khác. Thiếu kết quả thì chủ động hỏi lại.
+- **Dùng ở đâu:** [CHECKOUT_AND_PAYMENT.md](CHECKOUT_AND_PAYMENT.md), nhất là bảng tình huống lỗi.
+- **Lỗi thường gặp:** gọi API ngoài trong `@Transactional` làm giữ khóa và connection; trả `00` cho VNPay trước khi commit; nghĩ rằng webhook chắc chắn sẽ đến.
+- **Đánh đổi:** phải định nghĩa nhiều trạng thái trung gian, nhưng không cần message broker hay saga framework.
+- **Thực tế:** mọi hệ thống thanh toán đều có bước reconciliation.
+- **Phỏng vấn:** "Em tách rõ phần ACID và phần không ACID. VNPay chỉ gọi lại IPN tối đa 10 lần, cách nhau 5 phút, nên em thêm job truy vấn để không mất giao dịch nếu hệ thống ngừng lâu hơn."
+
+## 12. Reset mật khẩu an toàn (M2)
+
+- **Là gì:** cấp quyền đổi mật khẩu tạm thời qua email bằng token ngẫu nhiên.
+- **Vì sao CUN cần:** reset token có sức mạnh tương đương mật khẩu, nên thường là đường tấn công dễ nhất.
+- **Hoạt động:** gửi token cho người dùng nhưng chỉ lưu SHA-256; một câu UPDATE có điều kiện bảo đảm token chỉ dùng được một lần.
+- **Dùng ở đâu:** [SECURITY.md](SECURITY.md#password-reset-fr-id-05).
+- **Lỗi thường gặp:** báo "email không tồn tại"; lưu token nguyên bản; không hủy session cũ; tạo link từ header `Host`.
+- **Đánh đổi:** thông báo chung chung kém tiện hơn khi người dùng gõ sai email.
+- **Thực tế:** đây là yêu cầu cơ bản trong hướng dẫn của OWASP.
+- **Phỏng vấn:** "Mật khẩu cần bcrypt vì con người chọn chuỗi dễ đoán. Token 256-bit ngẫu nhiên thì không đoán được nên SHA-256 là đủ."
+
+## 13. Design tokens (M1–M3)
+
+- **Là gì:** đặt tên theo mục đích (`color-error`) thay vì theo giá trị (`#DC2626`).
+- **Vì sao CUN cần:** ba khu vực dùng chung một nhận diện, và bảng màu có những cặp không đủ tương phản cho chữ nhỏ.
+- **Hoạt động:** CSS variables giữ giá trị, component chỉ dùng tên.
+- **Dùng ở đâu:** [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+- **Lỗi thường gặp:** đặt tên `red-button`; viết mã màu trong component; chỉ dùng màu để báo trạng thái.
+- **Đánh đổi:** thêm một lớp đặt tên, nhưng đổi giao diện ở một nơi.
+- **Thực tế:** là cầu nối phổ biến giữa designer và developer.
+- **Phỏng vấn:** "Đỏ thương hiệu và đỏ báo lỗi trùng nhau, nên em tách token và luôn kèm icon với chữ cho lỗi."
+
+## 14. Chiến lược test (M1–M8)
+
+- **Là gì:** nhiều test nhanh ở mức nhỏ, ít test chậm ở mức toàn hệ thống.
+- **Vì sao CUN cần:** lỗi nguy hiểm nhất nằm ở concurrency và SQL, là nơi mock không phát hiện được.
+- **Hoạt động:** Testcontainers chạy PostgreSQL thật trong Docker cho mỗi lần test.
+- **Dùng ở đâu:** xem [TESTING_STRATEGY.md](TESTING_STRATEGY.md).
+- **Lỗi thường gặp:** mock repository rồi tin rằng truy vấn đúng; dùng H2 thay PostgreSQL; chạy theo % coverage; `@Transactional` trên test khiến dữ liệu không commit nên không kiểm tra được concurrency.
+- **Đánh đổi:** test với database thật chậm hơn nhưng đáng tin hơn.
+- **Thực tế:** CI chặn merge khi test thất bại.
+- **Phỏng vấn:** "Coverage cho biết dòng nào đã chạy, không cho biết luật nào được bảo vệ. Em ưu tiên kịch bản rủi ro cao như oversell và IPN trùng."

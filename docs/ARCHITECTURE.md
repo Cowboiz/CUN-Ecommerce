@@ -1,0 +1,180 @@
+# Architecture
+
+Status: direction **Accepted** by the owner on 2026-12-24; not implemented. Items marked Proposed still need a decision.
+Reasons and alternatives are in [adr/](adr/README.md). Diagrams are in
+[diagrams/architecture.md](diagrams/architecture.md) and [diagrams/workflows.md](diagrams/workflows.md).
+
+## 1. Shape
+
+- **Frontend**: React single-page application, built to static files.
+- **Backend**: one Spring Boot process, divided into modules by business capability.
+- **Database**: one PostgreSQL database.
+- **nginx** serves the frontend and forwards `/api` to the backend, so the browser sees **one origin**. This is what
+  makes simple, secure session cookies possible.
+
+## 2. Repository structure
+
+Directories are created when the first real file needs them.
+
+```text
+CUN-Ecommerce/
+├── backend/          Spring Boot application (M1)
+├── frontend/         React application (M1)
+├── infrastructure/   Compose files, nginx configuration, backup scripts (M1, M9)
+├── docs/             Documentation, adr/, diagrams/
+├── .github/          CI workflows, pull request template (M1)
+├── AGENTS.md         Engineering rules for people and agents
+├── CLAUDE.md         Imports AGENTS.md
+└── README.md
+```
+
+## 3. Backend modules
+
+Base package `com.cun.ecommerce`.
+
+| Module | Owns | May depend on |
+|---|---|---|
+| `audit` | Append-only record of sensitive actions | — |
+| `identity` | Accounts, roles, addresses, login, password reset | audit |
+| `seller` | Shop applications, shop status and profile | identity, audit |
+| `catalog` | Categories and their attributes, products, variants, images, moderation, search | seller, audit |
+| `inventory` | Stock levels, reservations, stock history | catalog |
+| `cart` | Cart lines | catalog, inventory |
+| `payment` | Online payments, attempts, IPN, refunds | audit |
+| `order` | Checkout, customer and seller orders, state machine, COD collection, commission rate, shipping fee | identity, seller, catalog, inventory, cart, payment, audit |
+| `settlement` | Read-only settlement report | order, seller |
+| `common` | Error model, paging, `Money`, current-user access. No business rules | — |
+| `config` | Spring wiring, security filter chain | any module's public API |
+
+Every business module may use `common`. The graph has **no cycles**.
+
+Differences from the illustrative structure in the brief: `auth` and `user` are one module (`identity`) because they
+change together and share one table; `security` lives in `config`, with ownership checks in each module; `seller` and
+`settlement` follow from the marketplace decision. Administration is a role, not a module: admin endpoints belong to
+the module that owns the data. The seller dashboard and admin overview are combined by the frontend from
+endpoints of the owning modules, so no module has to depend on all the others.
+
+### Inside a module
+
+```text
+catalog/
+├── CatalogApi.java        Public interface for other modules
+├── ProductSnapshot.java   Public records and events
+└── internal/
+    ├── web/               Controllers, request and response DTOs
+    ├── application/       Use cases, transactions, authorization by ownership
+    ├── domain/            Entities, value objects, business rules
+    └── persistence/       Spring Data repositories, queries
+```
+
+| Layer | Does | Must not |
+|---|---|---|
+| web | Validate shape, call one use case, map to DTO | Contain business rules, open transactions, return entities |
+| application | Orchestrate, define the transaction, check ownership | Know about HTTP |
+| domain | Enforce invariants and transitions | Call repositories, other modules or external services |
+| persistence | Load and store | Decide business outcomes |
+
+JPA entities are the domain model. A separate persistence model would double the mapping without solving a current
+problem. A simple module may leave out layers it does not need.
+
+### Communication rules
+
+1. Modules use only types in another module's base package. `internal` is private; Spring Modulith fails the build otherwise.
+2. No JPA association crosses modules. Store the ID. Database foreign keys may still cross modules.
+3. No module queries another module's tables.
+4. **Call directly** when the caller needs an answer. **Publish an event** when a lower module must inform a higher one
+   without depending on it.
+5. Events that protect consistency are handled **synchronously in the same transaction**. Nothing in MVP needs a queue.
+
+| Event | From → to | Purpose |
+|---|---|---|
+| `ShopStatusChanged` | seller → catalog | Update `shop_active`, which hides a suspended shop's products |
+| `PaymentSucceeded` | payment → order | Move orders on, or request refunds if already cancelled |
+| `PaymentExpired` | payment → order | Cancel orders and release stock |
+
+Stock is requested from `inventory` by a separate endpoint, because letting `catalog` call `inventory` would create a
+cycle. "In stock only" search filtering is therefore not in MVP.
+
+### Conventions
+
+- Use cases are named by intention: `PlaceOrderService`, not `OrderManager`. Split a service when it has unrelated reasons to change.
+- DTOs are records ending in `Request` or `Response`. Mapping is hand-written, in the web layer.
+- Interfaces are introduced for module APIs and external systems (`PaymentGateway`, `ImageStorage`), not for every service.
+- Something moves to `common` only when at least two modules need it **and** it has no business meaning of its own.
+
+## 4. Consistency and transactions
+
+One database lets a checkout be one ACID transaction, which is the main reason to prefer a monolith here. Exact
+transaction boundaries, lock order and constraints are in [DATABASE_DESIGN.md](DATABASE_DESIGN.md#5-transactions-and-concurrency).
+Never call an external system inside a database transaction. Building a VNPay redirect URL is a local calculation, so
+no call is needed at checkout. The line between local transactions and VNPay is described in
+[CHECKOUT_AND_PAYMENT.md](CHECKOUT_AND_PAYMENT.md).
+
+## 5. Cross-cutting concerns
+
+| Concern | Approach |
+|---|---|
+| Errors | Domain exceptions with a stable code, translated in one `@RestControllerAdvice` to the format in API_CONTRACT |
+| Configuration | `application.yml` defaults, environment variables per environment, validated `@ConfigurationProperties`; startup fails when a secret is missing |
+| Logging | JSON logs with request ID, user ID, module and outcome; never passwords, cookies, or payment signatures |
+| Health and metrics | Actuator liveness and readiness; metrics reachable only from inside the network |
+| Time | Injected `Clock`, stored in UTC, displayed in Asia/Ho_Chi_Minh |
+| Scheduling | `@Scheduled` jobs for payment expiry and recovery; safe to run twice because rows are locked and states rechecked |
+| Email | Sent after commit, outside the request thread, through SMTP. A lost message is acceptable because the user can ask again |
+| Product visibility | One predicate inside `catalog`, applied by every public read and by `CatalogApi` for cart and checkout ([PRODUCT_MODERATION.md](PRODUCT_MODERATION.md)) |
+| Audit | Written through the `audit` API in the same transaction as the action, so neither exists without the other |
+
+## 6. Frontend
+
+Visual direction and screens: [UI_UX_GUIDELINES.md](UI_UX_GUIDELINES.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md),
+[SCREEN_INVENTORY.md](SCREEN_INVENTORY.md). This section covers code structure.
+
+```text
+frontend/src/
+├── app/          Router, providers, layouts, error boundary
+├── features/     auth, catalog, cart, checkout, orders, seller, admin
+│   └── <name>/   api/  components/  pages/  schemas/
+├── shared/       ui/ (design system), theme/ (tokens), lib/, api/ (client and generated types)
+└── main.tsx
+```
+
+Features may import from `shared`, not from one another.
+
+| Topic | Decision |
+|---|---|
+| Routing | Public routes, `/account/*`, `/seller/*`, `/admin/*`; the last two load lazily |
+| Protected routes | A route guard reads the current user. This is only for usability; the backend decides access |
+| Authentication state | A `GET /auth/me` query. Nothing is kept in `localStorage` |
+| Server state | TanStack Query. After a mutation, refetch related data |
+| Client state | Component state or URL parameters (filters, page). Context only for small UI concerns |
+| Theming | CSS variables hold the semantic tokens and Tailwind reads them. A dark theme would redefine variables, not components |
+| Three areas | Storefront, Seller Center and Admin have separate layouts and lazy-loaded routes, and share `shared/ui` |
+| Forms | React Hook Form with Zod. Server field errors are shown on the matching field |
+| API client | One wrapper adds the CSRF header, parses errors and handles 401. Types are generated from OpenAPI |
+| Loading and errors | Every page defines loading, empty, error and success. The order button is disabled while pending and reuses its idempotency key on retry |
+| Accessibility | Semantic HTML, visible focus, labels, keyboard use, announced errors |
+| Responsive | Mobile first from 360 px |
+
+## 7. Deployment
+
+One Linux host running nginx, backend and PostgreSQL as containers. PostgreSQL is not exposed publicly. Data and images
+use persistent volumes. HTTPS is required for secure cookies and the VNPay IPN. Deploying a new version causes a short
+interruption, which is acceptable for MVP. The provider is open (OQ-08).
+
+## 8. When to change direction
+
+Extract a module into a service only with evidence: it must scale or deploy independently, or a separate team owns it.
+Candidates would be image processing or search, not `order`, `inventory` and `payment`, whose shared transaction is valuable.
+
+## 9. Long-term evolution
+
+CUN is a long-term project. The strategy is to keep boundaries clean and postpone infrastructure until there is evidence.
+
+| Growth | First step | Later, only if measured |
+|---|---|---|
+| More traffic | Indexes and query tuning | HTTP and application caching, then Redis with a second instance |
+| More background work | Scheduled jobs and database tables | Queue, when work must survive restarts and run in volume |
+| Better search | PostgreSQL trigram search | Search engine fed by catalog events |
+| Seller and marketplace analytics | Read-only queries | Reporting tables or a read replica |
+| More payment or shipping providers | New adapter | — |
+| Independent scaling | Module API is already the boundary | Extract that one module |
