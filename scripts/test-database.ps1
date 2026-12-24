@@ -20,7 +20,7 @@ $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath())
 $infrastructure = Join-Path $work 'infrastructure'
 $volume = "$($project)_db-data"
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 16 : 8
+$expectedChecks = $Part -eq 'All' ? 18 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $app = $null
 
@@ -40,9 +40,28 @@ function Invoke-Docker {
     $output.Trim()
 }
 function Invoke-Compose { Invoke-Docker compose -p $project -f "$infrastructure/compose.yaml" @args }
-function Invoke-Sql([string] $Role, [string] $Sql) {
-    $command = "PGPASSWORD=`$(cat /run/secrets/db_$($Role)_password) psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U cun_$Role -d cun -qAtc `"`$1`""
-    Invoke-Compose exec -T db bash -c $command _ $Sql
+function Invoke-Sql([string] $Role, [string] $Sql, [string] $Database = 'cun') {
+    $command = "PGPASSWORD=`$(cat /run/secrets/db_$($Role)_password) psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U cun_$Role -d `"`$2`" -qAtc `"`$1`""
+    Invoke-Compose exec -T db bash -c $command _ $Sql $Database
+}
+# Content and write statements of a database, to prove later that nobody changed it. The log also shows statements that
+# failed or were undone, which the content does not.
+function Get-WriteCount { [regex]::Matches((Invoke-Compose logs db), 'LOG:  (statement|execute [^:]*): ').Count }
+function Get-Dump([string] $Database) {
+    $command = 'PGPASSWORD=$(cat /run/secrets/db_admin_password) pg_dump --create -h 127.0.0.1 -U cun_admin "$1"'
+    (Invoke-Compose exec -T db bash -c $command _ $Database) -replace '(?m)^\\(un)?restrict .*$'
+}
+function Get-Fingerprint([string] $Database) {
+    $null = Invoke-Sql admin "ALTER DATABASE $Database SET log_statement = 'mod'" postgres
+    [pscustomobject]@{ Database = $Database; Content = Get-Dump $Database; Writes = Get-WriteCount }
+}
+# Ends with one harmless write by the test itself: exactly this one must appear, which shows that the log works.
+function Test-Unchanged($Fingerprint) {
+    $same = (Get-Dump $Fingerprint.Database) -ceq $Fingerprint.Content
+    $null = Invoke-Sql admin 'COMMENT ON SCHEMA cun IS NULL' $Fingerprint.Database
+    $logged = Wait-Until { (Get-WriteCount) -gt $Fingerprint.Writes } 10
+    $null = Invoke-Sql admin "ALTER DATABASE $($Fingerprint.Database) RESET log_statement" postgres
+    $same -and $logged -and (Get-WriteCount) -eq $Fingerprint.Writes + 1
 }
 # Everything that Docker knows by the label of this project, also after a failed cleanup.
 function Get-ProjectResource {
@@ -69,9 +88,14 @@ function Get-Database([string] $ExpectedState = 'running') {
 function Set-EnvironmentValue([string] $Name, [string] $Value) {
     if ($Value) { Set-Item "Env:$Name" $Value } else { Remove-Item "Env:$Name" -ErrorAction Ignore }
 }
+# Outside the range from which the operating system gives ports to other programs, so nobody takes it before it is used.
 function Get-FreePort {
-    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-    $listener.Start(); $port = $listener.LocalEndpoint.Port; $listener.Stop(); $port
+    foreach ($attempt in 1..50) {
+        $port = Get-Random -Minimum 20000 -Maximum 32000
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
+        try { $listener.Start(); return $port } catch [Net.Sockets.SocketException] { } finally { $listener.Stop() }
+    }
+    throw 'No free port found.'
 }
 function Set-AppPassword([string] $Password) {
     $file = "$infrastructure/.env.backend"
@@ -102,7 +126,8 @@ function Get-TestProblem {
 }
 
 # Variables of this window would win over the settings files.
-$names = 'CUN_DB_ADMIN_PASSWORD', 'CUN_DB_MIGRATION_PASSWORD', 'CUN_DB_APP_PASSWORD', 'CUN_DB_PORT', 'CUN_DB_HOST', 'SERVER_PORT', 'SPRING_PROFILES_ACTIVE'
+$names = @('CUN_DB_ADMIN_PASSWORD', 'CUN_DB_MIGRATION_PASSWORD', 'CUN_DB_APP_PASSWORD', 'CUN_DB_PORT', 'CUN_DB_HOST', 'CUN_TEST_DATABASE_ID', 'SERVER_PORT') +
+    @((Get-ChildItem Env:).Name -like 'SPRING_*')
 $before = @{}
 foreach ($name in $names) { $before[$name] = [Environment]::GetEnvironmentVariable($name); Set-EnvironmentValue $name }
 
@@ -142,6 +167,28 @@ try {
         foreach ($entry in $backend.GetEnumerator()) { Set-EnvironmentValue $entry.Key $entry.Value }
         $env:CUN_DB_HOST = 'localhost'
         $reportFolder = "$root/backend/target/surefire-reports"
+
+        # At this point the database is as ordinary as the development database: without a mark and not yet migrated.
+        $ordinary = Get-Fingerprint cun
+        Push-Location "$root/backend"
+        try { ./mvnw.cmd -B -ntp -Pdatabase test *> "$work/direct.log"; $code = $LASTEXITCODE } finally { Pop-Location }
+        $refused = Select-String "$reportFolder/TEST-*.DatabaseFoundationTests.xml" -Pattern 'Database test refused: CUN_TEST_DATABASE_ID is missing' -Quiet
+        $unchanged = Test-Unchanged $ordinary
+        Add-Check 'Maven without this script is refused and changes nothing' ($code -ne 0 -and $refused -and $unchanged) `
+            "exit code $code, refused by the guard: $refused, database unchanged: $unchanged"
+
+        # A second database without a mark, where the application could destroy data. The tests must never reach it.
+        # Its schema cun is empty, so Flyway would migrate it if the guard let it pass.
+        $null = Invoke-Sql admin 'CREATE DATABASE control' postgres
+        $null = Invoke-Sql admin "CREATE SCHEMA cun AUTHORIZATION cun_migration; CREATE TABLE public.precious AS SELECT generate_series(1, 100) AS id;
+            GRANT ALL ON SCHEMA cun, public TO cun_app, cun_migration; GRANT ALL ON public.precious TO cun_app, cun_migration" control
+        $control = Get-Fingerprint control
+
+        # The mark goes in through the container of this project, never through an address. TestDatabaseGuard compares it.
+        $identifier = [guid]::NewGuid().ToString('N')
+        $null = Invoke-Sql admin "COMMENT ON DATABASE cun IS 'cun-test:$identifier'"
+        $env:CUN_TEST_DATABASE_ID = $identifier
+
         if (Test-Path $reportFolder) { Remove-Item "$reportFolder/TEST-*.xml" }
         $testCount = 0
         Push-Location "$root/backend"
@@ -149,6 +196,7 @@ try {
         $problems = @(Get-TestProblem)
         if ($code -ne 0) { $problems += @("Maven: exit code $code.") + (Select-String "$work/maven.log" -Pattern '\[ERROR\]' | Select-Object -First 15 | ForEach-Object Line) }
         Add-Check "migration, privilege and Hibernate tests ($testCount run)" (-not $problems) ($problems -join "`n      ")
+        Add-Check 'database without the mark is unchanged' (Test-Unchanged $control)
         if ($code -ne 0) { throw 'The build failed, so there is no current application to run.' }
     }
 
@@ -195,7 +243,7 @@ try {
         $detected = Wait-Until { (Invoke-Compose logs db) -match 'password authentication failed for user "cun_app"' }
         Add-Check 'password that differs from the volume is detected' $detected
 
-        $text = (Invoke-Compose logs db) + (Invoke-Docker inspect (Invoke-Compose ps -aq db)) + (Get-Content -Raw "$work/app.log", "$work/app.err", "$work/maven.log")
+        $text = (Invoke-Compose logs db) + (Invoke-Docker inspect (Invoke-Compose ps -aq db)) + (Get-Content -Raw "$work/app.log", "$work/app.err", "$work/maven.log", "$work/direct.log")
         Add-Check 'no password in logs or container settings' ((Hide-Secret $text) -ceq $text)
     }
 }

@@ -28,6 +28,9 @@ Git ignores both. Keep the administrator password out of `.env.backend` and out 
 The separation keeps it out of the configuration of the application. It is **not** protection by the operating system: any program that runs
 under your Windows account can still read both files.
 
+Nothing in this folder marks a database as a test database, and nothing should. Only `scripts/test-database.ps1` does that, inside its own
+temporary container. Database tests refuse every database without the mark of the current run, including this one.
+
 `compose.yaml` is the file to start. It includes `database.yaml` together with `.env.backend`.
 
 ## Daily use

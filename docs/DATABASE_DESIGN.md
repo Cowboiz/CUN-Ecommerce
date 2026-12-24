@@ -205,5 +205,7 @@ The running application also knows the migration password, because it runs Flywa
 programming errors, which use the `cun_app` connection, but not against someone who controls the process. M9 decides whether deployment
 runs the migrations as a separate step.
 
+A comment `cun-test:<identifier>` on a database marks the temporary database of one test run. Never set it on any other database.
+
 Text is compared by code point (`C.UTF-8`, built into PostgreSQL), so an operating system update cannot damage indexes. Lists in Vietnamese
 alphabetical order need an explicit ICU collation in the query.

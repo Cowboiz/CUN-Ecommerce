@@ -29,6 +29,11 @@ On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`, or
 `verify` does **not** run the tests tagged `database`. Run `test-database.ps1` too after changing a migration, a role, a database
 setting or an entity. M1-10 makes this part of the normal build.
 
+Tests can use **only** the temporary database of that script. `mvnw -Pdatabase` alone fails with `Database test refused`, before Flyway
+or any test runs. [TestDatabaseGuard](src/test/java/com/cun/fixture/TestDatabaseGuard.java) enforces this for every application that a
+test starts; a new test needs no extra step. A test must open its connections through Spring, or with an address taken from the
+started application: the guard cannot see a connection to an address that the test invents.
+
 ## Database settings
 
 | Variable | Default | Meaning |
@@ -54,6 +59,7 @@ Add `src/main/resources/db/migration/V<next number>__<description>.sql`. It runs
 | `Could not resolve placeholder 'CUN_DB_...'` | The variable is not set. Create `infrastructure/.env.backend`, and start with `spring-boot:run` from this folder |
 | `Connection to localhost:5432 refused` | The database is not running, or uses another `CUN_DB_PORT` |
 | `password authentication failed` | See [infrastructure/README.md](../infrastructure/README.md#common-problems) |
+| `Database test refused` | A test tried to use a database that is not the temporary one. Run `scripts/test-database.ps1`; do not set the identifier by hand |
 | `Migration checksum mismatch` | A migration that already ran was edited. Undo the edit and write a new migration |
 | `Schema validation: missing table` or `missing column` | An entity has no matching migration |
 | `permission denied for table` | The migration of that table does not grant the needed right to `cun_app` |

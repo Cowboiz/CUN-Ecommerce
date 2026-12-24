@@ -28,7 +28,10 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
-/** Runs against a real, disposable PostgreSQL that scripts/test-database.ps1 creates. */
+/**
+ * Runs against a real, disposable PostgreSQL that scripts/test-database.ps1 creates. Some statements would destroy data
+ * if a privilege were wrong, so TestDatabaseGuard refuses every other database.
+ */
 @Tag("database")
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -119,7 +122,9 @@ class DatabaseFoundationTests {
                 "DELETE FROM flyway_schema_history",
                 "TRUNCATE flyway_schema_history",
                 "ALTER TABLE flyway_schema_history ADD COLUMN forbidden int",
-                "DROP TABLE flyway_schema_history"
+                "DROP TABLE flyway_schema_history",
+                // The mark that TestDatabaseGuard trusts.
+                "COMMENT ON DATABASE cun IS 'forbidden'"
             })
     void applicationMayNotRun(String sql) throws SQLException {
         try (var app = application.getConnection()) {

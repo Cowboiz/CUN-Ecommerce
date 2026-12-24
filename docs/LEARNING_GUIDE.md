@@ -274,3 +274,17 @@ Container có thể bị xóa bất cứ lúc nào; volume `cun_db-data` thì �
 **Có ngay bây giờ:** kết nối, role, quyền, migration đầu tiên. **Chưa có:** entity và repository (M2), transaction và lock (M4), Testcontainers (M1-10).
 
 **Tự kiểm tra:** ở M2, bảng `audit_log` cần câu `GRANT` nào? Vì sao `GRANT ... ON ALL TABLES` trong V1 sẽ không giúp gì cho bảng tạo ở V2?
+
+### Bảo vệ database khi chạy test
+
+Bộ test quyền có câu `DROP SCHEMA cun CASCADE`. Nó phải bị từ chối, và chính việc bị từ chối là điều cần chứng minh. Nhưng nếu quyền bị cấu hình sai thì câu đó **thành công**. Khi thử trên database tạm, chỉ một lệnh `GRANT` sai đã đủ làm mất toàn bộ dữ liệu.
+
+- **Test isolation:** mỗi lần chạy test có môi trường riêng, không đụng tới dữ liệu của người khác hay của lần chạy khác. CUN tạo container, mật khẩu, cổng và volume mới cho mỗi lần rồi xóa đi.
+- **Fail-open và fail-closed:** khi không chắc chắn, fail-open cho đi tiếp, fail-closed thì dừng. Thiếu mã, mã sai hay không đọc được mã đều bị từ chối. Cửa thoát hiểm nên fail-open; thứ có thể xóa dữ liệu phải fail-closed.
+- **Vì sao tên database và username không đủ?** Database phát triển, database test và production đều tên `cun`, đều có `cun_app`. `localhost` cũng có thể là đường hầm tới máy khác. Biến kiểu `IS_TEST=true` chỉ nói lên ý định của **người chạy**, không nói gì về **database**. Mã ngẫu nhiên nằm trong chính database thì chỉ database vừa tạo mới có.
+- **Vì sao kiểm tra trước Flyway?** Spring khởi động theo thứ tự: tạo `DataSource`, tạo `Flyway`, chạy migration, rồi test mới bắt đầu. Kiểm tra trong `@BeforeEach` là quá muộn vì schema đã bị đổi. [TestDatabaseGuard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) là một `BeanPostProcessor`: Spring đưa cho nó từng bean vừa tạo xong, trước khi bean khác kịp dùng.
+- **Vì sao hỏi `DataSource` thay vì đọc cấu hình?** Có nhiều cách đổi địa chỉ: `SPRING_DATASOURCE_URL`, `SPRING_FLYWAY_URL`, hay thiết lập riêng của Hikari. Đọc từng cách thì sẽ có lúc sót. Hỏi object cuối cùng thì luôn biết nó thật sự nối tới đâu.
+- **Khi quyền bị sai:** guard không dựa vào quyền của `cun_app`. Dù `cun_app` lỡ có quyền xóa, test vẫn không bao giờ chạm tới database không có mã. Đây là *defense in depth*: hai lớp độc lập, một lớp hỏng thì còn lớp kia.
+- **Đánh đổi:** không chạy test database trực tiếp từ IDE được, phải qua script. M1-10 sẽ làm việc này tiện hơn.
+
+**Tự kiểm tra:** vì sao mã phải được ghi qua `docker compose exec` vào container, thay vì qua `localhost:<cổng>`?

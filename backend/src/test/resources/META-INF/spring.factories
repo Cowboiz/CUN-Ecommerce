@@ -1,0 +1,2 @@
+# Every application that a test starts gets the guard, also when a new test forgets about it.
+org.springframework.context.ApplicationContextInitializer=com.cun.fixture.TestDatabaseGuard
