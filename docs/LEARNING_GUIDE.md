@@ -264,7 +264,9 @@ Container có thể bị xóa bất cứ lúc nào; volume `cun_db-data` thì �
 |---|---|
 | Từ PostgreSQL 18, volume phải gắn ở `/var/lib/postgresql` | Đọc tài liệu của đúng phiên bản image, đừng chép cấu hình cũ |
 | Thiếu biến mật khẩu, Spring Boot dùng luôn chuỗi `${CUN_DB_APP_PASSWORD}` làm mật khẩu | Kiểm tra cấu hình bắt buộc ngay khi khởi động: [DatabaseConfiguration](../backend/src/main/java/com/cun/ecommerce/config/DatabaseConfiguration.java) |
-| Đổi mật khẩu trong `.env` nhưng container vẫn dùng giá trị cũ | Compose không nhận ra secret đổi giá trị; cần `--force-recreate` |
+| Profile `dev` từng nạp cả file `.env`, nên ứng dụng biết luôn mật khẩu superuser dù không dùng | Nạp cả file là nạp mọi thứ trong đó. Tách file theo **người đọc**: `.env` cho Compose, `.env.backend` cho cả hai |
+| Script test vẫn báo đạt khi `docker restart` hỏng | Luôn kiểm tra exit code, và chứng minh bằng ID container chứ không chỉ bằng dữ liệu |
+| Đổi mật khẩu trong file cấu hình nhưng container vẫn dùng giá trị cũ | Compose không nhận ra secret đổi giá trị; cần `--force-recreate` |
 
 - **Đánh đổi:** phải nhớ cấp quyền ở mỗi migration. Đổi lại, quên thì lỗi hiện ngay khi test, còn cấp thừa quyền thì không ai biết.
 - **Phỏng vấn:** "Ứng dụng của em không kết nối bằng superuser. Em tách role chạy migration và role chạy ứng dụng, rồi có test trên PostgreSQL thật chứng minh role ứng dụng không tạo được bảng và không sửa được lịch sử Flyway."

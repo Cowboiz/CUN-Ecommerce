@@ -1,4 +1,5 @@
 # Used by "mvnw spring-boot:run" from the backend folder. Environment variables win over the file.
+# Never import infrastructure/.env: it holds the database administrator password.
 spring:
   config:
-    import: optional:file:../infrastructure/.env[.properties]
+    import: optional:file:../infrastructure/.env.backend[.properties]

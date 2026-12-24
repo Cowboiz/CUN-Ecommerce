@@ -25,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.core.env.Environment;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 /** Runs against a real, disposable PostgreSQL that scripts/test-database.ps1 creates. */
@@ -52,6 +53,11 @@ class DatabaseFoundationTests {
 
     @LocalServerPort
     int port;
+
+    @Test
+    void administratorPasswordIsNotNeededAndNotPresent(@Autowired Environment environment) {
+        assertThat(environment.containsProperty("CUN_DB_ADMIN_PASSWORD")).isFalse();
+    }
 
     @Test
     void migrationsRanOnceAsTheMigrationRole() throws SQLException {

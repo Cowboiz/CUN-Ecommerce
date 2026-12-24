@@ -1,50 +1,7 @@
 # Local development services. Guide: infrastructure/README.md
 name: cun
 
-services:
-  db:
-    image: postgres:18.7-alpine3.25
-    # Checks the settings first: a mistake found after initialisation would leave a half-prepared volume.
-    entrypoint: ["bash", "/cun/start.sh"]
-    environment:
-      POSTGRES_DB: cun
-      POSTGRES_USER: cun_admin
-      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin_password
-      # Passwords are required for every connection, also inside the container.
-      # The built-in locale sorts by code point and does not change when the operating system is updated.
-      POSTGRES_INITDB_ARGS: --auth=scram-sha-256 --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 --locale=C
-    # Secrets are files, so "docker inspect" and "docker compose config" do not show them.
-    secrets:
-      - db_admin_password
-      - db_migration_password
-      - db_app_password
-    ports:
-      # Reachable from this computer only.
-      - "127.0.0.1:${CUN_DB_PORT:-5432}:5432"
-    volumes:
-      # Since PostgreSQL 18 the image expects the volume here, not in /var/lib/postgresql/data.
-      - db-data:/var/lib/postgresql
-      - ./postgres/start.sh:/cun/start.sh:ro
-      - ./postgres/create-roles.sh:/docker-entrypoint-initdb.d/create-roles.sh:ro
-    healthcheck:
-      # Logs in as the application, so missing roles and a changed password are also found.
-      test: ["CMD", "bash", "/cun/start.sh", "health"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-      start_interval: 1s
-    # Does not start together with Docker Desktop, to save memory.
-    restart: "no"
-    mem_limit: 512m
-
-volumes:
-  db-data:
-
-secrets:
-  db_admin_password:
-    environment: CUN_DB_ADMIN_PASSWORD
-  db_migration_password:
-    environment: CUN_DB_MIGRATION_PASSWORD
-  db_app_password:
-    environment: CUN_DB_APP_PASSWORD
+include:
+  # Compose also reads .env, which holds the administrator password. The backend never reads that file.
+  - path: database.yaml
+    env_file: .env.backend

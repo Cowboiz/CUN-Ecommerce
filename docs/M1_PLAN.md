@@ -77,7 +77,7 @@ Rollback for every code task: revert its pull request. Only differences are list
 | | |
 |---|---|
 | Prerequisites | M1-03, Docker running |
-| Work | PostgreSQL 18 in Compose with a named volume, `.env.example`, separate migration and application users, first migration that sets default privileges, Hibernate `validate` |
+| Work | PostgreSQL 18 in Compose with a named volume, example settings files, separate migration and application users, first migration that sets default privileges, Hibernate `validate` |
 | Accept when | Migration works on an empty database and does nothing the second time; the application user cannot create a table |
 | Verify | `pwsh -File scripts/test-database.ps1`, which does all of this on a temporary database |
 | Risk | Flyway 12.11 with PostgreSQL 18 was unconfirmed; it works, see TECH_STACK |

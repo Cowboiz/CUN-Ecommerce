@@ -18,8 +18,10 @@ fail() {
 seen=" "
 for role in admin migration app; do
   variable="CUN_DB_${role^^}_PASSWORD"
+  file=infrastructure/.env.backend
+  [[ "$role" != admin ]] || file=infrastructure/.env
   value="$(secret "$role")"
-  [[ -n "$value" ]] || fail "$variable is not set in infrastructure/.env."
+  [[ -n "$value" ]] || fail "$variable is not set in $file."
   [[ "$value" =~ ^[A-Za-z0-9]{16,}$ ]] || fail "$variable needs at least 16 characters, only letters and digits."
   [[ "$seen" != *" $value "* ]] || fail "$variable repeats another password."
   seen+="$value "

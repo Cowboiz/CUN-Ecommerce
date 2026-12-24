@@ -37,7 +37,8 @@ setting or an entity. M1-10 makes this part of the normal build.
 | `CUN_DB_MIGRATION_PASSWORD` | None, required | Password of `cun_migration`, used by Flyway at startup |
 | `CUN_DB_HOST`, `CUN_DB_PORT` | `localhost`, `5432` | Address of the database |
 
-`spring-boot:run` uses the profile `dev`, which reads them from `infrastructure/.env`. The packaged JAR reads only environment variables.
+`spring-boot:run` uses the profile `dev`, which reads them from `infrastructure/.env.backend`. The administrator
+password is in another file, which the backend never reads. The packaged JAR reads only environment variables.
 
 ## Migrations
 
@@ -50,7 +51,7 @@ Add `src/main/resources/db/migration/V<next number>__<description>.sql`. It runs
 |---|---|
 | `CUN is built with JDK 21` or `JAVA_HOME ... not defined correctly` | The window is not activated. Run the activation script |
 | `Port 8080 was already in use` | Find the process: `Get-NetTCPConnection -LocalPort 8080 -State Listen`. Stop it if it is yours, or start with `$env:SERVER_PORT=8081` |
-| `Could not resolve placeholder 'CUN_DB_...'` | The variable is not set. Create `infrastructure/.env`, and start with `spring-boot:run` from this folder |
+| `Could not resolve placeholder 'CUN_DB_...'` | The variable is not set. Create `infrastructure/.env.backend`, and start with `spring-boot:run` from this folder |
 | `Connection to localhost:5432 refused` | The database is not running, or uses another `CUN_DB_PORT` |
 | `password authentication failed` | See [infrastructure/README.md](../infrastructure/README.md#common-problems) |
 | `Migration checksum mismatch` | A migration that already ran was edited. Undo the edit and write a new migration |

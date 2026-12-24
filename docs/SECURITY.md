@@ -84,7 +84,7 @@ command using environment variables, never by a default password in code.
 
 ## 4. Secrets and sensitive data
 
-- Secrets come from environment variables. `.env` is ignored by git; `.env.example` holds names and safe placeholders.
+- Secrets come from environment variables. `.env` and `.env.*` are ignored by git; the `.example` files hold names and safe placeholders.
 - A leaked secret is **rotated first**, then removed.
 - Separate database users for migrations and for the running application, the latter without schema rights
   ([DATABASE_DESIGN.md](DATABASE_DESIGN.md#8-roles-and-privileges)). Implemented in M1-04.
@@ -121,6 +121,8 @@ Since M1-03 the filter chain denies every request except `GET /api/actuator/heal
 Since M1-04, for the database:
 
 - The development database listens only on this computer. Every connection needs a password, also inside the container.
+- The administrator password is in its own file, which only Compose reads. It never enters the Spring environment by default; a test checks
+  this. This limits what the application can leak. It does not protect the file from other programs of the same user.
 - The application does not start when a password is missing or wrong. It never tries another role.
 - Health becomes 503 without a reason when the database is unreachable. The reason is only in the log, without passwords.
 - Compose passes passwords as files, so `docker inspect` and `docker compose config` do not show them.
