@@ -23,7 +23,7 @@ param()
     # On failure every variable is restored, so the window is never left half activated.
     $names = 'Path', 'JAVA_HOME', 'MAVEN_USER_HOME', 'MAVEN_ARGS', 'FNM_DIR', 'FNM_MULTISHELL_PATH',
         'FNM_VERSION_FILE_STRATEGY', 'FNM_LOGLEVEL', 'FNM_NODE_DIST_MIRROR', 'FNM_COREPACK_ENABLED',
-        'FNM_RESOLVE_ENGINES', 'FNM_ARCH'
+        'FNM_RESOLVE_ENGINES', 'FNM_ARCH', 'CUN_FNM_LINK'
     $previousNode = $null
     $before = @{}
     foreach ($name in $names) { $before[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -82,11 +82,20 @@ param()
         if (-not (& $fnmExe list | Select-String -SimpleMatch "v$nodeVersion" -Quiet)) {
             throw "Node.js $nodeVersion is not installed in fnm. $help"
         }
-        # Reuse the link of an earlier activation instead of creating a new one each time.
-        if (-not $env:FNM_MULTISHELL_PATH -or -not (Test-Path -LiteralPath $env:FNM_MULTISHELL_PATH)) {
-            & $fnmExe env --shell powershell | Out-String | Invoke-Expression
+        # fnm selects a version by changing a link folder. Child processes inherit the variable that names it, so using an
+        # inherited link would also change Node.js in the parent window. Only a link created by this process is reused.
+        $inheritedLink = $env:FNM_MULTISHELL_PATH
+        if ($inheritedLink -and $env:CUN_FNM_LINK -eq "$PID|$inheritedLink" -and (Test-Path -LiteralPath $inheritedLink)) {
+            $previousNode = & $fnmExe current
         }
-        else { $previousNode = & $fnmExe current }
+        else {
+            & $fnmExe env --shell powershell | Out-String | Invoke-Expression
+            if (-not $env:FNM_MULTISHELL_PATH -or $env:FNM_MULTISHELL_PATH -eq $inheritedLink) {
+                throw 'fnm did not create a link for this window.'
+            }
+            if ($inheritedLink) { $env:Path = @($env:Path -split ';' | Where-Object { $_ -ne $inheritedLink }) -join ';' }
+            $env:CUN_FNM_LINK = "$PID|$env:FNM_MULTISHELL_PATH"
+        }
         & $fnmExe use $nodeVersion --log-level error
         if ($LASTEXITCODE -ne 0) { throw "fnm could not select Node.js $nodeVersion." }
         Set-PathFirst $env:FNM_MULTISHELL_PATH
@@ -105,19 +114,31 @@ param()
         }
 
         # 5. Check what this window really resolves
-        $actual = [ordered]@{}
-        foreach ($name in 'java', 'javac', 'node', 'npm') {
+        $link = $env:FNM_MULTISHELL_PATH
+        $expected = [ordered]@{ java = $java; javac = $javac; node = "$link\node.exe"; npm = "$link\npm.cmd" }
+        foreach ($name in $expected.Keys) {
             $command = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $command) { throw "$name cannot be found after activation." }
-            $actual[$name] = $command.Source
+            if ('Application', 'ExternalScript' -notcontains "$($command.CommandType)") {
+                throw "$name is hidden by a PowerShell $("$($command.CommandType)".ToLower()) in this window. Remove it, or use a new window."
+            }
+            # npm has several shims (npm.ps1, npm.cmd), so the folder is compared, not the file.
+            if ((Split-Path $command.Source) -ne (Split-Path $expected[$name])) { throw "Another $name is used: $($command.Source)" }
         }
-        if ($actual['java'] -ne $java -or $actual['javac'] -ne $javac) { throw "Another Java is used: $($actual['java'])" }
-        $activeNode = & $actual['node'] --version
-        if ($activeNode -ne "v$nodeVersion") { throw "Expected Node.js v$nodeVersion, but found $activeNode at $($actual['node'])" }
+        $activeNode = & $expected['node'] --version
+        if ($LASTEXITCODE -ne 0 -or $activeNode -ne "v$nodeVersion") { throw "Expected Node.js v$nodeVersion, but found '$activeNode'." }
+
+        # npm's shim prefers an npm installed in the global prefix, which may not fit this Node.js version.
+        $bundledNpm = (Get-Content -Raw -LiteralPath "$link\node_modules\npm\package.json" | ConvertFrom-Json).version
+        $npmVersion = "$(& $expected['npm'] --version)".Trim()
+        if ($LASTEXITCODE -ne 0) { throw "npm does not run (exit code $LASTEXITCODE)." }
+        if ($npmVersion -ne $bundledNpm) {
+            throw "npm $npmVersion is used instead of npm $bundledNpm, which belongs to Node.js $nodeVersion. Is another npm installed globally? $help"
+        }
 
         Write-Host 'CUN development environment is active in this window.' -ForegroundColor Green
         Write-Host "  Java    $javaVersion  ($javaHome)"
-        Write-Host "  Node.js $nodeVersion"
+        Write-Host "  Node.js $nodeVersion, npm $npmVersion"
         if ($mavenCache) { Write-Host "  Maven   cache in $mavenCache" }
     }
     catch {

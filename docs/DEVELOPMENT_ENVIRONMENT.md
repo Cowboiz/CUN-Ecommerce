@@ -21,6 +21,9 @@ cd C:\path\to\CUN-Ecommerce
 Run it in each new window before `java`, `mvnw`, `node` or `npm`; running it again is safe. To deactivate, close the window.
 If it fails, it explains why and leaves the window as it was.
 
+Activation gives each PowerShell process its own fnm link. A PowerShell started from an activated window inherits the tools **and shares the
+parent's link**. Activate again in the child before running `fnm use` there; otherwise the parent changes too.
+
 IntelliJ IDEA does not read this script. Choose the same JDK under *Project Structure → SDK*, and the same `node.exe` under
 *Settings → Languages & Frameworks → Node.js*. Another way is to start the IDE from an activated window.
 
@@ -60,12 +63,14 @@ Do not change the policy of the machine or the user for CUN.
 | `java -version`, `javac -version` | 21 | As before |
 | `(Get-Command java).Source` | Inside your JDK 21 folder | As before |
 | `node -v` | Same as `.node-version` | As before |
+| `npm -v` | The npm included in that Node.js; the script refuses any other | As before |
 | `npm config get cache` | As before | As before |
 | `$env:JAVA_HOME` | JDK 21 folder | As before |
 | `$env:MAVEN_ARGS` | Contains your cache, if configured | As before |
 | `docker version`, `docker run --rm hello-world` | Shows a **Server** section; prints "Hello from Docker!" | Same |
 
-After changing `activate-dev.ps1`, run its tests. They use PowerShell 7 to test both PowerShell versions and need working local settings:
+After changing `activate-dev.ps1`, run its tests. They use PowerShell 7 to test both PowerShell versions and need working local settings.
+A case passes only if its process ends in time with exit code 0, no error output and the expected text:
 
 ```powershell
 pwsh -File scripts/test-activate-dev.ps1
@@ -74,7 +79,8 @@ pwsh -File scripts/test-activate-dev.ps1
 ## Caches
 
 - **npm:** the script does not touch it; your existing configuration applies. The global package folder may be shared with other
-  Node.js versions, so do not install global packages for CUN.
+  Node.js versions, so do not install global packages for CUN. An npm installed there (`npm install -g npm`) would replace the included one,
+  and activation stops with an explanation.
 - **Maven:** optional `MavenCache`. The script sets `MAVEN_USER_HOME` (wrapper downloads) and adds `-Dmaven.repo.local` to
   `MAVEN_ARGS`, in that window only. The effect on a real build is checked in M1-03.
 
