@@ -31,8 +31,9 @@ setting or an entity. M1-10 makes this part of the normal build.
 
 Tests can use **only** the temporary database of that script. `mvnw -Pdatabase` alone fails with `Database test refused`, before Flyway
 or any test runs. [TestDatabaseGuard](src/test/java/com/cun/fixture/TestDatabaseGuard.java) enforces this for every application that a
-test starts; a new test needs no extra step. A test must open its connections through Spring, or with an address taken from the
-started application: the guard cannot see a connection to an address that the test invents.
+test starts; a new test needs no extra step. A test must take its connections from the injected `DataSource` or
+from `flyway.getConfiguration().getDataSource()`, never from a configured address such as `spring.datasource.url`: another setting can
+override that address, and the guard cannot see a connection that the test opens itself.
 
 ## Database settings
 

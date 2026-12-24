@@ -45,9 +45,6 @@ class DatabaseFoundationTests {
     @Autowired
     Flyway flyway;
 
-    @Value("${spring.datasource.url}")
-    String url;
-
     @Value("${spring.datasource.password}")
     String applicationPassword;
 
@@ -180,9 +177,14 @@ class DatabaseFoundationTests {
     }
 
     @Test
-    void applicationMayNotUseOtherDatabases() {
+    void applicationMayNotUseOtherDatabases() throws SQLException {
+        String verified;
+        try (var app = application.getConnection()) {
+            verified = app.getMetaData().getURL();
+        }
+        assertThat(verified).endsWith("/cun");
         var error = catchThrowable(() -> DriverManager.getConnection(
-                        url.replaceFirst("/cun$", "/postgres"), "cun_app", applicationPassword)
+                        verified.replaceFirst("/cun$", "/postgres"), "cun_app", applicationPassword)
                 .close());
         assertThat(error).isInstanceOf(SQLException.class);
         assertThat(((SQLException) error).getSQLState()).isEqualTo(PERMISSION_DENIED);
@@ -235,8 +237,9 @@ class DatabaseFoundationTests {
         return error;
     }
 
+    /** The connection that TestDatabaseGuard verified. The configured address may lead elsewhere. */
     private Connection connectAsMigration() throws SQLException {
-        return DriverManager.getConnection(url, "cun_migration", migrationPassword);
+        return flyway.getConfiguration().getDataSource().getConnection();
     }
 
     private static void assertDenied(Connection connection, String sql) {
