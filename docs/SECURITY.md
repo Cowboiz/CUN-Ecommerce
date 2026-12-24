@@ -111,12 +111,21 @@ Since M1-03 the filter chain denies every request except `GET /api/actuator/heal
 |---|---|
 | Everything else is denied, even for a hypothetical logged-in user | Public, customer, seller and admin rules |
 | No user exists; the default user with a generated password is switched off | Accounts from the database |
-| 401 and 403 have no body | Problem format, already in M1-05 |
+| 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Login errors that do not reveal whether an account exists |
 | CSRF is active with `csrf.spa()`. A change without a token gets 403 before the login is checked | Token renewal after login and logout |
 | The CSRF cookie has no `Secure` flag over plain HTTP | `Secure` behind nginx with HTTPS, together with the session cookie |
 | Denied requests create no session | Session settings of section 1 |
 | No logout endpoint | `POST /auth/logout` |
 | CORS is off | Stays off |
+
+Since M1-05, for errors and logs:
+
+- Responses never contain text from an exception. Details are fixed sentences; validation messages come from the rule, not from the value.
+- Each request gives one log line with method, path, status and duration. Query string, headers and body are not logged, and path
+  parameters such as `;jsessionid=` are removed. Tomcat's own message about unreadable requests is off, because it quotes the query string.
+- A request ID from a client is accepted only in a narrow format, so it cannot forge log lines.
+- **Limit:** the log of an unexpected error contains the exception with its message. Code must never put a password, token or personal
+  data into an exception message.
 
 Since M1-04, for the database:
 

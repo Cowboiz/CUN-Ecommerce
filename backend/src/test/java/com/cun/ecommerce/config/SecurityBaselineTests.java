@@ -12,8 +12,10 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContext;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 /** Uses a real server, because error handling and cookies depend on the servlet container. */
@@ -65,6 +67,7 @@ class SecurityBaselineTests {
     void everythingElseNeedsAuthentication(String path) {
         client.get()
                 .uri(path)
+                .header("X-Request-ID", "baseline-test")
                 .exchange()
                 .expectStatus()
                 .isUnauthorized()
@@ -75,8 +78,21 @@ class SecurityBaselineTests {
                 .doesNotExist(HttpHeaders.LOCATION)
                 .expectHeader()
                 .doesNotExist(HttpHeaders.WWW_AUTHENTICATE)
+                .expectHeader()
+                .valueEquals("X-Request-ID", "baseline-test")
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .expectBody()
-                .isEmpty();
+                // Strict: any other field, such as the reason for the denial, fails the test.
+                .json(
+                        problem(401, "Unauthorized", "Log in to continue.", path, "UNAUTHENTICATED"),
+                        JsonCompareMode.STRICT);
+    }
+
+    private static String problem(int status, String title, String detail, String path, String code) {
+        return """
+                {"type": "about:blank", "title": "%s", "status": %d, "detail": "%s", "instance": "%s", "code": "%s",
+                 "requestId": "baseline-test"}""".formatted(title, status, detail, path, code);
     }
 
     @Test
@@ -91,7 +107,25 @@ class SecurityBaselineTests {
 
     @Test
     void changeWithoutCsrfTokenIsForbidden() {
-        client.post().uri("/api/v1/unknown").exchange().expectStatus().isForbidden();
+        client.post()
+                .uri("/api/v1/unknown")
+                .header("X-Request-ID", "baseline-test")
+                .exchange()
+                .expectStatus()
+                .isForbidden()
+                .expectCookie()
+                .doesNotExist("JSESSIONID")
+                .expectHeader()
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .expectBody()
+                .json(
+                        problem(
+                                403,
+                                "Forbidden",
+                                "The CSRF token is missing or no longer valid.",
+                                "/api/v1/unknown",
+                                "CSRF_TOKEN_INVALID"),
+                        JsonCompareMode.STRICT);
     }
 
     @Test

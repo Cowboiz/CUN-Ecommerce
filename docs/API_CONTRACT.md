@@ -1,6 +1,7 @@
 # API Contract
 
-Status: standards **Accepted**, endpoints **Proposed**. **No endpoint is implemented or tested.** Once a milestone ships, the
+Status: standards **Accepted**, endpoints **Proposed**. **No endpoint is implemented or tested**; the error
+format and the request ID are, since M1-05. Once a milestone ships, the
 generated OpenAPI document is the authority for its endpoints, and this file keeps the standards and the plan.
 
 ## 1. Standards
@@ -23,6 +24,7 @@ generated OpenAPI document is the authority for its endpoints, and this file kee
 | 400 | Malformed or invalid input |
 | 401 / 403 | Not logged in / wrong role or CSRF failure |
 | 404 | Missing, **or owned by someone else**, so existence is not revealed |
+| 405 / 406 | Method not supported here, with `Allow` / no response format that the client accepts |
 | 409 | Conflicts with current state: stock, price, transition, duplicate |
 | 413 / 415 / 429 | Upload too large / wrong type / too many requests |
 | 500 | Unexpected; no internal details |
@@ -37,14 +39,41 @@ RFC 9457 `application/problem+json`, natively supported by Spring (`ProblemDetai
   "title": "Conflict",
   "status": 409,
   "detail": "Some items are no longer available.",
+  "instance": "/api/v1/checkout",
   "code": "OUT_OF_STOCK",
   "requestId": "01JFX2M7",
   "items": [{ "variantId": "0193f0a1-0000-7000-8000-000000000001", "available": 1 }]
 }
 ```
 
-Validation errors use `VALIDATION_FAILED` and `errors: [{ "field": "quantity", "message": "..." }]`.
-The frontend decides by `code`, never by text.
+Validation errors use `VALIDATION_FAILED` and `errors: [{ "field": "quantity", "message": "..." }]`. All errors of a request come together.
+An entry without `field` concerns the whole object. The rejected value is never returned.
+The frontend decides by `code`, never by text. All texts are English, whatever the browser asks for; the frontend shows its own.
+
+`instance` is the path only, without query string and path parameters, because they can contain secrets. Unusual characters are replaced by `_`
+and long paths are cut. Errors keep this format even if `Accept` asks for another one.
+
+Codes that any endpoint can return. Codes with a business meaning come with their module.
+
+| Code | Status | Cause |
+|---|---|---|
+| `MALFORMED_REQUEST` | 400 | Unreadable JSON, URL or parameter encoding |
+| `VALIDATION_FAILED` | 400 | Missing value, wrong type or broken rule; with `errors` |
+| `UNAUTHENTICATED` | 401 | Not logged in |
+| `ACCESS_DENIED` | 403 | Logged in without the needed role |
+| `CSRF_TOKEN_INVALID` | 403 | CSRF token missing or outdated. Checked before the login; the client can get a new token and repeat |
+| `NOT_FOUND` | 404 | Nothing here. Without access the answer is 401 or 403, so unknown addresses are not revealed |
+| `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` | 405, 406, 415 | See the status codes |
+| `INTERNAL_ERROR` | 500 | Unexpected. The cause is only in the log, under the same request ID |
+
+Another status without its own code uses the standard name, such as `CONFLICT`. Exceptions to the format: the server answers a request that is
+not valid HTTP itself, with a short HTML page and no request ID.
+
+### Request ID
+
+Every response has the header `X-Request-ID`, and every error the same value as `requestId`. A client may send its own: 8 to 64 characters
+from `A-Z a-z 0-9 _ -`. Anything else, or more than one, is replaced by a new UUID without an error. The ID only helps to find log
+lines. It is not unique, not secret and never proves anything.
 
 ### Lists
 

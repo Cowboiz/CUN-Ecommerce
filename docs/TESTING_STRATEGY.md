@@ -1,6 +1,7 @@
 # Testing and Quality Strategy
 
-Status: every check below is **planned**. None exists yet. The table in section 3 shows when each starts.
+Status: **planned**, except for the platform tests of M1: security baseline, error format, request ID and logs (`mvnw verify`), and
+migrations and privileges (`scripts/test-database.ps1`). The table in section 3 shows when the others start.
 
 ## 1. Levels
 
@@ -39,6 +40,16 @@ relies on. Every fixed bug gets a test that failed before the fix; that is the r
 | Commission | Boundary and rounding values; rate 0 and 100%; rate change during checkout |
 | Isolation | For each seller and customer resource, another user gets 404 for read and write |
 | Settlement | Mixed COD and VNPay fixture equals a hand calculation, including rounding |
+
+### Errors and logs
+
+Implemented in M1-05 with [ErrorEndpoints](../backend/src/test/java/com/cun/fixture/ErrorEndpoints.java): endpoints that exist only in tests, with their
+own filter chain, so production stays closed. Rules for new tests of errors:
+
+- Compare the **whole** body. A check of single fields does not notice an additional field that reveals something.
+- Put a known secret into the request and into the exception, then prove that neither response nor log contains it.
+- Use a real server for errors outside controllers. `MockMvc` has no container and never reaches `/error`.
+- Logging is set up once per process: a test of the log format needs its own ([SeparateProcess](../backend/src/test/java/com/cun/fixture/SeparateProcess.java)).
 
 ### Moderation scenarios
 

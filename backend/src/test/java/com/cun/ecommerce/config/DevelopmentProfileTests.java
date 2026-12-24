@@ -2,10 +2,10 @@ package com.cun.ecommerce.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.cun.fixture.SeparateProcess;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.WebApplicationType;
@@ -26,7 +26,7 @@ class DevelopmentProfileTests {
                 CUN_DB_PORT=1
                 """);
 
-        assertThat(settingsSeenFrom(Files.createDirectory(root.resolve("backend"))))
+        assertThat(SeparateProcess.outputOf(Reader.class, Files.createDirectory(root.resolve("backend"))))
                 .contains(
                         "SETTING CUN_DB_MIGRATION_PASSWORD",
                         "SETTING CUN_DB_APP_PASSWORD",
@@ -34,26 +34,6 @@ class DevelopmentProfileTests {
                         "DATASOURCE inventedApp",
                         "FLYWAY inventedMigration")
                 .doesNotContain("CUN_DB_ADMIN_PASSWORD", "inventedAdmin");
-    }
-
-    private static String settingsSeenFrom(Path workingDirectory) throws Exception {
-        var output = workingDirectory.resolve("output.txt");
-        var builder = new ProcessBuilder(
-                        Path.of(System.getProperty("java.home"), "bin", "java").toString(), Reader.class.getName())
-                .directory(workingDirectory.toFile())
-                .redirectErrorStream(true)
-                .redirectOutput(output.toFile());
-        builder.environment().keySet().removeIf(name -> name.startsWith("CUN_") || name.startsWith("SPRING_"));
-        builder.environment().put("CLASSPATH", System.getProperty("java.class.path"));
-        var process = builder.start();
-        try {
-            assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
-        } finally {
-            process.destroyForcibly();
-        }
-        var text = Files.readString(output);
-        assertThat(process.exitValue()).as(text).isZero();
-        return text;
     }
 
     /** Loads the settings as the application does, without starting the application or connecting to a database. */

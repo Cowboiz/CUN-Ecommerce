@@ -1,0 +1,5 @@
+# Readable logs in tests. JsonLogTests checks the format of the packaged application.
+logging:
+  structured:
+    format:
+      console: ""

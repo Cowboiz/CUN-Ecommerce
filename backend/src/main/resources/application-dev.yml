@@ -3,3 +3,8 @@
 spring:
   config:
     import: optional:file:../infrastructure/.env.backend[.properties]
+logging:
+  structured:
+    format:
+      # Empty: text instead of JSON.
+      console: ""

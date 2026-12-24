@@ -22,6 +22,22 @@ spring:
       ddl-auto: validate
     # Database access ends with the use case, not after the response is written.
     open-in-view: false
+  web:
+    # Validation messages do not depend on the language of the browser. The frontend writes its own texts.
+    locale: en
+    locale-resolver: fixed
+
+logging:
+  structured:
+    format:
+      # One JSON object per line (Elastic Common Schema). The profile "dev" switches to readable text.
+      console: ecs
+  level:
+    # At INFO, Tomcat quotes a request that it cannot parse, with the query string.
+    org.apache.coyote.http11.Http11Processor: warn
+  pattern:
+    # Request ID in text logs. JSON logs contain it as the field "requestId".
+    correlation: "[%X{requestId:-}] "
 
 management:
   endpoints:
