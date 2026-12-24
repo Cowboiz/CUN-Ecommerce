@@ -41,6 +41,7 @@ described as processing real money.
 | How does it look and behave? | [UI_UX_GUIDELINES.md](UI_UX_GUIDELINES.md), [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) |
 | Which screens and journeys? | [SCREEN_INVENTORY.md](SCREEN_INVENTORY.md), [USER_JOURNEYS.md](USER_JOURNEYS.md) |
 | Data, API, security | [DATABASE_DESIGN.md](DATABASE_DESIGN.md), [API_CONTRACT.md](API_CONTRACT.md), [SECURITY.md](SECURITY.md) |
+| How do I set up my computer? | [DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md) |
 | How do we work and test? | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [TESTING_STRATEGY.md](TESTING_STRATEGY.md) |
 | What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M1_PLAN.md](M1_PLAN.md) (next milestone) |
 | What is uncertain? | [RISK_REGISTER.md](RISK_REGISTER.md) |

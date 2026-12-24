@@ -13,6 +13,7 @@ application-local.yaml
 application-local.properties
 .claude/settings.local.json
 CLAUDE.local.md
+scripts/dev-env.local.psd1
 
 # Java and Maven. The Maven Wrapper (mvnw, mvnw.cmd, .mvn/wrapper) is committed.
 target/

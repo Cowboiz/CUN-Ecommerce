@@ -1,10 +1,10 @@
 # M1 Plan: Environment and Foundation
 
-Status: **Proposed. Not started.** Work begins only after the owner explicitly approves M1. Scope and purpose are in
-[ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded in [TASKS.md](TASKS.md).
+Status: M1 was approved by the owner on 2026-12-24; each task still starts only when the owner asks for it. Scope and purpose are in
+[ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded only in [TASKS.md](TASKS.md).
 
-M1 contains no business feature. Commands are for PowerShell from the repository root. They describe the intended result and
-**have not been run**.
+M1 contains no business feature. Commands are for PowerShell from the repository root, in a window activated as described in
+[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-02, they describe the intended result and **have not been run**.
 
 ## Order
 
@@ -30,15 +30,15 @@ Rollback for every code task: revert its pull request. Only differences are list
 
 ## Environment preparation
 
-### M1-02 Install tools (owner)
+### M1-02 Isolated tools
 
 | | |
 |---|---|
 | Prerequisites | None |
-| Work | JDK 21, Node.js 24, start Docker Desktop |
-| Accept when | A **new** terminal shows Java 21, `javac` 21 and Node 24, and Docker reports a server version |
-| Verify | `java -version`; `javac -version`; `node -v`; `docker version`; `docker run --rm hello-world` |
-| Rollback | Uninstall the package; earlier JDKs are not touched. Node 24 replaces Node 22, so check other projects first |
+| Work | JDK 21 and Node.js 24 in their own folders, activation script, local settings, Docker Desktop started by the owner |
+| Accept when | An **activated** window shows Java 21, `javac` 21 and the Node.js version in `.node-version`; a new window still shows the earlier versions; global settings are unchanged; Docker reports a server version |
+| Verify | [Table of checks](DEVELOPMENT_ENVIRONMENT.md#verify); `docker version`; `docker run --rm hello-world` |
+| Rollback | Delete the new folders and the local settings file. Existing JDK and Node.js installations are never replaced |
 
 ### M1-01 Repository conventions
 

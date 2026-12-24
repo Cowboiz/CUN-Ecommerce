@@ -7,11 +7,13 @@ Rules for people and AI agents working on CUN. This is the only copy; `CLAUDE.md
 1. Read [docs/TASKS.md](docs/TASKS.md) for the current milestone and status.
 2. Read the document that owns your topic: see the map in [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md#document-map).
 3. Check `git status`. Do not overwrite changes you did not make.
+4. Before `java`, `mvnw`, `node` or `npm`, run `. .\scripts\activate-dev.ps1` in the same PowerShell window. Never change global runtimes, `PATH` or
+   `JAVA_HOME` ([docs/DEVELOPMENT_ENVIRONMENT.md](docs/DEVELOPMENT_ENVIRONMENT.md)).
 
 ## Approval gates
 
 - **Do not start a milestone until the owner has approved the previous one.** M0 is
-  closed; M1 has not been approved.
+  closed. M1 is approved, but start each of its tasks only when the owner asks.
 - Ask before: changing approved requirements, adding a dependency or paid service, changing an Accepted ADR,
   committing, pushing, or creating remote resources.
 - `Proposed` means not approved. `Accepted` means approved, not implemented. `Verified` needs evidence and must say how it

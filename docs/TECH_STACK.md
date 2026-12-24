@@ -31,7 +31,7 @@ for learning), MapStruct (hand-written mapping is enough at this size).
 
 | Technology | Version | Status | Responsibility |
 |---|---|---|---|
-| Node.js | 24 LTS | Proposed | Build tool runtime |
+| Node.js | 24 LTS, exact version in `.node-version` | Accepted | Build tool runtime |
 | React | 19 | Accepted | UI |
 | TypeScript | **6.0.x, not 7** | Accepted | `typescript-eslint` 8.77 accepts only versions below 6.1 |
 | Vite | 8 | Accepted | Dev server and build |
@@ -86,15 +86,9 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 | Search engine | PostgreSQL search misses NFR-02 or relevance needs |
 | Extra monitoring | Logs and Actuator metrics cannot answer an actual incident |
 
-## Developer machine gaps (observed 2026-12-24)
+## Developer machine
 
-| Tool | Found | Needed |
-|---|---|---|
-| JDK | OpenJDK 24.0.1 in `.jdks` (end of life) and the runtime inside IntelliJ (25); none on PATH, no `JAVA_HOME` | JDK 21 |
-| Maven | Not installed | Not needed: the wrapper downloads it |
-| Node.js | 22.16.0 | 24 LTS. React Router 8 needs at least 22.22.0 |
-| Docker | CLI 28.2.2, Compose 2.37.1; engine stopped | Start Docker Desktop. Its data is on C:, which has 21 GB free |
-| Git, GitHub CLI | Present | — |
+Setup, isolation from other projects and verification: [DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md).
 
 ## References
 
