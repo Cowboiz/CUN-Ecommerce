@@ -8,7 +8,7 @@ run. Every other window and project keeps its own versions. Nothing here changes
 | JDK | 21 (Eclipse Temurin) | Required major version in `scripts/activate-dev.ps1` |
 | Node.js | Exact version | `.node-version` |
 | npm | The one included in that Node.js | — |
-| Maven | None installed; the Maven Wrapper downloads it from M1-03 | — |
+| Maven | None installed; the Maven Wrapper downloads it | — |
 | Docker Desktop | Engine must be running | — |
 
 ## Every day
@@ -82,7 +82,8 @@ pwsh -File scripts/test-activate-dev.ps1
   Node.js versions, so do not install global packages for CUN. An npm installed there (`npm install -g npm`) would replace the included one,
   and activation stops with an explanation.
 - **Maven:** optional `MavenCache`. The script sets `MAVEN_USER_HOME` (wrapper downloads) and adds `-Dmaven.repo.local` to
-  `MAVEN_ARGS`, in that window only. The effect on a real build is checked in M1-03.
+  `MAVEN_ARGS`, in that window only. Checked with a real build in M1-03: both the wrapper and
+  the repository used that folder, and `~/.m2` was not created.
 
 ## Upgrade and rollback
 

@@ -183,3 +183,45 @@ hoạt động ra sao, dùng ở đâu, lỗi thường gặp, đánh đổi, th
 - **Đánh đổi:** test với database thật chậm hơn nhưng đáng tin hơn.
 - **Thực tế:** CI chặn merge khi test thất bại.
 - **Phỏng vấn:** "Coverage cho biết dòng nào đã chạy, không cho biết luật nào được bảo vệ. Em ưu tiên kịch bản rủi ro cao như oversell và IPN trùng."
+
+## 15. Bộ khung Spring Boot (M1-03)
+
+Phần này đi theo code thật trong [backend/](../backend/README.md). Hãy mở file tương ứng khi đọc.
+
+### Từ mã nguồn đến chương trình chạy
+
+- **JVM, JDK, Maven:** JDK chứa trình biên dịch `javac` và JVM. `javac` đổi `.java` thành bytecode, JVM chạy bytecode đó. Maven không biên dịch thay `javac`; nó tải thư viện rồi gọi các bước theo thứ tự: `compile` → `test` → `package` → `verify`.
+- **Maven Wrapper và Maven cài sẵn:** `mvnw.cmd` tự tải đúng Maven 3.9.16 ghi trong [maven-wrapper.properties](../backend/.mvn/wrapper/maven-wrapper.properties) và so SHA-256 trước khi dùng. Maven cài toàn máy thì mỗi người một phiên bản, dễ gặp lỗi "máy tôi chạy được".
+- **POM và quản lý phiên bản:** [pom.xml](../backend/pom.xml) kế thừa `spring-boot-starter-parent`. Parent này chứa bảng phiên bản đã được thử cùng nhau, nên các starter không ghi `<version>`. Chỉ Spotless phải tự ghi vì Spring Boot không quản lý nó.
+- **Lỗi thường gặp:** ghi đè một phiên bản do Boot quản lý "cho mới" rồi gặp `NoSuchMethodError` lúc chạy.
+
+### Bên trong ứng dụng
+
+- **ApplicationContext:** "thùng chứa" mọi object do Spring quản lý. `SpringApplication.run(...)` trong [CunApplication](../backend/src/main/java/com/cun/ecommerce/CunApplication.java) tạo ra nó.
+- **Bean:** một object nằm trong thùng chứa đó. `securityFilterChain` là bean đầu tiên CUN tự viết.
+- **Dependency Injection:** method `securityFilterChain(HttpSecurity http)` không tự tạo `HttpSecurity`; Spring truyền vào. Xem thêm mục 1.
+- **Auto-configuration:** Boot nhìn thư viện có mặt rồi tự tạo bean. Có `starter-webmvc` nên có Tomcat ở port 8080. Mặt trái: có `starter-security` nên Boot cũng tự tạo user kèm mật khẩu ngẫu nhiên in ra log. CUN tắt phần này bằng `exclude`.
+
+### Bảo mật mặc định
+
+- **Filter chain:** mỗi request đi qua một chuỗi filter **trước** khi tới controller. Với CUN, thứ tự đáng nhớ là CSRF rồi mới tới phân quyền. Vì vậy `POST` thiếu token nhận 403, còn `GET` nhận 401.
+- **Deny by default:** [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java) liệt kê những gì được phép rồi kết thúc bằng `anyRequest().denyAll()`. Quên khai báo một endpoint mới thì nó bị chặn, không bị lộ.
+- **Bẫy đã gặp:** khi có lỗi 400, Tomcat chuyển nội bộ sang `/error`. Nếu chặn cả bước này, client nhận 401 sai sự thật. Vì vậy có dòng `dispatcherTypeMatchers(ERROR)`.
+- **Actuator:** cung cấp endpoint vận hành. `health` cho biết ứng dụng còn sống; `env` hay `heapdump` có thể lộ secret nên không được mở.
+
+### Hai loại test
+
+| | Unit test | Test với ApplicationContext |
+|---|---|---|
+| Chạy gì | Một class, không có Spring | Cả ứng dụng, ở đây kèm Tomcat thật |
+| Tốc độ | Mili giây | Vài giây |
+| Bắt được | Sai logic | Sai cấu hình, sai cách nối các phần |
+
+M1-03 chưa có logic nên chưa có unit test. [SecurityBaselineTests](../backend/src/test/java/com/cun/ecommerce/config/SecurityBaselineTests.java) dùng server thật vì lỗi `/error` ở trên chỉ xuất hiện khi có servlet container.
+
+**Test có đáng tin không?** Hãy cố ý làm hỏng code: đổi `denyAll()` thành `permitAll()` rồi chạy `.\mvnw.cmd test`. Test phải đỏ. Nhớ hoàn tác.
+
+- **Đánh đổi:** auto-configuration giúp bắt đầu nhanh nhưng phải biết nó đã tạo gì; muốn xem, chạy với `--debug`.
+- **Phỏng vấn:** "Em bắt đầu bằng chặn tất cả rồi mới mở từng endpoint. Em có test chứng minh kể cả khi ai đó cấu hình nhầm để lộ mọi Actuator endpoint thì filter chain vẫn trả 401."
+
+**Tự kiểm tra:** vì sao `POST` không có token nhận 403 mà không phải 401? Nếu bỏ `starter-actuator`, request tới health sẽ nhận mã gì, và vì sao?

@@ -10,7 +10,7 @@ version, and section "Compatibility" separates what was checked from what only a
 |---|---|---|---|
 | Java | 21 LTS | Accepted | Baseline from the brief. Spring Boot 4.2 supports Java 17–27. See ADR-0004 for Java 25 |
 | Spring Boot | 4.2.x (4.2.1) | Accepted | Newest supported line; 4.0 support ends 2026-12-31, 3.5 already ended |
-| Maven Wrapper | Maven 3.9.x | Accepted | Boot needs 3.6.3 or later; wrapper gives everyone the same version |
+| Maven Wrapper | 3.3.4 with Maven 3.9.16 | Accepted | Boot needs 3.6.3 or later; wrapper gives everyone the same version and checks its SHA-256 |
 | Spring Web MVC, Validation, Data JPA (Hibernate 7.4), Security 7.2 | Managed by Boot | Accepted | Standard, well-documented stack |
 | Spring Session JDBC | Managed by Boot | Proposed | Sessions survive a redeploy without adding Redis |
 | Flyway | Managed by Boot (12.11) | Accepted | Versioned schema changes. Do not override with 13.x |
@@ -52,7 +52,7 @@ No global state library: server data belongs to TanStack Query, and little else 
 | Backend | JUnit 6 and Mockito 5 (both managed by Boot), Spring Boot Test, Testcontainers 2 |
 | Frontend | Vitest 5, Testing Library, MSW 3 |
 | End to end | Playwright |
-| Static checks | Spotless (Java formatting), ESLint, Prettier, `tsc` |
+| Static checks | Spotless 3.12 with Palantir Java Format (4 spaces, as in `.editorconfig`), ESLint, Prettier, `tsc` |
 | Supply chain | Dependabot, Trivy, Gitleaks |
 
 The brief lists JUnit 5. Spring Boot 4.2 manages JUnit 6, whose Jupiter programming model is the same, so it is used
@@ -66,11 +66,12 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 
 | Combination | Verified from published metadata or documentation | Needs the M1 build |
 |---|---|---|
-| Spring Boot 4.2 and Java 21 | Documentation: Java 17–27 | Compile and run |
-| Spring Boot 4.2 and Maven 3.9 | Documentation: 3.6.3 or later | Wrapper build |
+| Spring Boot 4.2 and Java 21 | Documentation: Java 17–27 | **Verified** in M1-03: compiled, tested and run on Windows; compiled and tested on Linux |
+| Spring Boot 4.2 and Maven 3.9 | Documentation: 3.6.3 or later | **Verified** in M1-03: wrapper build with Maven 3.9.16 |
 | Spring Modulith 2.2.0 and Boot 4.2 | Its published POM depends on Boot 4.2.0 and ArchUnit 1.5.1 | Verification test, including a deliberate violation |
 | springdoc 3.3.1 and Boot 4.2 | Its parent POM is Boot 4.2.0 | OpenAPI document is produced |
-| Hibernate 7.4, Security 7.2, Session, JUnit 6, Testcontainers 2 | Versions managed together by Boot 4.2.1 | Context start and one database test |
+| Security 7.2, JUnit 6 | Versions managed together by Boot 4.2.1 | **Verified** in M1-03: Security 7.2.1, JUnit 6.1.3 |
+| Hibernate 7.4, Session, Testcontainers 2 | Versions managed together by Boot 4.2.1 | Context start and one database test |
 | Flyway 12.11 and PostgreSQL 18 | **Not confirmed** from documentation | Migration on a PostgreSQL 18 container; fallback PostgreSQL 17 |
 | React 19, Vite 8, React Router 8, TanStack Query 5, React Hook Form 7 | Peer dependency ranges match | Install and build |
 | TypeScript 6.0 and `typescript-eslint` 8.77 | Range is below 6.1 | Lint and type check |
