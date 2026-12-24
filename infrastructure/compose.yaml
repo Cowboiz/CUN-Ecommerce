@@ -1,0 +1,7 @@
+# Local development services. Guide: infrastructure/README.md
+name: cun
+
+include:
+  # Compose also reads .env, which holds the administrator password. The backend never reads that file.
+  - path: database.yaml
+    env_file: .env.backend

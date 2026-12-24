@@ -1,6 +1,6 @@
 # Architecture
 
-Status: direction **Accepted** by the owner on 2026-12-24. Only a backend skeleton without modules exists. Items marked Proposed still need a decision.
+Status: direction **Accepted** by the owner on 2026-12-24. Only a backend skeleton without modules and an empty database schema exist. Items marked Proposed still need a decision.
 Reasons and alternatives are in [adr/](adr/README.md). Diagrams are in
 [diagrams/architecture.md](diagrams/architecture.md) and [diagrams/workflows.md](diagrams/workflows.md).
 
@@ -21,7 +21,7 @@ CUN-Ecommerce/
 ├── backend/          Spring Boot application (M1)
 ├── frontend/         React application (M1)
 ├── infrastructure/   Compose files, nginx configuration, backup scripts (M1, M9)
-├── scripts/          Development environment activation and its tests (M1)
+├── scripts/          Development environment activation, tests of the environment and database (M1)
 ├── docs/             Documentation, adr/, diagrams/
 ├── .github/          CI workflows, pull request template (M1)
 ├── AGENTS.md         Engineering rules for people and agents

@@ -1,0 +1,13 @@
+# For tests that do not concern the database. It switches the database off instead of replacing it with another one.
+spring:
+  # Never used, but the application refuses to start without them.
+  datasource:
+    password: unused
+  flyway:
+    password: unused
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration

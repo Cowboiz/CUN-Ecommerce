@@ -19,7 +19,7 @@ class SecurityMisconfigurationTests {
     @ValueSource(strings = {"dev", "test", "local", "prod"})
     void restrictedEndpointsStayClosedInEveryProfile(String profile, CapturedOutput output) {
         try (var context = new SpringApplicationBuilder(CunApplication.class)
-                .profiles(profile)
+                .profiles(profile, "nodb")
                 .run("--server.port=0", "--management.endpoints.web.exposure.include=*")) {
             var client = RestTestClient.bindToServer()
                     .baseUrl("http://localhost:" + context.getEnvironment().getProperty("local.server.port"))

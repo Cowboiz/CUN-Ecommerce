@@ -1,6 +1,27 @@
 spring:
   application:
     name: cun-backend
+  datasource:
+    url: jdbc:postgresql://${CUN_DB_HOST:localhost}:${CUN_DB_PORT:5432}/cun
+    username: cun_app
+    # No default: without the variable the application does not start.
+    password: ${CUN_DB_APP_PASSWORD}
+    hikari:
+      # Fail after 5 seconds instead of 30 when the database is unreachable. Also limits the health check.
+      connection-timeout: 5000
+  flyway:
+    # Same database, but the role that owns the schema.
+    user: cun_migration
+    password: ${CUN_DB_MIGRATION_PASSWORD}
+    default-schema: cun
+    # The schema and its owner are created with the database.
+    create-schemas: false
+  jpa:
+    hibernate:
+      # Compares entities with the tables and never changes them. Only Flyway changes the schema.
+      ddl-auto: validate
+    # Database access ends with the use case, not after the response is written.
+    open-in-view: false
 
 management:
   endpoints:

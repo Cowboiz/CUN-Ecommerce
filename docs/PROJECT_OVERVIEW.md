@@ -25,7 +25,7 @@ The interesting engineering is in a few places, and effort should go there:
 ## Current state
 
 M0 (architecture and planning) was closed by the owner on 2026-12-24. Everything described here is **designed or planned**;
-no business feature is implemented. There is only a backend skeleton. The payment gateway will be a sandbox; the project must not be
+no business feature is implemented. There is only a backend skeleton with a database connection. The payment gateway will be a sandbox; the project must not be
 described as processing real money.
 
 ## Document map
@@ -42,6 +42,7 @@ described as processing real money.
 | Which screens and journeys? | [SCREEN_INVENTORY.md](SCREEN_INVENTORY.md), [USER_JOURNEYS.md](USER_JOURNEYS.md) |
 | Data, API, security | [DATABASE_DESIGN.md](DATABASE_DESIGN.md), [API_CONTRACT.md](API_CONTRACT.md), [SECURITY.md](SECURITY.md) |
 | How do I set up my computer? | [DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md) |
+| How do I run the local database? | [infrastructure/README.md](../infrastructure/README.md) |
 | How do I build and run the backend? | [backend/README.md](../backend/README.md) |
 | How do we work and test? | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [TESTING_STRATEGY.md](TESTING_STRATEGY.md) |
 | What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M1_PLAN.md](M1_PLAN.md) (next milestone) |

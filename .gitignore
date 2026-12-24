@@ -1,7 +1,8 @@
-# Secrets and local configuration. Commit only the example file.
+# Secrets and local configuration. Commit only the example files.
 .env
 .env.*
 !.env.example
+!.env.backend.example
 *.pem
 *.key
 *.p12

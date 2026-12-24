@@ -84,9 +84,10 @@ command using environment variables, never by a default password in code.
 
 ## 4. Secrets and sensitive data
 
-- Secrets come from environment variables. `.env` is ignored by git; `.env.example` holds names and safe placeholders.
+- Secrets come from environment variables. `.env` and `.env.*` are ignored by git; the `.example` files hold names and safe placeholders.
 - A leaked secret is **rotated first**, then removed.
-- Separate database users for migrations and for the running application, the latter without schema rights.
+- Separate database users for migrations and for the running application, the latter without schema rights
+  ([DATABASE_DESIGN.md](DATABASE_DESIGN.md#8-roles-and-privileges)). Implemented in M1-04.
 - No card data ever reaches CUN: customers enter it on VNPay's page.
 - Address and phone are shown only to the customer, the seller fulfilling that order, and admins.
 - API documentation and non-health Actuator endpoints are not public in production.
@@ -116,5 +117,18 @@ Since M1-03 the filter chain denies every request except `GET /api/actuator/heal
 | Denied requests create no session | Session settings of section 1 |
 | No logout endpoint | `POST /auth/logout` |
 | CORS is off | Stays off |
+
+Since M1-04, for the database:
+
+- The development database listens only on this computer. Every connection needs a password, also inside the container.
+- The administrator password is in its own file, which only Compose reads. It never enters the Spring environment by default; a test checks
+  this. This limits what the application can leak. It does not protect the file from other programs of the same user.
+- The application does not start when a password is missing or wrong. It never tries another role.
+- Health becomes 503 without a reason when the database is unreachable. The reason is only in the log, without passwords.
+- Database tests contain statements that destroy data if a privilege is wrong. They run only on a database that carries the random
+  identifier of the current run as a comment, which neither `cun_app` nor `cun_migration` can write. The check happens in the test
+  classpath, before Flyway and the first test, and refuses when anything is missing or unclear. It prevents accidents, not intent: someone
+  with the administrator password can mark any database.
+- Compose passes passwords as files, so `docker inspect` and `docker compose config` do not show them.
 
 Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.

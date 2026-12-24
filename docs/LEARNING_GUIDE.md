@@ -225,3 +225,66 @@ M1-03 chưa có logic nên chưa có unit test. [SecurityBaselineTests](../backe
 - **Phỏng vấn:** "Em bắt đầu bằng chặn tất cả rồi mới mở từng endpoint. Em có test chứng minh kể cả khi ai đó cấu hình nhầm để lộ mọi Actuator endpoint thì filter chain vẫn trả 401."
 
 **Tự kiểm tra:** vì sao `POST` không có token nhận 403 mà không phải 401? Nếu bỏ `starter-actuator`, request tới health sẽ nhận mã gì, và vì sao?
+
+## 16. Database nền (M1-04)
+
+Phần này đi theo code thật trong [infrastructure/](../infrastructure/README.md) và [backend/](../backend/README.md).
+
+### Từ Java đến một dòng dữ liệu
+
+Một truy vấn đi qua các lớp: **JPA/Hibernate → DataSource (pool) → JDBC driver → PostgreSQL**.
+
+- **DBMS và database quan hệ:** PostgreSQL là DBMS, tức chương trình quản lý dữ liệu. "Quan hệ" nghĩa là dữ liệu nằm trong bảng, nối với nhau bằng khóa và được constraint bảo vệ.
+- **JDBC:** bộ interface chuẩn để Java nói chuyện với database. `org.postgresql:postgresql` là driver hiện thực nó.
+- **DataSource:** nơi ứng dụng xin connection. Địa chỉ và user nằm trong [application.yml](../backend/src/main/resources/application.yml).
+- **Connection pooling:** mở connection tốn thời gian, nên HikariCP giữ sẵn một số connection để dùng lại. `connection-timeout: 5000` nghĩa là chờ tối đa 5 giây rồi báo lỗi.
+- **ORM, JPA, Hibernate:** ORM ánh xạ object với dòng trong bảng. JPA là chuẩn, Hibernate là thư viện hiện thực chuẩn đó. CUN chưa có entity nào; entity đầu tiên đến ở M2.
+
+### Quyền trong database
+
+- **Schema và ownership:** schema là "thư mục" chứa bảng. CUN dùng schema `cun`, chủ là `cun_migration`. Chỉ chủ mới sửa hoặc xóa được bảng.
+- **DDL và DML:** DDL đổi cấu trúc (`CREATE`, `ALTER`, `DROP`); DML đổi dữ liệu (`INSERT`, `UPDATE`, `DELETE`). Đây chính là đường ranh giữa hai role của CUN.
+- **Role và privilege:** `cun_migration` làm DDL, `cun_app` chỉ làm DML được cho phép. Xem [create-roles.sh](../infrastructure/postgres/create-roles.sh).
+- **Least privilege:** chỉ cấp đúng quyền cần dùng. Nếu code có lỗ hổng SQL injection, kẻ tấn công cũng chỉ có quyền của `cun_app`: không xóa được bảng, không sửa được audit log.
+- **Default privileges:** quyền tự gắn cho bảng tạo **sau này**, và chỉ cho bảng do đúng role đã khai báo tạo ra. CUN mặc định chỉ cho đọc; muốn ghi thì từng migration phải cấp.
+
+### Flyway
+
+- **Versioned migration:** mỗi thay đổi schema là một file SQL có số, chạy đúng một lần theo thứ tự. File đầu tiên: [V1__application_privileges.sql](../backend/src/main/resources/db/migration/V1__application_privileges.sql).
+- **Schema history:** bảng `flyway_schema_history` ghi file nào đã chạy kèm checksum. Sửa file cũ thì checksum lệch và ứng dụng không khởi động. Vì vậy phải viết migration mới, giống như không sửa lại commit đã merge.
+- **Hibernate `validate`:** so entity với bảng khi khởi động, sai thì dừng. `update` tiện lúc đầu nhưng tự đổi schema mà không ai review, và không bao giờ xóa cột thừa.
+
+### Docker named volume
+
+Container có thể bị xóa bất cứ lúc nào; volume `cun_db-data` thì ở lại. `down` giữ dữ liệu, `down --volumes` **xóa hết**.
+
+### Bẫy đã gặp thật
+
+| Bẫy | Bài học |
+|---|---|
+| Từ PostgreSQL 18, volume phải gắn ở `/var/lib/postgresql` | Đọc tài liệu của đúng phiên bản image, đừng chép cấu hình cũ |
+| Thiếu biến mật khẩu, Spring Boot dùng luôn chuỗi `${CUN_DB_APP_PASSWORD}` làm mật khẩu | Kiểm tra cấu hình bắt buộc ngay khi khởi động: [DatabaseConfiguration](../backend/src/main/java/com/cun/ecommerce/config/DatabaseConfiguration.java) |
+| Profile `dev` từng nạp cả file `.env`, nên ứng dụng biết luôn mật khẩu superuser dù không dùng | Nạp cả file là nạp mọi thứ trong đó. Tách file theo **người đọc**: `.env` cho Compose, `.env.backend` cho cả hai |
+| Script test vẫn báo đạt khi `docker restart` hỏng | Luôn kiểm tra exit code, và chứng minh bằng ID container chứ không chỉ bằng dữ liệu |
+| Đổi mật khẩu trong file cấu hình nhưng container vẫn dùng giá trị cũ | Compose không nhận ra secret đổi giá trị; cần `--force-recreate` |
+
+- **Đánh đổi:** phải nhớ cấp quyền ở mỗi migration. Đổi lại, quên thì lỗi hiện ngay khi test, còn cấp thừa quyền thì không ai biết.
+- **Phỏng vấn:** "Ứng dụng của em không kết nối bằng superuser. Em tách role chạy migration và role chạy ứng dụng, rồi có test trên PostgreSQL thật chứng minh role ứng dụng không tạo được bảng và không sửa được lịch sử Flyway."
+
+**Có ngay bây giờ:** kết nối, role, quyền, migration đầu tiên. **Chưa có:** entity và repository (M2), transaction và lock (M4), Testcontainers (M1-10).
+
+**Tự kiểm tra:** ở M2, bảng `audit_log` cần câu `GRANT` nào? Vì sao `GRANT ... ON ALL TABLES` trong V1 sẽ không giúp gì cho bảng tạo ở V2?
+
+### Bảo vệ database khi chạy test
+
+Bộ test quyền có câu `DROP SCHEMA cun CASCADE`. Nó phải bị từ chối, và chính việc bị từ chối là điều cần chứng minh. Nhưng nếu quyền bị cấu hình sai thì câu đó **thành công**. Khi thử trên database tạm, chỉ một lệnh `GRANT` sai đã đủ làm mất toàn bộ dữ liệu.
+
+- **Test isolation:** mỗi lần chạy test có môi trường riêng, không đụng tới dữ liệu của người khác hay của lần chạy khác. CUN tạo container, mật khẩu, cổng và volume mới cho mỗi lần rồi xóa đi.
+- **Fail-open và fail-closed:** khi không chắc chắn, fail-open cho đi tiếp, fail-closed thì dừng. Thiếu mã, mã sai hay không đọc được mã đều bị từ chối. Cửa thoát hiểm nên fail-open; thứ có thể xóa dữ liệu phải fail-closed.
+- **Vì sao tên database và username không đủ?** Database phát triển, database test và production đều tên `cun`, đều có `cun_app`. `localhost` cũng có thể là đường hầm tới máy khác. Biến kiểu `IS_TEST=true` chỉ nói lên ý định của **người chạy**, không nói gì về **database**. Mã ngẫu nhiên nằm trong chính database thì chỉ database vừa tạo mới có.
+- **Vì sao kiểm tra trước Flyway?** Spring khởi động theo thứ tự: tạo `DataSource`, tạo `Flyway`, chạy migration, rồi test mới bắt đầu. Kiểm tra trong `@BeforeEach` là quá muộn vì schema đã bị đổi. [TestDatabaseGuard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) là một `BeanPostProcessor`: Spring đưa cho nó từng bean vừa tạo xong, trước khi bean khác kịp dùng.
+- **Vì sao hỏi `DataSource` thay vì đọc cấu hình?** Có nhiều cách đổi địa chỉ: `SPRING_DATASOURCE_URL`, `SPRING_FLYWAY_URL`, hay thiết lập riêng của Hikari. Đọc từng cách thì sẽ có lúc sót. Hỏi object cuối cùng thì luôn biết nó thật sự nối tới đâu. Test cũng phải theo quy tắc này: từng có test tự nối bằng `spring.datasource.url`, và khi Hikari dùng địa chỉ khác thì test ghi nhầm sang database chưa được xác minh.
+- **Khi quyền bị sai:** guard không dựa vào quyền của `cun_app`. Dù `cun_app` lỡ có quyền xóa, test vẫn không bao giờ chạm tới database không có mã. Đây là *defense in depth*: hai lớp độc lập, một lớp hỏng thì còn lớp kia.
+- **Đánh đổi:** không chạy test database trực tiếp từ IDE được, phải qua script. M1-10 sẽ làm việc này tiện hơn.
+
+**Tự kiểm tra:** vì sao mã phải được ghi qua `docker compose exec` vào container, thay vì qua `localhost:<cổng>`?
