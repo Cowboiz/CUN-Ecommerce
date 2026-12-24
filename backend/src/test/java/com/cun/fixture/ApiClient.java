@@ -1,6 +1,9 @@
 package com.cun.fixture;
 
+import java.io.IOException;
+import java.net.Socket;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -11,9 +14,11 @@ import tools.jackson.databind.json.JsonMapper;
 /** Sends real HTTP requests and returns the complete answer. */
 public final class ApiClient {
 
+    private final int port;
     private final RestTestClient client;
 
     public ApiClient(int port) {
+        this.port = port;
         client = RestTestClient.bindToServer()
                 .baseUrl("http://localhost:" + port)
                 .build();
@@ -32,6 +37,19 @@ public final class ApiClient {
 
     public Answer get(String uri, String... headers) {
         return send(HttpMethod.GET, uri, null, headers);
+    }
+
+    /** Everything the server sends until it closes the connection, as it is on the wire. */
+    public String raw(String uri, String... headers) throws IOException {
+        var request = new StringBuilder("GET " + uri + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
+        for (int i = 0; i < headers.length; i += 2) {
+            request.append(headers[i]).append(": ").append(headers[i + 1]).append("\r\n");
+        }
+        try (var socket = new Socket("localhost", port)) {
+            socket.setSoTimeout(10_000);
+            socket.getOutputStream().write(request.append("\r\n").toString().getBytes(StandardCharsets.US_ASCII));
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     /** Sends a valid CSRF token. */

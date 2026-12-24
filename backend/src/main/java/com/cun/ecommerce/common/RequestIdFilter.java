@@ -46,6 +46,14 @@ public class RequestIdFilter extends OncePerRequestFilter {
         return (String) request.getAttribute(ID_ATTRIBUTE);
     }
 
+    /**
+     * For a failure after a part of the response is sent. The status can no longer change, so the connection is closed
+     * when the request leaves this filter. Only that tells the client that the rest is missing.
+     */
+    static void abort(HttpServletRequest request) {
+        request.setAttribute(ABORTED_ATTRIBUTE, true);
+    }
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
@@ -73,6 +81,10 @@ public class RequestIdFilter extends OncePerRequestFilter {
             // page is the first dispatch when the container itself rejects a request, such as TRACE.
             if (!request.isAsyncStarted() && (firstDispatch || request.getDispatcherType() != DispatcherType.ERROR)) {
                 logCompletion(request, response);
+            }
+            if (request.getAttribute(ABORTED_ATTRIBUTE) != null) {
+                // Without the original error, because the container would log it with its message.
+                throw new CloseNowException();
             }
         }
     }
@@ -105,9 +117,8 @@ public class RequestIdFilter extends OncePerRequestFilter {
         }
         log.error("Request failed outside a controller", LoggableException.of(error));
         if (response.isCommitted()) {
-            // A part is already sent. Only a broken connection can tell the client that the rest is missing.
-            request.setAttribute(ABORTED_ATTRIBUTE, true);
-            throw new CloseNowException();
+            abort(request);
+            return;
         }
         response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
     }

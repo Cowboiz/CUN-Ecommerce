@@ -72,6 +72,17 @@ class RequestIdFilterTests {
         assertThat(MDC.get("requestId")).isNull();
     }
 
+    /** A controller advice handles the error, so the filter does not see it. */
+    @Test
+    void responseAbortedByAControllerAdviceReachesTheContainer() {
+        assertThatThrownBy(() ->
+                        new RequestIdFilter().doFilter(request, response, (req, res) -> RequestIdFilter.abort(request)))
+                .isExactlyInstanceOf(CloseNowException.class)
+                .hasMessage(null)
+                .hasNoCause();
+        assertThat(MDC.get("requestId")).isNull();
+    }
+
     @Test
     void brokenConnectionReachesTheContainer() {
         assertThatThrownBy(() ->

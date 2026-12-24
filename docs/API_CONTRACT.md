@@ -67,7 +67,8 @@ Codes that any endpoint can return. Codes with a business meaning come with thei
 | `INTERNAL_ERROR` | 500 | Unexpected. The cause is only in the log, under the same request ID |
 
 Another status without its own code uses the standard name, such as `CONFLICT`. Exceptions to the format: the server answers a request that is
-not valid HTTP itself, with a short HTML page and no request ID.
+not valid HTTP itself, with a short HTML page and no request ID. If an error happens after a part of the response is sent, the status can
+no longer change: the server closes the connection, and the client must treat the response as failed.
 
 ### Request ID
 

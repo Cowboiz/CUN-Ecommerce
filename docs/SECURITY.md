@@ -129,6 +129,10 @@ Since M1-05, for errors and logs:
   makes this copy. It leaves messages out instead of searching them for secrets, because a search finds only the patterns that somebody thought of.
 - The filter does not let exceptions pass to Tomcat, which would log them with their messages. The one kind that passes, a broken connection or
   request, is not logged by default.
+- If a request fails after a part of the response is sent, the error is logged and the connection is closed, in controllers as in filters.
+  Otherwise the client would take the part for a complete `200`. Two limits: data that is already complete cannot be taken back, and an
+  HTTP/1.0 client without `Content-Length` cannot see the difference. The request log still says `200`, because that status was sent;
+  the error line with the same request ID tells the truth. Check the behaviour behind nginx when it is added.
 - **Limits.** This protects unexpected errors of HTTP requests. It does not protect: other log statements in CUN's own code; messages that
   libraries log themselves; errors at startup and in threads outside a request; log levels below the default, such as `DEBUG`. Known case for
   M2: Hibernate logs database errors itself, and PostgreSQL quotes values there (`Key (email)=(...) already exists`). Decide on this

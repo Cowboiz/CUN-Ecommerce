@@ -97,9 +97,6 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     @Override
     protected ResponseEntity<Object> handleExceptionInternal(
             Exception error, Object body, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        if (status.is5xxServerError()) {
-            log.error("Request failed", LoggableException.of(error));
-        }
         return respond(
                 error, Problems.create(status, ((ServletWebRequest) request).getRequest()), headers, status, request);
     }
@@ -114,8 +111,13 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     private ResponseEntity<Object> respond(
             Exception error, ProblemDetail problem, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         var response = ((ServletWebRequest) request).getResponse();
-        if (response != null && response.isCommitted()) {
-            // Too late for an error response. Spring would do the same, but quote the exception in the log.
+        var tooLate = response != null && response.isCommitted();
+        if (status.is5xxServerError() || tooLate) {
+            log.error("Request failed", LoggableException.of(error));
+        }
+        if (tooLate) {
+            // Spring would only quote the exception in the log, and the partial response would end like a complete one.
+            RequestIdFilter.abort(((ServletWebRequest) request).getRequest());
             return null;
         }
         var all = new HttpHeaders(headers);

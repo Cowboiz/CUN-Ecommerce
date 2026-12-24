@@ -8,6 +8,7 @@ import com.cun.fixture.ErrorEndpoints;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -27,6 +28,7 @@ import org.springframework.test.context.ActiveProfiles;
 class ExceptionLogTests {
 
     private static final String ID = "exception-log";
+    private static final String END_OF_CHUNKS = "\r\n0\r\n\r\n";
 
     @LocalServerPort
     int port;
@@ -41,6 +43,7 @@ class ExceptionLogTests {
     @ParameterizedTest
     @CsvSource({
         "/test/failure, no",
+        "/test/buffered-failure, no",
         "/test/async-failure, no",
         "/test/ok, runtime",
         "/test/ok, servlet",
@@ -58,21 +61,54 @@ class ExceptionLogTests {
         assertSafeAndUseful(output);
     }
 
-    /** Spring itself reports that it can no longer send an error, and would quote the exception. */
-    @Test
-    void errorInAControllerAfterTheResponseHasStarted(CapturedOutput output) {
-        assertThat(api.get("/test/late-failure", "X-Request-ID", ID).body()).isEqualTo("part");
+    /**
+     * The status 200 is already sent, so only a broken connection can tell the client that the rest is missing. Spring
+     * and the container would both log the exception with its message here. Without the timeout a client that waits for
+     * the rest would pass, because the container gives up after a minute.
+     */
+    @Timeout(10)
+    @ParameterizedTest
+    @CsvSource({
+        "/test/late-failure, no",
+        "/test/late-conflict, no",
+        "/test/late-denied, no",
+        "/test/late-with-length, no",
+        "/test/late-stream, no",
+        "/test/late-json, no",
+        "/test/ok, late"
+    })
+    void responseThatFailsHalfwayNeverLooksComplete(String uri, String filterFailure, CapturedOutput output)
+            throws Exception {
+        var headers = new String[] {"X-Request-ID", ID, ErrorEndpoints.FAIL_HEADER, filterFailure};
 
+        assertThatThrownBy(() -> api.get(uri, headers)).hasStackTraceContaining("IOException");
         assertSafeAndUseful(output);
+        assertThat(output.getAll().lines().filter(line -> line.contains("GET " + uri + " 200 ")))
+                .singleElement()
+                .asString()
+                .contains("[" + ID + "]");
+
+        // The same on the wire: the part, but neither the end mark of a chunked body nor an error added to it.
+        assertThat(api.raw(uri, headers))
+                .startsWith("HTTP/1.1 200 ")
+                .contains("X-Request-ID: " + ID)
+                .doesNotContain(END_OF_CHUNKS, "INTERNAL_ERROR", ErrorEndpoints.SECRET);
     }
 
-    /** The container must close the connection, so that the client notices, but would log what it receives. */
-    @Test
-    void errorInAFilterAfterTheResponseHasStarted(CapturedOutput output) {
-        assertThatThrownBy(() -> api.get("/test/ok", "X-Request-ID", ID, ErrorEndpoints.FAIL_HEADER, "late"))
-                .hasStackTraceContaining("IOException");
+    @ParameterizedTest
+    @CsvSource({"/test/written, part, true", "/test/stream, part, true", "/test/async, '[\"done\"]', false"})
+    void successfulResponseIsComplete(String uri, String body, boolean chunked, CapturedOutput output)
+            throws Exception {
+        assertThat(api.get(uri).body()).isEqualTo(body);
+        assertThat(api.raw(uri)).startsWith("HTTP/1.1 200 ").endsWith(body + (chunked ? END_OF_CHUNKS : ""));
+        assertThat(problems(output)).isEmpty();
+    }
 
-        assertSafeAndUseful(output);
+    @ParameterizedTest
+    @CsvSource({"/test/conflict, 409", "/test/items/not-a-uuid, 400"})
+    void mistakeOfTheClientIsNotLoggedAsAnError(String uri, int status, CapturedOutput output) {
+        assertThat(api.get(uri).status()).isEqualTo(status);
+        assertThat(problems(output)).isEmpty();
     }
 
     /** The only exception that the container still receives. It treats this as a mistake of the client. */

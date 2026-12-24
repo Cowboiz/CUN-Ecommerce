@@ -15,11 +15,13 @@ import jakarta.validation.constraints.Pattern;
 import java.io.IOException;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.stream.IntStream;
 import org.apache.coyote.BadRequestException;
 import org.slf4j.MDC;
 import org.springframework.context.annotation.Bean;
@@ -47,6 +49,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 /**
  * Endpoints that fail in every way the API must report. They exist only in tests, under /test, with their own filter
@@ -102,6 +105,7 @@ public class ErrorEndpoints {
                 throws ServletException, IOException {
             if (request.getHeader(FAIL_HEADER) != null) {
                 switch (request.getHeader(FAIL_HEADER)) {
+                    case "no" -> {}
                     case "io" -> throw new IOException(SECRET, failure());
                     case "servlet" -> throw new ServletException(SECRET, failure());
                     case "error" -> throw new AssertionError(SECRET, failure());
@@ -154,6 +158,59 @@ public class ErrorEndpoints {
             throw ErrorEndpoints.failure();
         }
 
+        /** Fails with a mistake of the client, which is normally not logged. */
+        @GetMapping("/test/late-conflict")
+        void lateConflict(HttpServletResponse response) throws IOException {
+            startResponse(response);
+            throw new ResponseStatusException(HttpStatus.CONFLICT, SECRET, ErrorEndpoints.failure());
+        }
+
+        /** Spring Security handles this error, not the controller advice. */
+        @GetMapping("/test/late-denied")
+        void lateDenied(HttpServletResponse response) throws IOException {
+            startResponse(response);
+            throw new AccessDeniedException(SECRET, ErrorEndpoints.failure());
+        }
+
+        @GetMapping("/test/late-with-length")
+        void lateWithLength(HttpServletResponse response) throws IOException {
+            response.setContentLength(100);
+            startResponse(response);
+            throw ErrorEndpoints.failure();
+        }
+
+        /** Fails on another thread, after more than the response buffer holds. Spring ignores flush() here. */
+        @GetMapping("/test/late-stream")
+        StreamingResponseBody lateStream() {
+            return body -> {
+                body.write(new byte[10_000]);
+                throw ErrorEndpoints.failure();
+            };
+        }
+
+        /** Fails while Spring writes the result, after more than the response buffer holds. */
+        @GetMapping(value = "/test/late-json", produces = MediaType.APPLICATION_JSON_VALUE)
+        List<Item> lateJson() {
+            return IntStream.range(0, 10_000).mapToObj(Item::new).toList();
+        }
+
+        /** Nothing is sent yet when it fails: the part is only in the buffer. */
+        @GetMapping("/test/buffered-failure")
+        void bufferedFailure(HttpServletResponse response) throws IOException {
+            response.getOutputStream().print("part");
+            throw ErrorEndpoints.failure();
+        }
+
+        @GetMapping("/test/written")
+        void written(HttpServletResponse response) throws IOException {
+            startResponse(response);
+        }
+
+        @GetMapping("/test/stream")
+        StreamingResponseBody stream() {
+            return body -> body.write("part".getBytes(StandardCharsets.US_ASCII));
+        }
+
         @GetMapping("/test/conflict")
         void conflict() {
             throw new ResponseStatusException(HttpStatus.CONFLICT, SECRET);
@@ -177,6 +234,15 @@ public class ErrorEndpoints {
             return () -> {
                 throw ErrorEndpoints.failure();
             };
+        }
+    }
+
+    record Item(int number) {
+        public String getName() {
+            if (number == 9_999) {
+                throw failure();
+            }
+            return "item";
         }
     }
 

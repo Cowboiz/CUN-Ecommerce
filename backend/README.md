@@ -62,6 +62,9 @@ Caused by: com.cun.ecommerce.common.LoggableException: java.sql.SQLException (SQ
 Start with the first line of `com.cun` in the last `Caused by`. [SQLState codes](https://www.postgresql.org/docs/18/errcodes-appendix.html) name the
 kind of database error. If that is not enough, reproduce the error in a test, where the original exception is visible.
 
+If an error line has the same request ID as a request line with status 200, the error came after a part of the response was sent. The client
+saw a broken connection. For large results, use pages instead of one long response.
+
 To log an exception yourself, use `LoggableException.of(error)`, never the exception or its message. This covers only what
 goes through it, so never put a password, token or personal data into any log statement.
 

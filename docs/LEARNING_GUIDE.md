@@ -461,6 +461,25 @@ Bản đầu của M1-05 trả response sạch, nhưng `log.error("Request faile
 
 **Tự kiểm tra:** nếu ai đó viết `log.warn("Login failed for {}", email)` trong một service, cơ chế này có che được không? Vì sao?
 
+### Khi lỗi xảy ra lúc response đã gửi một phần
+
+HTTP gửi theo thứ tự: status, header, rồi body. Tomcat giữ body trong bộ đệm khoảng 8 KB. Khi bộ đệm đầy hoặc code gọi flush, phần đầu được gửi đi: response đã **committed**.
+
+| Lỗi xảy ra | Server còn làm được gì |
+|---|---|
+| Trước khi committed | Xoá bộ đệm, trả 500 với Problem Details |
+| Sau khi committed | Status 200 đã đi rồi, không sửa được. Chỉ còn cách **đóng kết nối** |
+
+**Vì sao đóng kết nối là một tín hiệu?** Khi chưa biết độ dài, server gửi body thành từng đoạn (chunked) và kết thúc bằng một đoạn rỗng `0`. Thiếu đoạn này, client biết dữ liệu chưa đủ và báo lỗi. Bản trước của CUN bắt lỗi xong rồi để Tomcat kết thúc bình thường, nên đoạn `0` vẫn được gửi: client nhận một nửa dữ liệu mà tưởng là đủ.
+
+**Cách làm:** `GlobalExceptionHandler` ghi log rồi đánh dấu request. `RequestIdFilter` thấy dấu đó khi request đi ra và ném `CloseNowException`, tín hiệu để Tomcat đóng kết nối. Lỗi trong filter dùng chung đường này.
+
+**Bài học từ test:** test cũ chỉ kiểm tra body bằng `"part"`, tức là nó **xác nhận lỗi** như hành vi đúng. Hãy hỏi "client hiểu điều gì?", không chỉ "body chứa gì?".
+
+- **Phỏng vấn:** "Sau khi response committed, em không đổi được status. Em ghi log và đóng kết nối, để client không nhầm dữ liệu dở dang với kết quả hoàn chỉnh."
+
+**Tự kiểm tra:** vì sao một API trả danh sách có phân trang ít gặp trường hợp này hơn API xuất toàn bộ dữ liệu?
+
 ### Câu hỏi cuối mục
 
 **Tự kiểm tra:** ở M2, đăng nhập sai mật khẩu nên trả mã nào, và `detail` không được tiết lộ điều gì? Nếu dùng `@Async` để gửi email, dòng log của nó có request ID không, vì sao?
