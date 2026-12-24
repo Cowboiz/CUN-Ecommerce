@@ -4,7 +4,7 @@ Status: M1 was approved by the owner on 2026-12-24; each task still starts only 
 [ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded only in [TASKS.md](TASKS.md).
 
 M1 contains no business feature. Commands are for PowerShell from the repository root, in a window activated as described in
-[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-03, they describe the intended result and **have not been run**.
+[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-04, they describe the intended result and **have not been run**.
 
 ## Order
 
@@ -79,8 +79,8 @@ Rollback for every code task: revert its pull request. Only differences are list
 | Prerequisites | M1-03, Docker running |
 | Work | PostgreSQL 18 in Compose with a named volume, `.env.example`, separate migration and application users, first migration that sets default privileges, Hibernate `validate` |
 | Accept when | Migration works on an empty database and does nothing the second time; the application user cannot create a table |
-| Verify | `docker compose -f infrastructure/compose.yaml up -d --wait db`; start the backend twice; run `CREATE TABLE` as the application user and expect a refusal |
-| Risk | Flyway 12.11 with PostgreSQL 18 is unconfirmed. Fallback: PostgreSQL 17, recorded in TECH_STACK |
+| Verify | `pwsh -File scripts/test-database.ps1`, which does all of this on a temporary database |
+| Risk | Flyway 12.11 with PostgreSQL 18 was unconfirmed; it works, see TECH_STACK |
 | Rollback | Local data may be recreated with `docker compose down -v`. This **deletes the local database**; use it only in development |
 
 ## Module boundary verification
@@ -117,7 +117,7 @@ The status page checks the technical path only. It is not a design for a real sc
 | | |
 |---|---|
 | Prerequisites | M1-04, M1-07 |
-| Work | Testcontainers base with PostgreSQL 18, separate fast and integration tests, Vitest with Testing Library and MSW |
+| Work | Testcontainers base with PostgreSQL 18, created with the same role script; the tests tagged `database` (M1-04) become part of `verify`; separate fast and integration tests, Vitest with Testing Library and MSW |
 | Accept when | One integration test uses real PostgreSQL and one component test covers success and failure; both fail when the behaviour is broken |
 | Verify | `cd backend; .\mvnw.cmd verify`; `cd frontend; npm test -- --run` |
 

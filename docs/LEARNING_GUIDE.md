@@ -225,3 +225,50 @@ M1-03 chưa có logic nên chưa có unit test. [SecurityBaselineTests](../backe
 - **Phỏng vấn:** "Em bắt đầu bằng chặn tất cả rồi mới mở từng endpoint. Em có test chứng minh kể cả khi ai đó cấu hình nhầm để lộ mọi Actuator endpoint thì filter chain vẫn trả 401."
 
 **Tự kiểm tra:** vì sao `POST` không có token nhận 403 mà không phải 401? Nếu bỏ `starter-actuator`, request tới health sẽ nhận mã gì, và vì sao?
+
+## 16. Database nền (M1-04)
+
+Phần này đi theo code thật trong [infrastructure/](../infrastructure/README.md) và [backend/](../backend/README.md).
+
+### Từ Java đến một dòng dữ liệu
+
+Một truy vấn đi qua các lớp: **JPA/Hibernate → DataSource (pool) → JDBC driver → PostgreSQL**.
+
+- **DBMS và database quan hệ:** PostgreSQL là DBMS, tức chương trình quản lý dữ liệu. "Quan hệ" nghĩa là dữ liệu nằm trong bảng, nối với nhau bằng khóa và được constraint bảo vệ.
+- **JDBC:** bộ interface chuẩn để Java nói chuyện với database. `org.postgresql:postgresql` là driver hiện thực nó.
+- **DataSource:** nơi ứng dụng xin connection. Địa chỉ và user nằm trong [application.yml](../backend/src/main/resources/application.yml).
+- **Connection pooling:** mở connection tốn thời gian, nên HikariCP giữ sẵn một số connection để dùng lại. `connection-timeout: 5000` nghĩa là chờ tối đa 5 giây rồi báo lỗi.
+- **ORM, JPA, Hibernate:** ORM ánh xạ object với dòng trong bảng. JPA là chuẩn, Hibernate là thư viện hiện thực chuẩn đó. CUN chưa có entity nào; entity đầu tiên đến ở M2.
+
+### Quyền trong database
+
+- **Schema và ownership:** schema là "thư mục" chứa bảng. CUN dùng schema `cun`, chủ là `cun_migration`. Chỉ chủ mới sửa hoặc xóa được bảng.
+- **DDL và DML:** DDL đổi cấu trúc (`CREATE`, `ALTER`, `DROP`); DML đổi dữ liệu (`INSERT`, `UPDATE`, `DELETE`). Đây chính là đường ranh giữa hai role của CUN.
+- **Role và privilege:** `cun_migration` làm DDL, `cun_app` chỉ làm DML được cho phép. Xem [create-roles.sh](../infrastructure/postgres/create-roles.sh).
+- **Least privilege:** chỉ cấp đúng quyền cần dùng. Nếu code có lỗ hổng SQL injection, kẻ tấn công cũng chỉ có quyền của `cun_app`: không xóa được bảng, không sửa được audit log.
+- **Default privileges:** quyền tự gắn cho bảng tạo **sau này**, và chỉ cho bảng do đúng role đã khai báo tạo ra. CUN mặc định chỉ cho đọc; muốn ghi thì từng migration phải cấp.
+
+### Flyway
+
+- **Versioned migration:** mỗi thay đổi schema là một file SQL có số, chạy đúng một lần theo thứ tự. File đầu tiên: [V1__application_privileges.sql](../backend/src/main/resources/db/migration/V1__application_privileges.sql).
+- **Schema history:** bảng `flyway_schema_history` ghi file nào đã chạy kèm checksum. Sửa file cũ thì checksum lệch và ứng dụng không khởi động. Vì vậy phải viết migration mới, giống như không sửa lại commit đã merge.
+- **Hibernate `validate`:** so entity với bảng khi khởi động, sai thì dừng. `update` tiện lúc đầu nhưng tự đổi schema mà không ai review, và không bao giờ xóa cột thừa.
+
+### Docker named volume
+
+Container có thể bị xóa bất cứ lúc nào; volume `cun_db-data` thì ở lại. `down` giữ dữ liệu, `down --volumes` **xóa hết**.
+
+### Bẫy đã gặp thật
+
+| Bẫy | Bài học |
+|---|---|
+| Từ PostgreSQL 18, volume phải gắn ở `/var/lib/postgresql` | Đọc tài liệu của đúng phiên bản image, đừng chép cấu hình cũ |
+| Thiếu biến mật khẩu, Spring Boot dùng luôn chuỗi `${CUN_DB_APP_PASSWORD}` làm mật khẩu | Kiểm tra cấu hình bắt buộc ngay khi khởi động: [DatabaseConfiguration](../backend/src/main/java/com/cun/ecommerce/config/DatabaseConfiguration.java) |
+| Đổi mật khẩu trong `.env` nhưng container vẫn dùng giá trị cũ | Compose không nhận ra secret đổi giá trị; cần `--force-recreate` |
+
+- **Đánh đổi:** phải nhớ cấp quyền ở mỗi migration. Đổi lại, quên thì lỗi hiện ngay khi test, còn cấp thừa quyền thì không ai biết.
+- **Phỏng vấn:** "Ứng dụng của em không kết nối bằng superuser. Em tách role chạy migration và role chạy ứng dụng, rồi có test trên PostgreSQL thật chứng minh role ứng dụng không tạo được bảng và không sửa được lịch sử Flyway."
+
+**Có ngay bây giờ:** kết nối, role, quyền, migration đầu tiên. **Chưa có:** entity và repository (M2), transaction và lock (M4), Testcontainers (M1-10).
+
+**Tự kiểm tra:** ở M2, bảng `audit_log` cần câu `GRANT` nào? Vì sao `GRANT ... ON ALL TABLES` trong V1 sẽ không giúp gì cho bảng tạo ở V2?

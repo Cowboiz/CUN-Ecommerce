@@ -86,7 +86,8 @@ command using environment variables, never by a default password in code.
 
 - Secrets come from environment variables. `.env` is ignored by git; `.env.example` holds names and safe placeholders.
 - A leaked secret is **rotated first**, then removed.
-- Separate database users for migrations and for the running application, the latter without schema rights.
+- Separate database users for migrations and for the running application, the latter without schema rights
+  ([DATABASE_DESIGN.md](DATABASE_DESIGN.md#8-roles-and-privileges)). Implemented in M1-04.
 - No card data ever reaches CUN: customers enter it on VNPay's page.
 - Address and phone are shown only to the customer, the seller fulfilling that order, and admins.
 - API documentation and non-health Actuator endpoints are not public in production.
@@ -116,5 +117,12 @@ Since M1-03 the filter chain denies every request except `GET /api/actuator/heal
 | Denied requests create no session | Session settings of section 1 |
 | No logout endpoint | `POST /auth/logout` |
 | CORS is off | Stays off |
+
+Since M1-04, for the database:
+
+- The development database listens only on this computer. Every connection needs a password, also inside the container.
+- The application does not start when a password is missing or wrong. It never tries another role.
+- Health becomes 503 without a reason when the database is unreachable. The reason is only in the log, without passwords.
+- Compose passes passwords as files, so `docker inspect` and `docker compose config` do not show them.
 
 Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.

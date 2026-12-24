@@ -1,7 +1,7 @@
 # Database Design
 
 Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
-milestone. No tables or migrations exist. ERD: [diagrams/erd.md](diagrams/erd.md).
+milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), but no business tables. ERD: [diagrams/erd.md](diagrams/erd.md).
 
 ## 1. Conventions
 
@@ -155,6 +155,7 @@ Order and payment transactions T1–T7 are listed in
 ## 6. Migrations
 
 - Flyway SQL files `V<number>__<description>.sql`, one sequence for the whole application. Merged files are never edited.
+- A migration that creates a table also grants the application exactly the writes it needs (section 8).
 - Hibernate uses `ddl-auto=validate` and never changes the schema.
 - CI runs all migrations on an empty PostgreSQL container.
 - Prefer forward fixes. For breaking changes: add, copy data, switch code, remove in a later release.
@@ -169,3 +170,40 @@ Order and payment transactions T1–T7 are listed in
 | Search relevance | Trigram matching; measure first | M3 |
 | Commission and shipping values | Set from configuration at first start, then by an admin; no default in code | Development examples in M5; real values in M9 |
 | Retention of personal data | Not defined | M9 (OQ-14) |
+
+## 8. Roles and privileges
+
+All CUN objects are in schema `cun`. The roles and the schema are created once by
+[create-roles.sh](../infrastructure/postgres/create-roles.sh); everything after that is a Flyway migration.
+
+| | `cun_admin` | `cun_migration` | `cun_app` |
+|---|---|---|---|
+| Purpose | First setup of the container | Flyway | Running application |
+| Superuser | Yes | No | No |
+| Connect | Everywhere | Database `cun` | Database `cun` |
+| Schema `cun` | — | Owner | Use only |
+| Create, change, drop objects | — | In `cun` | No, not even temporary tables |
+| Read tables | — | Yes, as owner | Yes, by default |
+| Write tables | — | Yes, as owner | Only what a migration grants |
+| `flyway_schema_history` | — | Owner | No access |
+| Execute new functions | — | Yes, as owner | Only what a migration grants |
+| Schema `public` | — | No access | No access |
+
+Rules for migrations:
+
+- Default privileges work only for objects created by `cun_migration`. Never create objects as `cun_admin`.
+- Reading is the only default. Grant writes for each table, for example `GRANT INSERT, UPDATE ON shop TO cun_app`. A forgotten grant fails
+  at once; a grant that is too wide would never be noticed.
+- Append-only tables (`audit_log`, `stock_movement`, the history tables) get `GRANT INSERT` and nothing more.
+- An extension such as `pg_trgm` (M3) needs `CREATE` on the database, which `cun_migration` does not have. Decide then between a grant and a
+  step in the first setup.
+
+**These privileges do not separate modules.** All modules share `cun_app`, so the database cannot stop `order` from reading a table of
+`catalog`. That rule (section 3) is protected by module boundaries and review.
+
+The running application also knows the migration password, because it runs Flyway at startup. This protects against SQL injection and
+programming errors, which use the `cun_app` connection, but not against someone who controls the process. M9 decides whether deployment
+runs the migrations as a separate step.
+
+Text is compared by code point (`C.UTF-8`, built into PostgreSQL), so an operating system update cannot damage indexes. Lists in Vietnamese
+alphabetical order need an explicit ICU collation in the query.

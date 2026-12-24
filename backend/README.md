@@ -1,6 +1,6 @@
 # CUN Backend
 
-Spring Boot application. At this stage it only starts, answers a health check and denies everything else. No database is needed yet.
+Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check and denies everything else.
 
 ## Commands
 
@@ -13,16 +13,36 @@ cd backend
 
 | Task | Command |
 |---|---|
-| Build, test and check formatting | `.\mvnw.cmd verify` |
-| Tests only | `.\mvnw.cmd test` |
+| Build, test without a database, check formatting | `.\mvnw.cmd verify` |
+| Test with a real, temporary PostgreSQL | `pwsh -File ..\scripts\test-database.ps1` |
+| Tests without a database only | `.\mvnw.cmd test` |
 | One test class | `.\mvnw.cmd test "-Dtest=SecurityBaselineTests"` |
 | Fix formatting | `.\mvnw.cmd spotless:apply` |
-| Run | `.\mvnw.cmd spring-boot:run` |
+| Run; [start the database](../infrastructure/README.md) first | `.\mvnw.cmd spring-boot:run` |
 | Check health, in a second window | `curl.exe -i http://localhost:8080/api/actuator/health` |
 | Stop | `Ctrl+C` in the window where it runs |
 
-On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`. Any other `GET` answers `401`.
+On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`, or `503` with
+`{"status":"DOWN"}` while the database is unreachable; it never says why. Details are in the log. Any other `GET` answers `401`.
 `POST`, `PUT`, `PATCH` and `DELETE` answer `403` without a CSRF token.
+
+`verify` does **not** run the tests tagged `database`. Run `test-database.ps1` too after changing a migration, a role, a database
+setting or an entity. M1-10 makes this part of the normal build.
+
+## Database settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CUN_DB_APP_PASSWORD` | None, required | Password of `cun_app`, used for all queries |
+| `CUN_DB_MIGRATION_PASSWORD` | None, required | Password of `cun_migration`, used by Flyway at startup |
+| `CUN_DB_HOST`, `CUN_DB_PORT` | `localhost`, `5432` | Address of the database |
+
+`spring-boot:run` uses the profile `dev`, which reads them from `infrastructure/.env`. The packaged JAR reads only environment variables.
+
+## Migrations
+
+Add `src/main/resources/db/migration/V<next number>__<description>.sql`. It runs at the next start. Rules and privileges:
+[DATABASE_DESIGN.md](../docs/DATABASE_DESIGN.md#6-migrations). Never edit a merged file, and never change the schema by hand.
 
 ## Common problems
 
@@ -30,6 +50,12 @@ On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`. An
 |---|---|
 | `CUN is built with JDK 21` or `JAVA_HOME ... not defined correctly` | The window is not activated. Run the activation script |
 | `Port 8080 was already in use` | Find the process: `Get-NetTCPConnection -LocalPort 8080 -State Listen`. Stop it if it is yours, or start with `$env:SERVER_PORT=8081` |
+| `Could not resolve placeholder 'CUN_DB_...'` | The variable is not set. Create `infrastructure/.env`, and start with `spring-boot:run` from this folder |
+| `Connection to localhost:5432 refused` | The database is not running, or uses another `CUN_DB_PORT` |
+| `password authentication failed` | See [infrastructure/README.md](../infrastructure/README.md#common-problems) |
+| `Migration checksum mismatch` | A migration that already ran was edited. Undo the edit and write a new migration |
+| `Schema validation: missing table` or `missing column` | An entity has no matching migration |
+| `permission denied for table` | The migration of that table does not grant the needed right to `cun_app` |
 | `The following files had format violations` | Run `.\mvnw.cmd spotless:apply` |
 | `Failed to validate Maven distribution SHA-256` | The download is damaged or was changed. Try again. Do not remove the checksum; if it repeats, find out why |
 | `Could not transfer artifact` | No network or a proxy blocks Maven Central |
@@ -46,4 +72,7 @@ Spring Boot manages the versions. Add a dependency only when code needs it.
 | `starter-security` | Denying requests by default |
 | `starter-actuator` | Health check |
 | `starter-validation` | Part of the approved M1-03 baseline; first used by the error format in M1-05 |
+| `starter-data-jpa` | Connection pool and Hibernate, which compares entities with the tables. Entities start in M2 |
+| `starter-flyway`, `flyway-database-postgresql` | Migrations |
+| `postgresql` | JDBC driver |
 | `starter-webmvc-test` | JUnit, AssertJ, test context and HTTP test client |

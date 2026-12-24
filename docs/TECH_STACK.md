@@ -25,7 +25,7 @@ for learning), MapStruct (hand-written mapping is enough at this size).
 
 | Technology | Version | Status | Why |
 |---|---|---|---|
-| PostgreSQL | 18 | Accepted | Mature and supported to 2030-11. Version 19 is only one month old; reconsider after a few minor releases |
+| PostgreSQL | 18, image `postgres:18.7-alpine3.25` | Accepted | Mature and supported to 2030-11. Version 19 is only one month old; reconsider after a few minor releases |
 
 ## Frontend
 
@@ -71,8 +71,9 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 | Spring Modulith 2.2.0 and Boot 4.2 | Its published POM depends on Boot 4.2.0 and ArchUnit 1.5.1 | Verification test, including a deliberate violation |
 | springdoc 3.3.1 and Boot 4.2 | Its parent POM is Boot 4.2.0 | OpenAPI document is produced |
 | Security 7.2, JUnit 6 | Versions managed together by Boot 4.2.1 | **Verified** in M1-03: Security 7.2.1, JUnit 6.1.3 |
-| Hibernate 7.4, Session, Testcontainers 2 | Versions managed together by Boot 4.2.1 | Context start and one database test |
-| Flyway 12.11 and PostgreSQL 18 | **Not confirmed** from documentation | Migration on a PostgreSQL 18 container; fallback PostgreSQL 17 |
+| Hibernate 7.4, HikariCP 7.1, PostgreSQL JDBC 42.7 | Versions managed together by Boot 4.2.1 | **Verified** in M1-04 with PostgreSQL 18.7: Hibernate 7.4.18, HikariCP 7.1.0, JDBC 42.7.15 |
+| Session, Testcontainers 2 | Versions managed together by Boot 4.2.1 | Their first use, in M2 and M1-10 |
+| Flyway 12.11 and PostgreSQL 18 | Not confirmed from documentation | **Verified** in M1-04: migration on PostgreSQL 18.7, no version warning. The fallback to 17 is not needed |
 | React 19, Vite 8, React Router 8, TanStack Query 5, React Hook Form 7 | Peer dependency ranges match | Install and build |
 | TypeScript 6.0 and `typescript-eslint` 8.77 | Range is below 6.1 | Lint and type check |
 | Vitest 5, MSW 3 and Vite 8 | Peer ranges match | Test run |

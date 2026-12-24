@@ -3,7 +3,7 @@
 A multi-vendor marketplace, starting with Fashion & Lifestyle, designed for Spring Boot, React and PostgreSQL.
 
 > **Status: M0 (architecture and planning) is complete; M1 (foundation) is in progress.** The repository contains design
-> documents and a backend skeleton with a health check. No business feature is implemented yet.
+> documents and a backend skeleton with a health check and a database connection. No business feature is implemented yet.
 
 ## Planned highlights
 
@@ -24,5 +24,6 @@ These are design goals, not finished features.
 5. [UI/UX direction](docs/UI_UX_GUIDELINES.md) and [design system](docs/DESIGN_SYSTEM.md)
 6. [Roadmap](docs/ROADMAP.md), [task status](docs/TASKS.md) and [M1 plan](docs/M1_PLAN.md)
 
-To prepare a computer, follow [Development environment](docs/DEVELOPMENT_ENVIRONMENT.md); then [build and run the backend](backend/README.md). Contributors and AI agents follow
+To prepare a computer, follow [Development environment](docs/DEVELOPMENT_ENVIRONMENT.md); then [start the database](infrastructure/README.md) and
+[build and run the backend](backend/README.md). Contributors and AI agents follow
 [AGENTS.md](AGENTS.md).

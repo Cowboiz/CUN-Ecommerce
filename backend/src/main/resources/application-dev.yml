@@ -1,0 +1,4 @@
+# Used by "mvnw spring-boot:run" from the backend folder. Environment variables win over the file.
+spring:
+  config:
+    import: optional:file:../infrastructure/.env[.properties]
