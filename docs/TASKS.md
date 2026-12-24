@@ -26,8 +26,8 @@ Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
-| M1-01 | Repository conventions | TODO | M0 |
-| M1-02 | Isolated JDK 21 and Node.js 24, activation script; Docker Engine running | IN REVIEW | — |
+| M1-01 | Repository conventions | IN REVIEW | M0 |
+| M1-02 | Isolated JDK 21 and Node.js 24, activation script; Docker Engine running | DONE | — |
 | M1-03 | Spring Boot skeleton | TODO | M1-01, M1-02 |
 | M1-04 | PostgreSQL and Flyway | TODO | M1-03 |
 | M1-05 | Error format, request ID, health | TODO | M1-03 |
@@ -37,3 +37,5 @@ Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
 | M1-11 | Containers and nginx | TODO | M1-05, M1-10 |
 | M1-08 | CI | TODO | M1-06, M1-11 |
 | M1-09 | Clean clone check and M1 report | TODO | M1-08 |
+
+M1-02 was merged on 2026-12-24 as `b34180d` (pull request 1), the baseline of M1-01.

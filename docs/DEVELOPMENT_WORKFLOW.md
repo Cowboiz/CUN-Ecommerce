@@ -10,12 +10,31 @@ Status: **Accepted** as the working direction; adjust through a pull request whe
   Types: `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`. Scope is a module: `feat(order): split checkout by shop`.
 - One pull request has one purpose. Aim for fewer than about 400 changed lines, excluding generated files.
 
+### Formatting
+
+[.editorconfig](../.editorconfig) sets encoding, indentation and line endings in the editor; [.gitattributes](../.gitattributes) sets line
+endings in Git. Change both together. Do not mix reformatting of other files into a pull request.
+
+Trailing spaces are removed in Markdown too: end a line with `\` for a line break.
+
+### Secret scanning
+
+[.gitleaks.toml](../.gitleaks.toml) uses all default rules. Before pushing, scan the history and the staged changes:
+
+```powershell
+gitleaks git . --redact
+gitleaks git . --staged --redact
+```
+
+An exception is allowed only for a confirmed false positive. It must match the rule, the file and the exact line, never a whole file, folder,
+rule or kind of value. Test it with made-up secrets outside the repository.
+
 ## 2. Flow
 
 1. Choose a task from [TASKS.md](TASKS.md) that meets the Definition of Ready.
 2. Build a vertical slice: migration, domain, use case, API, UI, tests.
 3. Run the checks locally and review your own diff.
-4. Open a pull request: purpose, requirement IDs, how it was tested, risk, screenshots for UI.
+4. Open a pull request and fill in the [template](../.github/pull_request_template.md). Keep executed checks apart from proposed ones.
 5. CI passes and the owner reviews. A solo developer reviews later with fresh eyes, not immediately after writing.
 6. Merge and update the task status.
 
