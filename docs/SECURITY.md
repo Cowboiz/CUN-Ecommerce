@@ -1,6 +1,7 @@
 # Security Architecture
 
-Status: session-based approach **Accepted** on 2026-12-24. Nothing is implemented.
+Status: session-based approach **Accepted** on 2026-12-24. Only the baseline in
+[section 6](#6-implemented-baseline) is implemented.
 
 ## 1. Authentication
 
@@ -100,3 +101,20 @@ Two destinations: the **audit log** in the database holds completed business act
 **application logs** hold technical events, such as failed logins and rejected IPNs, that could arrive in large numbers.
 Audit entries cover shop and product decisions (with reason and content revision), changes to controlled vocabularies, account locks, password changes and resets, admin order actions, refund
 completion and setting changes.
+
+## 6. Implemented baseline
+
+Since M1-03 the filter chain denies every request except `GET /api/actuator/health`, which returns only the status.
+
+| Now | Revisit in M2 |
+|---|---|
+| Everything else is denied, even for a hypothetical logged-in user | Public, customer, seller and admin rules |
+| No user exists; the default user with a generated password is switched off | Accounts from the database |
+| 401 and 403 have no body | Problem format, already in M1-05 |
+| CSRF is active with `csrf.spa()`. A change without a token gets 403 before the login is checked | Token renewal after login and logout |
+| The CSRF cookie has no `Secure` flag over plain HTTP | `Secure` behind nginx with HTTPS, together with the session cookie |
+| Denied requests create no session | Session settings of section 1 |
+| No logout endpoint | `POST /auth/logout` |
+| CORS is off | Stays off |
+
+Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.

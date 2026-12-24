@@ -4,7 +4,7 @@ Status: M1 was approved by the owner on 2026-12-24; each task still starts only 
 [ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded only in [TASKS.md](TASKS.md).
 
 M1 contains no business feature. Commands are for PowerShell from the repository root, in a window activated as described in
-[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 and M1-02, they describe the intended result and **have not been run**.
+[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-03, they describe the intended result and **have not been run**.
 
 ## Order
 
@@ -56,7 +56,7 @@ Rollback for every code task: revert its pull request. Only differences are list
 | | |
 |---|---|
 | Prerequisites | M1-01, M1-02 |
-| Work | Maven Wrapper, Spring Boot 4.2.x, Java 21, Spotless, base package, profiles, deny-by-default security with only health public |
+| Work | Maven Wrapper, Spring Boot 4.2.x, Java 21, Spotless, base package, deny-by-default security with only `/api/actuator/health` public. No profile files yet: nothing differs between environments, and tests prove that no profile opens an endpoint |
 | Accept when | Builds without a global Maven; an unknown URL without login returns 401; no generated default password is used |
 | Verify | `cd backend; .\mvnw.cmd verify`; `.\mvnw.cmd dependency:tree` compared with [TECH_STACK.md](TECH_STACK.md#compatibility) |
 | Risk | A library does not work with Boot 4.2: record it, then choose another version or the fallback in the ADR |
@@ -66,7 +66,7 @@ Rollback for every code task: revert its pull request. Only differences are list
 | | |
 |---|---|
 | Prerequisites | M1-03 |
-| Work | Problem response with `code` and `requestId`, request ID filter, JSON logs, health under `/api/actuator/health` |
+| Work | Problem response with `code` and `requestId`, request ID filter, JSON logs. The 401 and 403 of the filter chain get the same format; health exists since M1-03 |
 | Accept when | Validation, unknown URL and unexpected errors follow [API_CONTRACT.md](API_CONTRACT.md#errors) and reveal no stack trace; the same request ID is in response and log |
 | Verify | `.\mvnw.cmd test`; `curl.exe -i http://localhost:8080/api/actuator/health` |
 

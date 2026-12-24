@@ -1,6 +1,6 @@
 # Architecture
 
-Status: direction **Accepted** by the owner on 2026-12-24; not implemented. Items marked Proposed still need a decision.
+Status: direction **Accepted** by the owner on 2026-12-24. Only a backend skeleton without modules exists. Items marked Proposed still need a decision.
 Reasons and alternatives are in [adr/](adr/README.md). Diagrams are in
 [diagrams/architecture.md](diagrams/architecture.md) and [diagrams/workflows.md](diagrams/workflows.md).
 

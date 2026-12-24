@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: cun-backend
+
+management:
+  endpoints:
+    web:
+      base-path: /api/actuator
+      # No list of endpoints under the base path.
+      discovery:
+        enabled: false
+      exposure:
+        include: health
+  endpoint:
+    health:
+      # The public answer is only the status. Never add details here.
+      show-details: never
+      show-components: never
+      # Liveness and readiness are added when containers need them (M1-11).
+      probes:
+        enabled: false
