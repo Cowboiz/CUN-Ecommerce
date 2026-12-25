@@ -11,7 +11,7 @@ case "$1" in
     ;;
   trivy)
     url=https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
-    sha256=c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+    sha256=0000006ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
     ;;
   *) echo "Unknown tool: $1" >&2; exit 2 ;;
 esac

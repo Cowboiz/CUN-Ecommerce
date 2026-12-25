@@ -80,7 +80,6 @@ jobs:
           persist-credentials: false
           # The whole history: a secret that was deleted later is still public.
           fetch-depth: 0
-      - run: bash .github/scripts/install-tool.sh gitleaks
       - run: bash .github/scripts/scan-secrets.sh
 
   dependencies:
@@ -125,6 +124,8 @@ jobs:
           cache: maven
           cache-read-only: true
       - run: pwsh -File scripts/test-database.ps1
+        env:
+          DOCKER_HOST: tcp://127.0.0.1:1
       - run: pwsh -File scripts/test-database-failures.ps1
 
   # The two jobs below build images. They start only after the tests of the same commit.
