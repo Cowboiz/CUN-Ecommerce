@@ -9,10 +9,10 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 
 /**
- * Lets tests use only the temporary database of the current run of scripts/test-database.ps1.
+ * Lets tests use only the temporary database of the current run.
  *
- * <p>The script writes a new random identifier into its own database, as a comment that only the administrator can
- * change, and passes the same identifier to the tests. The guard compares the two as soon as Spring has created a
+ * <p>Whoever creates the database, {@link TestDatabase} or scripts/test-database.ps1, writes a new random identifier into
+ * it, as a comment that only the administrator can change, and passes the same identifier to the tests. The guard compares the two as soon as Spring has created a
  * DataSource or Flyway, before anything can use it. It asks the finished object, so it does not matter which setting
  * chose the address. Without a DataSource or Flyway it does nothing. Registered in META-INF/spring.factories.
  */
@@ -62,6 +62,8 @@ public final class TestDatabaseGuard implements ApplicationContextInitializer<Co
 
     private static IllegalStateException refused(String reason, Exception cause) {
         return new IllegalStateException(
-                "Database test refused: " + reason + ". Nothing was changed. Run scripts/test-database.ps1.", cause);
+                "Database test refused: " + reason
+                        + ". Nothing was changed. Run mvnw verify or scripts/test-database.ps1.",
+                cause);
     }
 }

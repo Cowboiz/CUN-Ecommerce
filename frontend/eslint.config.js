@@ -9,6 +9,11 @@ const useTokens =
 // Raw colours, and Tailwind values in square brackets such as p-[13px].
 const rawStyle = String.raw`/#[0-9a-f]{3,8}\b|\b(rgb|hsl|oklch)a?\(|-\[/i`;
 
+const tokenRules = [
+  { selector: `Literal[value=${rawStyle}]`, message: useTokens },
+  { selector: `TemplateElement[value.raw=${rawStyle}]`, message: useTokens },
+];
+
 export default defineConfig(
   globalIgnores(['dist']),
   js.configs.recommended,
@@ -20,10 +25,21 @@ export default defineConfig(
   {
     files: ['src/**/*.{ts,tsx}'],
     rules: {
+      'no-restricted-syntax': ['error', ...tokenRules],
+    },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: {
+      // Separate from the import rules below, which would replace a second "no-restricted-imports".
       'no-restricted-syntax': [
         'error',
-        { selector: `Literal[value=${rawStyle}]`, message: useTokens },
-        { selector: `TemplateElement[value.raw=${rawStyle}]`, message: useTokens },
+        ...tokenRules,
+        {
+          selector: String.raw`ImportDeclaration[source.value=/(^|\u002F)test\u002F|\.test$|^(vitest|msw|@testing-library)/]`,
+          message: 'Production code does not import test code.',
+        },
       ],
     },
   },
@@ -44,7 +60,7 @@ export default defineConfig(
             { group: ['**/app/**'], message: 'A feature does not know the application around it.' },
             {
               // From features/<name>/<folder>/, "../../" is the folder of all features.
-              regex: String.raw`^\.\./\.\./(?!\.\./shared/)`,
+              regex: String.raw`^\.\./\.\./(?!\.\./shared/|\.\./\.\./test/)`,
               message: 'Features do not import one another. Share code through src/shared.',
             },
           ],

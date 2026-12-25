@@ -28,7 +28,7 @@ Git ignores both. Keep the administrator password out of `.env.backend` and out 
 The separation keeps it out of the configuration of the application. It is **not** protection by the operating system: any program that runs
 under your Windows account can still read both files.
 
-Nothing in this folder marks a database as a test database, and nothing should. Only `scripts/test-database.ps1` does that, inside its own
+Nothing in this folder marks a database as a test database, and nothing should. Only `mvnw verify` and `scripts/test-database.ps1` do that, each inside its own
 temporary container. Database tests refuse every database without the mark of the current run, including this one.
 
 `compose.yaml` is the file to start. It includes `database.yaml` together with `.env.backend`.
@@ -42,8 +42,11 @@ temporary container. Database tests refuse every database without the mark of th
 | Log | `docker compose -f infrastructure/compose.yaml logs db` |
 | Stop and free memory; data is kept | `docker compose -f infrastructure/compose.yaml down` |
 | Open SQL as the application role | `docker compose -f infrastructure/compose.yaml exec db bash -c 'PGPASSWORD=$(cat /run/secrets/db_app_password) psql -h 127.0.0.1 -U cun_app cun'` |
-| Test everything on a temporary database | `pwsh -File scripts/test-database.ps1`, in an activated window |
+| Test this setup on a temporary database | `pwsh -File scripts/test-database.ps1`, in an activated window |
 | Test that this test notices failing Docker commands | `pwsh -File scripts/test-database-failures.ps1` |
+
+`mvnw verify` also uses `database.yaml` (image, settings) and both scripts in `postgres/`, but not Compose, the port, the volume or the settings files.
+After a change in this folder, run the two scripts above as well.
 
 The database does not start together with Docker Desktop, and uses at most 512 MB of memory.
 

@@ -1,8 +1,12 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-    Tests the database setup against a real PostgreSQL.
+    Tests the Compose setup of the database, and the backend on top of it.
 .DESCRIPTION
+    "mvnw verify" tests the code against a PostgreSQL of its own (Testcontainers). This script tests what that cannot show: the
+    Compose files, passwords, port, restart, volume, recovery and cleanup. It also runs the same database tests once against
+    the database that Compose has created.
+
     Copies the infrastructure folder, creates new passwords as the guide describes, and starts its own Compose project with
     a random name, a free port and a new volume. At the end it deletes only that project. The development database and its
     settings files are not used. Needs Docker and an activated window (scripts/activate-dev.ps1).
@@ -166,22 +170,20 @@ try {
         # Only what the backend needs. The administrator password is not among it.
         foreach ($entry in $backend.GetEnumerator()) { Set-EnvironmentValue $entry.Key $entry.Value }
         $env:CUN_DB_HOST = 'localhost'
-        $reportFolder = "$root/backend/target/surefire-reports"
+        $reportFolder = "$root/backend/target/failsafe-reports"
 
         # At this point the database is as ordinary as the development database: without a mark and not yet migrated.
         $ordinary = Get-Fingerprint cun
         Push-Location "$root/backend"
-        try { ./mvnw.cmd -B -ntp -Pdatabase test *> "$work/direct.log"; $code = $LASTEXITCODE } finally { Pop-Location }
+        try { ./mvnw.cmd -B -ntp -Pdatabase verify *> "$work/direct.log"; $code = $LASTEXITCODE } finally { Pop-Location }
         $refused = Select-String "$reportFolder/TEST-*.DatabaseFoundationTests.xml" -Pattern 'Database test refused: CUN_TEST_DATABASE_ID is missing' -Quiet
         $unchanged = Test-Unchanged $ordinary
         Add-Check 'Maven without this script is refused and changes nothing' ($code -ne 0 -and $refused -and $unchanged) `
             "exit code $code, refused by the guard: $refused, database unchanged: $unchanged"
 
-        # A second database without a mark, where the application could destroy data. The tests must never reach it.
-        # Its schema cun is empty, so Flyway would migrate it if the guard let it pass.
+        # The database that the tests must never reach. The file explains it.
         $null = Invoke-Sql admin 'CREATE DATABASE control' postgres
-        $null = Invoke-Sql admin "CREATE SCHEMA cun AUTHORIZATION cun_migration; CREATE TABLE public.precious AS SELECT generate_series(1, 100) AS id;
-            GRANT ALL ON SCHEMA cun, public TO cun_app, cun_migration; GRANT ALL ON public.precious TO cun_app, cun_migration" control
+        $null = Invoke-Sql admin (Get-Content -Raw "$root/backend/src/test/resources/control-database.sql") control
         $control = Get-Fingerprint control
 
         # The mark goes in through the container of this project, never through an address. TestDatabaseGuard compares it.
@@ -192,7 +194,7 @@ try {
         if (Test-Path $reportFolder) { Remove-Item "$reportFolder/TEST-*.xml" }
         $testCount = 0
         Push-Location "$root/backend"
-        try { ./mvnw.cmd -B -ntp -Pdatabase package *> "$work/maven.log"; $code = $LASTEXITCODE } finally { Pop-Location }
+        try { ./mvnw.cmd -B -ntp -Pdatabase verify *> "$work/maven.log"; $code = $LASTEXITCODE } finally { Pop-Location }
         $problems = @(Get-TestProblem)
         if ($code -ne 0) { $problems += @("Maven: exit code $code.") + (Select-String "$work/maven.log" -Pattern '\[ERROR\]' | Select-Object -First 15 | ForEach-Object Line) }
         Add-Check "migration, privilege and Hibernate tests ($testCount run)" (-not $problems) ($problems -join "`n      ")

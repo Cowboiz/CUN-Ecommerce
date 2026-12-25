@@ -15,7 +15,7 @@ public final class ApplicationStart {
 
     private ApplicationStart() {}
 
-    public static Throwable errorWith(Map<String, String> variables) {
+    public static Throwable errorWith(Map<String, String> variables, Class<?>... extraConfiguration) {
         var environment = new StandardEnvironment() {
             @Override
             protected void customizePropertySources(MutablePropertySources sources) {
@@ -24,6 +24,7 @@ public final class ApplicationStart {
             }
         };
         var error = catchThrowable(() -> new SpringApplicationBuilder(CunApplication.class)
+                .sources(extraConfiguration)
                 .environment(environment)
                 .run("--server.port=0")
                 .close());

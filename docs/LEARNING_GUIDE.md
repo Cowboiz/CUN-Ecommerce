@@ -271,7 +271,7 @@ Container có thể bị xóa bất cứ lúc nào; volume `cun_db-data` thì �
 - **Đánh đổi:** phải nhớ cấp quyền ở mỗi migration. Đổi lại, quên thì lỗi hiện ngay khi test, còn cấp thừa quyền thì không ai biết.
 - **Phỏng vấn:** "Ứng dụng của em không kết nối bằng superuser. Em tách role chạy migration và role chạy ứng dụng, rồi có test trên PostgreSQL thật chứng minh role ứng dụng không tạo được bảng và không sửa được lịch sử Flyway."
 
-**Có ngay bây giờ:** kết nối, role, quyền, migration đầu tiên. **Chưa có:** entity và repository (M2), transaction và lock (M4), Testcontainers (M1-10).
+**Có ngay bây giờ:** kết nối, role, quyền, migration đầu tiên. **Chưa có:** entity và repository (M2), transaction và lock (M4), Testcontainers (đã có từ M1-10, [mục 20](#20-kiểm-thử-tự-động-m1-10)).
 
 **Tự kiểm tra:** ở M2, bảng `audit_log` cần câu `GRANT` nào? Vì sao `GRANT ... ON ALL TABLES` trong V1 sẽ không giúp gì cho bảng tạo ở V2?
 
@@ -285,7 +285,7 @@ Bộ test quyền có câu `DROP SCHEMA cun CASCADE`. Nó phải bị từ chố
 - **Vì sao kiểm tra trước Flyway?** Spring khởi động theo thứ tự: tạo `DataSource`, tạo `Flyway`, chạy migration, rồi test mới bắt đầu. Kiểm tra trong `@BeforeEach` là quá muộn vì schema đã bị đổi. [TestDatabaseGuard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) là một `BeanPostProcessor`: Spring đưa cho nó từng bean vừa tạo xong, trước khi bean khác kịp dùng.
 - **Vì sao hỏi `DataSource` thay vì đọc cấu hình?** Có nhiều cách đổi địa chỉ: `SPRING_DATASOURCE_URL`, `SPRING_FLYWAY_URL`, hay thiết lập riêng của Hikari. Đọc từng cách thì sẽ có lúc sót. Hỏi object cuối cùng thì luôn biết nó thật sự nối tới đâu. Test cũng phải theo quy tắc này: từng có test tự nối bằng `spring.datasource.url`, và khi Hikari dùng địa chỉ khác thì test ghi nhầm sang database chưa được xác minh.
 - **Khi quyền bị sai:** guard không dựa vào quyền của `cun_app`. Dù `cun_app` lỡ có quyền xóa, test vẫn không bao giờ chạm tới database không có mã. Đây là *defense in depth*: hai lớp độc lập, một lớp hỏng thì còn lớp kia.
-- **Đánh đổi:** không chạy test database trực tiếp từ IDE được, phải qua script. M1-10 sẽ làm việc này tiện hơn.
+- **Đánh đổi:** test phải lấy địa chỉ từ `TestDatabase`. Từ M1-10, `mvnw verify` tự tạo database có dấu, không cần script nữa.
 
 **Tự kiểm tra:** vì sao mã phải được ghi qua `docker compose exec` vào container, thay vì qua `localhost:<cổng>`?
 
@@ -836,3 +836,192 @@ Bản đầu tiên của `client.ts` coi mọi object có `code` là lỗi hợp
 - **Phỏng vấn:** "TypeScript bảo vệ em khỏi lỗi của em. Runtime validation bảo vệ em khỏi dữ liệu của người khác."
 
 **Tự kiểm tra:** tắt PostgreSQL rồi bấm "Kiểm tra lại"; sau đó tắt cả backend và bấm lần nữa. Vì sao hai thông báo khác nhau, dù cả hai lần trình duyệt đều nhận mã 5xx? Dòng code nào quyết định?
+
+## 20. Kiểm thử tự động (M1-10)
+
+Mục này dùng test thật trong [backend/](../backend/README.md#tests-with-postgresql) và [frontend/](../frontend/README.md#tests). E2E và CI là phần **chưa có code**.
+
+> Câu hỏi nên tự đặt cho mọi test: "Nếu code sai thì test này có đỏ không?" Chưa thấy nó đỏ thì chưa biết.
+
+### 20.1 Unit test
+
+- **Là gì:** Kiểm tra một phần nhỏ, không Spring, không mạng, chạy trong vài mili giây.
+- **Ở CUN:** `LoggableExceptionTests` tạo một exception chứa secret và kiểm tra bản ghi log không có nó. 4 test mất khoảng 0,01 giây.
+- **Lỗi thường gặp:** Mock mọi thứ xung quanh, rồi chỉ kiểm tra được là mock đã được gọi.
+- **Xem:** [LoggableExceptionTests](../backend/src/test/java/com/cun/ecommerce/common/LoggableExceptionTests.java)
+- **Phỏng vấn:** "Luật nghiệp vụ thuần như tính hoa hồng thì em viết unit test, vì nhanh và chỉ đúng chỗ sai."
+
+### 20.2 Integration test
+
+- **Là gì:** Kiểm tra nhiều phần thật ghép với nhau, ví dụ Spring, Flyway, Hibernate và PostgreSQL.
+- **Ở CUN:** `DatabaseFoundationTests` khởi động cả ứng dụng, rồi thử `DROP SCHEMA cun CASCADE` bằng `cun_app` và chờ PostgreSQL từ chối.
+- **Lỗi thường gặp:** Dùng nó cho mọi thứ. Bộ test chậm dần, và khi đỏ thì khó biết sai ở đâu.
+- **Xem:** [DatabaseFoundationTests](../backend/src/test/java/com/cun/ecommerce/DatabaseFoundationTests.java)
+- **Phỏng vấn:** "Quyền trong database không thể unit test, vì chính PostgreSQL là bên quyết định."
+
+### 20.3 E2E test
+
+- **Là gì:** Điều khiển trình duyệt thật đi qua cả hệ thống như người dùng.
+- **Ở CUN:** chưa có; dự kiến Playwright. Hiện dùng danh sách kiểm tra tay trên trình duyệt.
+- **Lỗi thường gặp:** Viết hàng trăm E2E cho từng thông báo lỗi. Chúng chậm và hay đỏ vì lý do không liên quan.
+- **Xem:** [Browser checklist](TESTING_STRATEGY.md#browser-checklist)
+- **Phỏng vấn:** "Em chỉ dành E2E cho vài hành trình quan trọng, như mua hàng từ hai shop."
+
+### 20.4 Test pyramid
+
+- **Là gì:** Nhiều test nhỏ và nhanh ở đáy, ít test lớn và chậm ở đỉnh.
+- **Ở CUN:** 133 test nhanh, 69 test có PostgreSQL, 18 kiểm tra Compose. Số lượng không phải mục tiêu: 69 test kia nhiều vì có 19 câu SQL bị cấm, chạy theo hai cấu hình.
+- **Lỗi thường gặp:** Coi hình tháp là luật. Với CUN, rủi ro lớn nằm ở SQL và concurrency, nên tầng giữa dày là hợp lý.
+- **Xem:** [TESTING_STRATEGY §4](TESTING_STRATEGY.md#4-implemented-test-suites)
+- **Phỏng vấn:** "Em chọn tầng thấp nhất mà vẫn bắt được lỗi đó."
+
+### 20.5 Test isolation
+
+- **Là gì:** Test không để lại gì cho test sau, và không phụ thuộc thứ tự chạy.
+- **Ở CUN:** frontend tạo `QueryClient` mới cho mỗi test. Backend dùng chung một database, nên test tạo bảng `fixture` phải xoá nó trong `finally`.
+- **Lỗi thường gặp:** Test chỉ xanh khi chạy cả bộ, vì test trước đã chuẩn bị dữ liệu giúp nó.
+- **Xem:** [setup.test.tsx](../frontend/test/setup.test.tsx) kiểm tra chính việc dọn dẹp.
+- **Phỏng vấn:** "Em viết hai test liền nhau: test đầu cố ý để lại rác, test sau kiểm tra rác đã biến mất."
+
+### 20.6 Fixtures
+
+- **Là gì:** Dữ liệu và công cụ chuẩn bị sẵn cho test.
+- **Ở CUN:** `com.cun.fixture`, `control-database.sql`, và hàm `answer()` tạo phản hồi giống backend.
+- **Lỗi thường gặp:** Một fixture khổng lồ dùng cho mọi test: không ai dám sửa, và đọc test không hiểu dữ liệu từ đâu ra.
+- **Xem:** [server.ts](../frontend/test/server.ts)
+- **Phỏng vấn:** "Điều quan trọng với test thì viết ngay trong test. Phần còn lại mới đưa vào fixture."
+
+### 20.7 Testcontainers
+
+- **Là gì:** Thư viện cho code Java khởi động container thật, đợi nó sẵn sàng và xoá đi khi xong.
+- **Ở CUN:** `TestDatabase` đọc image từ `database.yaml` và dùng lại đúng script tạo role. Có một mô tả duy nhất, nên test không thể lệch với môi trường thật.
+- **Lỗi thường gặp:** Tự động bỏ qua test khi không có Docker. Build xanh mà database chưa từng được kiểm tra. CUN chọn đỏ.
+- **Xem:** [TestDatabase](../backend/src/test/java/com/cun/fixture/TestDatabase.java)
+- **Phỏng vấn:** "Người mới chỉ cần Docker và một lệnh, không phải cài PostgreSQL hay tạo user bằng tay."
+
+### 20.8 Vì sao PostgreSQL thật, không phải H2?
+
+- **Là gì:** H2 là database trong bộ nhớ, viết bằng Java, chỉ gần giống PostgreSQL.
+- **Ở CUN:** test dựa vào mã lỗi `42501`, `pg_roles`, `COPY ... TO PROGRAM`, và sau này là `FOR UPDATE` cùng partial index. H2 khác hoặc không có.
+- **Lỗi thường gặp:** "H2 nhanh hơn". Container ở đây sẵn sàng sau khoảng 2,5 giây, một lần cho cả bộ test.
+- **Xem:** [ADR 0008](adr/0008-testing-strategy.md)
+- **Phỏng vấn:** "Test xanh trên H2 chỉ chứng minh code chạy được trên H2."
+
+### 20.9 Container lifecycle
+
+- **Là gì:** Khi nào container được tạo, dùng chung và xoá.
+- **Ở CUN:** một container cho cả lần chạy. Container phụ tên Ryuk xoá nó, kể cả khi tiến trình test bị tắt ngang.
+- **Lỗi thường gặp:** Mỗi class một container trên máy 16 GB RAM; hoặc bật `reuse` rồi thừa hưởng dữ liệu của lần trước.
+- **Xem:** [PostgreSQL in tests](TESTING_STRATEGY.md#postgresql-in-tests)
+- **Phỏng vấn:** "Dùng chung thì nhanh nhưng test phải tự dọn. Em chấp nhận vì số test ghi dữ liệu còn ít."
+
+### 20.10 Dynamic database configuration
+
+- **Là gì:** Cổng và mật khẩu chỉ biết sau khi container chạy, nên phải đưa vào Spring lúc đó.
+- **Ở CUN:** `@DynamicPropertySource` gọi `TestDatabase.register`. Giá trị này thắng biến `CUN_DB_*` của cửa sổ lệnh.
+- **Lỗi thường gặp:** Đặt cổng cố định 5432, đụng database phát triển. Hoặc tin rằng cấu hình đúng là đủ: `SPRING_DATASOURCE_URL` vẫn có thể đổi địa chỉ, nên guard hỏi **chính kết nối**.
+- **Xem:** [TestDatabaseGuard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java)
+- **Phỏng vấn:** "Cấu hình nói test muốn nối đi đâu. Guard kiểm tra nó đã nối tới đâu."
+
+### 20.11 Surefire và Failsafe
+
+- **Là gì:** Hai plugin Maven. Surefire chạy ở bước `test`. Failsafe chạy sau khi đóng gói JAR, và chỉ báo đỏ ở bước `verify` để còn kịp dọn dẹp.
+- **Ở CUN:** `mvnw test` chạy test không có tag `database`; `mvnw verify` chạy thêm nhóm có tag.
+- **Lỗi thường gặp:** Gọi `mvnw integration-test`: test đỏ mà build vẫn xanh, vì bước `verify` chưa chạy.
+- **Xem:** [pom.xml](../backend/pom.xml)
+- **Phỏng vấn:** "Tách hai nhóm để có phản hồi nhanh khi đang code, và vẫn có một lệnh kiểm tra tất cả."
+
+### 20.12 JUnit lifecycle
+
+- **Là gì:** JUnit tạo object mới cho mỗi test. `@BeforeEach` chạy trước từng test, `@AfterAll` chạy một lần sau cả class.
+- **Ở CUN:** `@AfterAll` kiểm tra log của PostgreSQL xem có ai ghi vào database đối chứng không, kể cả khi một test trong class đã đỏ.
+- **Lỗi thường gặp:** Đặt kiểm tra an toàn trong `@BeforeEach`. Lúc đó Spring đã khởi động và Flyway đã ghi xong.
+- **Xem:** [TestDatabaseIdentityTests](../backend/src/test/java/com/cun/ecommerce/TestDatabaseIdentityTests.java)
+- **Phỏng vấn:** "Spring context được tạo trước `@BeforeEach`, nên thứ phải chặn sớm thì đặt trong context."
+
+### 20.13 Vitest
+
+- **Là gì:** Công cụ chạy test dùng chung cấu hình với Vite, nên hiểu TypeScript và JSX giống lúc build.
+- **Ở CUN:** `npm test` chạy lại khi sửa file; `npm run test:run` chạy một lần và trả exit code cho CI.
+- **Lỗi thường gặp:** Tưởng Vitest kiểm tra kiểu. Nó chỉ bỏ kiểu đi; `tsc` mới kiểm tra. Trong lần này MSW 3 đã đổi tên một option, và chỉ `tsc` báo.
+- **Xem:** [vite.config.ts](../frontend/vite.config.ts)
+- **Phỏng vấn:** "Test và build dùng cùng cách biên dịch, nên ít khi test xanh mà build hỏng."
+
+### 20.14 React Testing Library
+
+- **Là gì:** Dựng component rồi tìm phần tử như người dùng: theo vai trò, nhãn, chữ.
+- **Ở CUN:** `getByRole('button', { name: 'Kiểm tra lại' })`. Nếu ai đó thay nút bằng `<div>`, test đỏ.
+- **Lỗi thường gặp:** Tìm theo class CSS hoặc kiểm tra state bên trong: đổi cách viết là đỏ dù người dùng không thấy gì khác.
+- **Xem:** [Button.test.tsx](../frontend/src/shared/ui/Button.test.tsx)
+- **Phỏng vấn:** "Tìm theo role vừa ổn định vừa kiểm tra luôn một phần accessibility."
+
+### 20.15 MSW
+
+- **Là gì:** Mock Service Worker chặn request ở tầng mạng và trả lời thay backend. Trong Node nó không cần service worker.
+- **Ở CUN:** không có câu trả lời mặc định. Request không được khai báo sẽ làm test đỏ.
+- **Lỗi thường gặp:** Chỉ dựa vào `onUnhandledFrame: 'error'`. Client của CUN biến mọi lỗi `fetch` thành "không kết nối được", nên lỗi đó bị nuốt. Vì thế `setup.ts` ghi lại request lạ và báo ở cuối test.
+- **Xem:** [setup.ts](../frontend/test/setup.ts)
+- **Phỏng vấn:** "Test xanh với MSW chứng minh frontend xử lý đúng câu trả lời đó, không chứng minh backend trả lời như vậy."
+
+### 20.16 Mock, stub và fake
+
+- **Là gì:** Stub trả giá trị có sẵn. Mock còn kiểm tra nó được gọi thế nào. Fake là bản chạy thật nhưng đơn giản.
+- **Ở CUN:** `answer()` của MSW là stub; `vi.fn()` trong test của `Button` là mock; `ConnectionCounter` đứng ở cổng của database và đếm kết nối là một fake nhỏ.
+- **Lỗi thường gặp:** Mock thứ mình không hiểu rõ, rồi test theo tưởng tượng về nó.
+- **Xem:** [ConnectionCounter](../backend/src/test/java/com/cun/fixture/ConnectionCounter.java)
+- **Phỏng vấn:** "Em chỉ mock ở ranh giới thật, như cổng thanh toán, không mock class của chính mình."
+
+### 20.17 Network-level mocking
+
+- **Là gì:** Thay câu trả lời ở mạng, thay vì thay hàm `getJson`.
+- **Ở CUN:** `client.ts` thật vẫn chạy trong test của `StatusPage`: đọc header, kiểm tra `Content-Type`, tạo `ApiError`.
+- **Lỗi thường gặp:** Dùng mock để "chứng minh" kết nối đứt giữa chừng. Mock chưa từng có kết nối. CUN mở một server thật, gửi một nửa rồi cắt socket.
+- **Xem:** [test/transport](../frontend/test/transport/client.test.ts)
+- **Phỏng vấn:** "Mock ở tầng càng thấp thì càng nhiều code thật được kiểm tra."
+
+### 20.18 Regression testing
+
+- **Là gì:** Mỗi lỗi đã sửa để lại một test, để nó không quay lại.
+- **Ở CUN:** 503 cùng `UP`, lỗi chỉ có `code`, và test từng ghi nhầm vào database đối chứng đều là lỗi thật từ các lần review.
+- **Lỗi thường gặp:** Viết test sau khi sửa mà không thử với code cũ, nên không biết nó có bắt được lỗi không.
+- **Xem:** [client.test.ts](../frontend/src/shared/api/client.test.ts)
+- **Phỏng vấn:** "Em chạy test mới trên code cũ trước. Nó phải đỏ thì em mới tin."
+
+### 20.19 Fault injection và mutation testing
+
+- **Là gì:** Fault injection làm hỏng **môi trường**, như Docker trả lỗi. Mutation testing làm hỏng **code** để xem test có phát hiện không.
+- **Ở CUN:** `test-database-failures.ps1` giả lệnh `docker` hỏng theo 10 cách. Khi làm M1-10, code được sửa sai có chủ đích trên bản sao, mỗi lần một chỗ.
+- **Lỗi thường gặp:** Thấy đỏ là tin. Lần chạy đầu ở đây, mọi ca đều "đỏ" sau 2 giây, vì Maven nhận sai tham số và chưa chạy test nào. Ca đối chứng *phải xanh* đã làm lộ điều đó.
+- **Xem:** [Break it on purpose](TESTING_STRATEGY.md#break-it-on-purpose)
+- **Phỏng vấn:** "Thí nghiệm nào cũng cần đối chứng: một ca phải đỏ và một ca phải xanh."
+
+### 20.20 Code coverage và giới hạn
+
+- **Là gì:** Line coverage đếm dòng đã chạy; branch coverage đếm nhánh `if` đã đi.
+- **Ở CUN:** chưa đo, dự kiến ở M8, và không dùng làm điều kiện merge.
+- **Lỗi thường gặp:** Viết test không có assertion để đạt 80%. Coverage cũng không thấy nhánh **còn thiếu**, như quên kiểm tra quyền sở hữu.
+- **Xem:** [TESTING_STRATEGY §3](TESTING_STRATEGY.md#3-quality-gates)
+- **Phỏng vấn:** "Coverage thấp cho biết chỗ chưa được test. Coverage cao không cho biết gì chắc chắn."
+
+### 20.21 Flaky test
+
+- **Là gì:** Test lúc xanh lúc đỏ dù code không đổi.
+- **Ở CUN:** không chờ bằng `sleep` rồi hy vọng. Test đợi đúng điều kiện: container trả lời health check, nút trở lại "Kiểm tra lại". Trạng thái "đang tải" được giữ lại cho đến khi test cho phép trả lời.
+- **Lỗi thường gặp:** Tự động chạy lại đến khi xanh. Lỗi concurrency thật cũng trông y như vậy.
+- **Xem:** [StatusPage.test.tsx](../frontend/src/features/status/pages/StatusPage.test.tsx)
+- **Phỏng vấn:** "Em coi flaky test là một lỗi phải tìm nguyên nhân, không phải là chuyện xui."
+
+### 20.22 CI quality gates
+
+- **Là gì:** Máy chủ chạy lại các lệnh kiểm tra và chặn merge khi có lệnh đỏ.
+- **Ở CUN:** M1-08 sẽ làm. M1-10 chuẩn bị sẵn: `mvnw verify` và `npm run test:run` chạy được từ một bản clone sạch và trả exit code.
+- **Lỗi thường gặp:** CI chạy lệnh khác với máy của developer, nên "máy em chạy được".
+- **Xem:** [TESTING_STRATEGY §3](TESTING_STRATEGY.md#3-quality-gates)
+- **Phỏng vấn:** "Gate chỉ có giá trị nếu nó thất bại khi không kiểm tra được, thay vì bỏ qua."
+
+### Bài học từ lần làm này
+
+- **Assertion cũng có thể làm lộ secret.** `assertThat(settings).hasSize(5)` in cả map, gồm mật khẩu của database tạm, khi thất bại. Kiểm tra "không có mật khẩu trong log" của `test-database.ps1` đã bắt được. Bản sửa chỉ so tên biến.
+- **`target/` giữ file đã xoá.** Xoá migration `V1` mà build vẫn xanh, vì Maven còn bản cũ. CI không gặp vì luôn bắt đầu từ thư mục sạch.
+
+**Tự kiểm tra:** xoá dòng `server.resetHandlers()` trong `setup.ts` rồi chạy test. Test nào đỏ? Vì sao các test khác vẫn xanh, và điều đó nói gì về việc "tất cả đều xanh"?
