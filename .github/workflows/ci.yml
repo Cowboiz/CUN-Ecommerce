@@ -37,11 +37,10 @@ jobs:
           cache: maven
       - name: Docker is available
         run: docker version
+      - run: sudo systemctl stop docker.socket docker.service
       - name: Build, formatting, all tests and package
         working-directory: backend
         run: ./mvnw -B -ntp clean verify
-        env:
-          DOCKER_HOST: tcp://127.0.0.1:1
       - name: No test is missing
         run: |
           pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 133
