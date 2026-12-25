@@ -1,6 +1,6 @@
 # Testing and Quality Strategy
 
-Status: **planned**, except for the platform tests of M1: security baseline, error format, request ID and logs (`mvnw verify`), and
+Status: **planned**, except for the platform tests of M1: security baseline, error format, request ID, logs and module boundaries (`mvnw verify`), and
 migrations and privileges (`scripts/test-database.ps1`). The table in section 3 shows when the others start.
 
 ## 1. Levels
@@ -11,7 +11,7 @@ migrations and privileges (`scripts/test-database.ps1`). The table in section 3 
 | Repository | Queries, constraints, atomic stock update | Testcontainers with PostgreSQL 18 |
 | Integration | Use case through HTTP to a real database, including errors and rollback | Spring Boot Test, Testcontainers |
 | Concurrency | Real parallel transactions | Threads released together, Testcontainers |
-| Module | No cycles, no access to internals | Spring Modulith |
+| Module | No cycles, no access to internals, only allowed dependencies | Spring Modulith and [ModuleRules](ARCHITECTURE.md#checked-by-the-build) |
 | API contract | Generated OpenAPI compared with the committed file; frontend client regenerated without differences | springdoc, CI diff |
 | Security | Roles, ownership, CSRF, session change on login | Spring Security Test |
 | Frontend component | User-visible behaviour, errors, form validation | Vitest, Testing Library, MSW |
@@ -50,6 +50,12 @@ own filter chain, so production stays closed. Rules for new tests of errors:
 - Put a known secret into the request and into the exception, then prove that neither response nor log contains it.
 - Use a real server for errors outside controllers. `MockMvc` has no container and never reaches `/error`.
 - Logging is set up once per process: a test of the log format needs its own ([SeparateProcess](../backend/src/test/java/com/cun/fixture/SeparateProcess.java)).
+
+### Module boundaries
+
+Implemented in M1-06. Static: it reads class files and starts nothing. Each kind of violation has an example in
+[com.cun.fixture.modules](../backend/src/test/java/com/cun/fixture/modules), outside the application's packages. A new rule needs an example that breaks it, and the test compares
+the **reason** of the failure, not only that something failed.
 
 ### Moderation scenarios
 

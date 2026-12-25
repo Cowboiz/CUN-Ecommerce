@@ -483,3 +483,176 @@ HTTP gửi theo thứ tự: status, header, rồi body. Tomcat giữ body trong 
 ### Câu hỏi cuối mục
 
 **Tự kiểm tra:** ở M2, đăng nhập sai mật khẩu nên trả mã nào, và `detail` không được tiết lộ điều gì? Nếu dùng `@Async` để gửi email, dòng log của nó có request ID không, vì sao?
+
+## 18. Ranh giới module và architecture test (M1-06)
+
+Mục 2 giải thích vì sao CUN chọn Modular Monolith. Mục này nói về cách **giữ** các ranh giới đó.
+
+> Các module nghiệp vụ trong ví dụ mới chỉ có trong thiết kế. Code thật hiện có `common` và `config`; các class `CatalogApi`, `CartService`... là ví dụ trong test.
+
+### 18.1 Modular Monolith là gì?
+
+- **Là gì:** Một ứng dụng, deploy một lần, bên trong chia module có ranh giới được kiểm tra.
+- **Ở CUN:** thiết kế có 9 module nghiệp vụ và 2 module kỹ thuật. Code hiện mới có `common` và `config`.
+- **Lỗi thường gặp:** Chia package rồi gọi đó là module, dù không gì ngăn gọi xuyên qua nhau.
+- **Xem:** [ARCHITECTURE §3](ARCHITECTURE.md#3-backend-modules)
+- **Phỏng vấn:** "Một lần deploy, một database, nhưng mỗi module chỉ lộ một API nhỏ và build sẽ đỏ nếu ai vượt ranh giới."
+
+### 18.2 Khác Traditional Monolith thế nào?
+
+- **Là gì:** Traditional Monolith cũng deploy một lần, nhưng mọi class gọi được mọi class.
+- **Ở CUN:** nếu `cart` gọi thẳng repository của `catalog`, build thất bại. Ở monolith truyền thống, nó chạy bình thường.
+- **Lỗi thường gặp:** Nghĩ rằng monolith luôn là code rối. Vấn đề là thiếu ranh giới, không phải deploy chung.
+- **Xem:** fixture [internalaccess](../backend/src/test/java/com/cun/fixture/modules/internalaccess)
+- **Phỏng vấn:** "Khác biệt không ở cách deploy mà ở việc ranh giới có được cưỡng chế hay không."
+
+### 18.3 Khác Microservices thế nào?
+
+- **Là gì:** Microservices tách thành nhiều tiến trình, thường mỗi service một database, gọi nhau qua mạng.
+- **Ở CUN:** checkout (M5) ghi order, tồn kho và payment trong **một** transaction. Với microservices, việc này cần saga và bù trừ.
+- **Lỗi thường gặp:** Chọn microservices để "code sạch hơn". Ranh giới xấu qua mạng còn khó sửa hơn.
+- **Xem:** [ADR-0002](adr/0002-modular-monolith.md), [ARCHITECTURE §8](ARCHITECTURE.md#8-when-to-change-direction)
+- **Phỏng vấn:** "Microservices mua khả năng scale và deploy riêng, trả bằng mạng, vận hành và nhất quán dữ liệu. CUN chưa cần thứ đó."
+
+### 18.4 Package-by-layer và package-by-feature
+
+- **Là gì:** By-layer gom theo loại kỹ thuật (`controller`, `service`); by-feature gom theo nghiệp vụ (`catalog`, `order`).
+- **Ở CUN:** CUN chia theo nghiệp vụ trước, rồi mới chia tầng **bên trong** `internal`.
+- **Lỗi thường gặp:** By-layer buộc mọi class phải `public`, nên không giấu được gì.
+- **Xem:** [Inside a module](ARCHITECTURE.md#inside-a-module)
+- **Phỏng vấn:** "Sửa một tính năng thì em sửa trong một package, không đi qua bốn package."
+
+### 18.5 Module boundary
+
+- **Là gì:** Đường phân chia: bên ngoài được dùng gì, bên trong giữ kín gì.
+- **Ở CUN:** package gốc của module là phần công khai, mọi package con là phần kín.
+- **Lỗi thường gặp:** Tưởng chỉ package tên `internal` mới kín. Modulith coi **mọi** package con là kín; tên `internal` là để người đọc hiểu.
+- **Xem:** [ModuleArchitectureTests](../backend/src/test/java/com/cun/ecommerce/ModuleArchitectureTests.java)
+- **Phỏng vấn:** "Ranh giới tốt cho phép em thay bên trong mà module khác không cần biết."
+
+### 18.6 Encapsulation
+
+- **Là gì:** Giấu chi tiết để bất biến chỉ được thay đổi ở một chỗ.
+- **Ở CUN:** chỉ `inventory` được đổi tồn kho, bằng thao tác atomic của nó (M4).
+- **Lỗi thường gặp:** Có getter và setter cho mọi field rồi coi là đã đóng gói.
+- **Xem:** [Communication rules](ARCHITECTURE.md#communication-rules)
+- **Phỏng vấn:** "Encapsulation ở mức class bảo vệ field; ở mức module bảo vệ entity, repository và bảng."
+
+### 18.7 Public API và internal implementation
+
+- **Là gì:** API là lời hứa với module khác; internal là cách thực hiện.
+- **Ở CUN:** `CatalogApi` sẽ trả `ProductSnapshot` (record), không trả entity `Product`.
+- **Lỗi thường gặp:** Để API trả về entity. Bên gọi có thể sửa entity trong transaction và Hibernate lưu luôn thay đổi đó.
+- **Xem:** fixture [leakingapi](../backend/src/test/java/com/cun/fixture/modules/leakingapi)
+- **Phỏng vấn:** "API của em chỉ có interface, record và event. Entity không ra khỏi module."
+
+### 18.8 Dependency direction
+
+- **Là gì:** Mũi tên từ bên dùng tới bên được dùng. Bên được dùng không biết ai dùng mình.
+- **Ở CUN:** `order` → `payment`. Khi trả tiền xong, `payment` phát event chứ không gọi `order`.
+- **Lỗi thường gặp:** Thêm một lời gọi ngược "cho nhanh".
+- **Xem:** fixture [forbidden](../backend/src/test/java/com/cun/fixture/modules/forbidden)
+- **Phỏng vấn:** "Phần ít thay đổi và dùng chung nằm dưới. Khi bên dưới cần báo lên trên, em dùng event."
+
+### 18.9 Circular dependency
+
+- **Là gì:** A cần B và B cần A, trực tiếp hoặc qua module khác.
+- **Ở CUN:** lọc "còn hàng" sẽ khiến `catalog` gọi `inventory`, trong khi `inventory` đã dùng `catalog`. Vì vậy MVP không có bộ lọc này.
+- **Lỗi thường gặp:** Chữa bằng `@Lazy`. Ứng dụng khởi động được nhưng thiết kế vẫn vòng.
+- **Xem:** fixture [cycle](../backend/src/test/java/com/cun/fixture/modules/cycle)
+- **Phỏng vấn:** "Có vòng thì hai module thực chất là một: không hiểu, test hay tách riêng được."
+
+### 18.10 Coupling và cohesion
+
+- **Là gì:** Coupling: mức phụ thuộc giữa các module. Cohesion: mức liên quan của những thứ trong một module.
+- **Ở CUN:** đăng nhập và tài khoản cùng nằm trong `identity` vì chúng thay đổi cùng nhau.
+- **Lỗi thường gặp:** Giảm coupling bằng cách gộp tất cả vào một module, khiến cohesion thấp.
+- **Xem:** [ARCHITECTURE §3](ARCHITECTURE.md#3-backend-modules)
+- **Phỏng vấn:** "Em gom thứ thay đổi cùng nhau và tách thứ thay đổi vì lý do khác nhau."
+
+### 18.11 Bounded Context
+
+- **Là gì:** Phạm vi mà một từ có đúng một nghĩa (Domain-Driven Design).
+- **Ở CUN:** "sản phẩm" ở `catalog` là nội dung đang bán; ở `order` là bản chụp tên và giá lúc mua.
+- **Lỗi thường gặp:** Dùng một class `Product` cho mọi nơi, hoặc cho rằng mỗi module luôn đúng bằng một bounded context.
+- **Xem:** [DATABASE_DESIGN](DATABASE_DESIGN.md)
+- **Phỏng vấn:** "Đơn hàng giữ snapshot, vì sản phẩm trong đơn không phải là sản phẩm đang bán."
+
+### 18.12 Shared kernel và `common`
+
+- **Là gì:** Phần nhỏ mà mọi module cùng dùng và cùng chịu ảnh hưởng khi nó đổi.
+- **Ở CUN:** `common` có lỗi chuẩn và request ID. Nó không phụ thuộc module nào.
+- **Lỗi thường gặp:** Đưa `OrderDto` hay `PriceCalculator` vào `common` vì "hai nơi cùng cần". Mọi module dính nhau qua đó.
+- **Xem:** [Conventions](ARCHITECTURE.md#conventions)
+- **Phỏng vấn:** "Chỉ vào common khi ít nhất hai module cần **và** nó không có nghĩa nghiệp vụ."
+
+### 18.13 Spring Modulith phát hiện module thế nào?
+
+- **Là gì:** Mỗi package ngay dưới package của `CunApplication` là một module. Nó đọc file `.class` bằng ArchUnit, không chạy ứng dụng.
+- **Ở CUN:** thấy `common` và `config`. Class nằm cạnh `CunApplication` không thuộc module nào, nên có test riêng cấm việc đó.
+- **Lỗi thường gặp:** Tạo package mới mà không biết mình vừa tạo module mới. CUN từ chối module không có trong bảng.
+- **Xem:** [ModuleRules](../backend/src/test/java/com/cun/ecommerce/ModuleRules.java)
+- **Phỏng vấn:** "Quy ước là package cấp một. Modulith kiểm tra vòng và internal; bảng phụ thuộc cho phép em tự kiểm tra thêm."
+
+### 18.14 Architecture testing là gì?
+
+- **Là gì:** Test cấu trúc code thay vì kết quả tính toán.
+- **Ở CUN:** `mvnw verify` đọc bảng trong ARCHITECTURE.md rồi so với code thật.
+- **Lỗi thường gặp:** Chỉ thấy test xanh rồi tin. Test không tìm thấy module nào cũng xanh; vì thế có fixture sai cho từng luật.
+- **Xem:** [ModuleArchitectureTests](../backend/src/test/java/com/cun/ecommerce/ModuleArchitectureTests.java)
+- **Phỏng vấn:** "Tài liệu kiến trúc sẽ lỗi thời; test kiến trúc thì làm build đỏ."
+
+### 18.15 Khác unit test và integration test thế nào?
+
+- **Là gì:** Unit test hỏi "tính đúng không", integration test hỏi "các phần chạy cùng nhau đúng không", architecture test hỏi "ai được biết ai".
+- **Ở CUN:** architecture test không khởi động Spring hay PostgreSQL; test migration thì cần PostgreSQL thật.
+- **Lỗi thường gặp:** Dùng loại này thay loại kia. Kiến trúc đúng vẫn có thể tính sai tiền.
+- **Xem:** [TESTING_STRATEGY](TESTING_STRATEGY.md#1-levels)
+- **Phỏng vấn:** "Ba loại trả lời ba câu hỏi khác nhau, nên em cần cả ba."
+
+### 18.16 Vì sao Java `public` không phải public API của module?
+
+- **Là gì:** `public` nghĩa là mọi package nhìn thấy. Java không có khái niệm "chỉ các package trong module này" nếu không dùng Java modules.
+- **Ở CUN:** class trong `internal.persistence` phải `public` để `internal.application` dùng được, nhưng vẫn kín với module khác.
+- **Lỗi thường gặp:** Thấy IDE cho import nên nghĩ là được phép.
+- **Xem:** `ProductRepository` trong fixture [valid](../backend/src/test/java/com/cun/fixture/modules/valid)
+- **Phỏng vấn:** "Compiler kiểm tra public; build kiểm tra ranh giới module. Hai luật khác nhau."
+
+### 18.17 Giới hạn với database
+
+- **Là gì:** Modulith chỉ đọc class. Nó không hiểu SQL, reflection hay hằng số đã được compiler chép sang.
+- **Ở CUN:** mọi module dùng chung user `cun_app`, nên một câu SQL trong `order` vẫn đọc được bảng của `catalog`.
+- **Lỗi thường gặp:** Tuyên bố "module đã cô lập hoàn toàn".
+- **Xem:** [Checked by the build](ARCHITECTURE.md#checked-by-the-build)
+- **Phỏng vấn:** "Em đã thử và biết nó không thấy SQL. Phần đó dựa vào quy ước và review; nếu cần mạnh hơn thì tách schema và quyền."
+
+### 18.18 Khi nào tách thành Microservices?
+
+- **Là gì:** Khi có bằng chứng: cần scale riêng, deploy riêng, hoặc một team riêng sở hữu.
+- **Ở CUN:** ứng viên là xử lý ảnh hoặc tìm kiếm, không phải `order`, `inventory` và `payment` vì chúng cần chung transaction.
+- **Lỗi thường gặp:** Tách vì "sau này sẽ lớn". Ranh giới module sạch đã giữ sẵn lựa chọn đó.
+- **Xem:** [ARCHITECTURE §8](ARCHITECTURE.md#8-when-to-change-direction)
+- **Phỏng vấn:** "Em tách một module, không tách cả hệ thống, và chỉ khi có số đo."
+
+### 18.19 Gọi trực tiếp và application event
+
+- **Là gì:** Gọi trực tiếp khi cần câu trả lời. Event khi bên dưới báo cho bên trên mà không biết ai nghe.
+- **Ở CUN:** theo thiết kế, `order` gọi `inventory` để giữ hàng; `payment` phát `PaymentSucceeded` và `order` nghe. Chưa phần nào có code.
+- **Lỗi thường gặp:** Tưởng event luôn bất đồng bộ. Event của Spring mặc định chạy **ngay, cùng thread và cùng transaction**.
+- **Xem:** [Communication rules](ARCHITECTURE.md#communication-rules)
+- **Phỏng vấn:** "Event đảo chiều phụ thuộc. Nó không tự làm hệ thống bất đồng bộ."
+
+### 18.20 Vì sao chưa cần message broker hay distributed transaction?
+
+- **Là gì:** Broker (Kafka, RabbitMQ) chuyển tin giữa các tiến trình; distributed transaction giữ nhất quán giữa nhiều database.
+- **Ở CUN:** chỉ có một tiến trình và một database, nên một transaction PostgreSQL là đủ.
+- **Lỗi thường gặp:** Thêm Kafka để "chuẩn bị cho tương lai", rồi phải xử lý tin trùng, tin mất và thứ tự tin.
+- **Xem:** [TECH_STACK](TECH_STACK.md#optional-technologies-not-included)
+- **Phỏng vấn:** "Em thêm hạ tầng khi có vấn đề mà nó giải quyết. VNPay là hệ thống ngoài, và em xử lý bằng idempotency, không bằng distributed transaction."
+
+### Bài học từ lần làm này
+
+- Modulith một mình **chấp nhận** việc `payment` gọi `OrderApi`: không có vòng, không chạm `internal`. Nó không biết thiết kế của CUN. Vì vậy test đọc thêm bảng trong ARCHITECTURE.md.
+- Modulith cũng chấp nhận một API trả về entity nếu bên gọi chỉ chuyển tiếp object đó. Điều này chỉ lộ ra khi thử phá luật, không phải khi đọc tài liệu.
+
+**Tự kiểm tra:** ở M2, `identity` cần ghi audit. Class nào của `audit` được đặt ở package gốc, class nào trong `internal`? Nếu `audit` muốn biết tên người dùng từ `identity`, điều gì xảy ra, và bạn sẽ sửa thế nào?

@@ -4,7 +4,7 @@ Status: M1 was approved by the owner on 2026-12-24; each task still starts only 
 [ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded only in [TASKS.md](TASKS.md).
 
 M1 contains no business feature. Commands are for PowerShell from the repository root, in a window activated as described in
-[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-05, they describe the intended result and **have not been run**.
+[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-06, they describe the intended result and **have not been run**.
 
 ## Order
 
@@ -92,9 +92,10 @@ Rollback for every code task: revert its pull request. Only differences are list
 |---|---|
 | Prerequisites | M1-03 |
 | Work | Verification test over the packages that exist. No empty business modules are created |
-| Accept when | The test passes, and fails for a deliberate cycle and for access to an `internal` package |
-| Verify | `.\mvnw.cmd test`, once normally and once for each temporary violation, which is not committed |
-| Risk | Modulith does not fit: use ArchUnit as described in ADR-0007 |
+| Accept when | The test passes, and fails for a deliberate cycle, for access to an `internal` package and for a dependency that ARCHITECTURE does not allow |
+| Verify | `.\mvnw.cmd verify`; the violations are permanent examples in the test sources |
+| Risk | Modulith does not fit: use ArchUnit as described in ADR-0007. It fits, see TECH_STACK |
+| Rollback | Revert the pull request; production code is unchanged |
 
 Because M1 has almost no modules, test fixtures in the test source tree are used to prove that violations are detected.
 
@@ -129,7 +130,7 @@ The status page checks the technical path only. It is not a design for a real sc
 | | |
 |---|---|
 | Prerequisites | M1-05, M1-10 |
-| Work | Multi-stage images with non-root users, nginx for static files and `/api`, health checks, `.dockerignore`, Mailpit deferred to M2 |
+| Work | Multi-stage images with non-root users (tests run before, not in the image build: the module test reads `docs/ARCHITECTURE.md`), nginx for static files and `/api`, health checks, `.dockerignore`, Mailpit deferred to M2 |
 | Accept when | One command starts everything on one origin; the database port is reachable only from this computer; images contain no secrets |
 | Verify | `docker compose -f infrastructure/compose.yaml up -d --build --wait`; `curl.exe -i http://localhost:8088/api/actuator/health` |
 | Rollback | `docker compose down` keeps data |
