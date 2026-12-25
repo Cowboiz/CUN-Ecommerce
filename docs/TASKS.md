@@ -29,8 +29,8 @@ Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
 | M1-01 | Repository conventions | DONE | M0 |
 | M1-02 | Isolated JDK 21 and Node.js 24, activation script; Docker Engine running | DONE | — |
 | M1-03 | Spring Boot skeleton | DONE | M1-01, M1-02 |
-| M1-04 | PostgreSQL and Flyway | IN REVIEW | M1-03 |
-| M1-05 | Error format, request ID, health | TODO | M1-03 |
+| M1-04 | PostgreSQL and Flyway | DONE | M1-03 |
+| M1-05 | Error format, request ID, health | IN REVIEW | M1-03 |
 | M1-06 | Module boundary verification | TODO | M1-03 |
 | M1-07 | React skeleton with design tokens | TODO | M1-01, M1-02 |
 | M1-10 | Test infrastructure | TODO | M1-04, M1-07 |
@@ -39,4 +39,4 @@ Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
 | M1-09 | Clean clone check and M1 report | TODO | M1-08 |
 
 M1-02 was merged on 2026-12-24 as `b34180d` (pull request 1), M1-01 as `8f8acc5` (pull request 2),
-M1-03 as `29b3b9f` (pull request 3), the baseline of M1-04.
+M1-03 as `29b3b9f` (pull request 3), M1-04 as `8d54494` (pull request 4), the baseline of M1-05.

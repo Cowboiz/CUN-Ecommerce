@@ -111,12 +111,32 @@ Since M1-03 the filter chain denies every request except `GET /api/actuator/heal
 |---|---|
 | Everything else is denied, even for a hypothetical logged-in user | Public, customer, seller and admin rules |
 | No user exists; the default user with a generated password is switched off | Accounts from the database |
-| 401 and 403 have no body | Problem format, already in M1-05 |
+| 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Login errors that do not reveal whether an account exists |
 | CSRF is active with `csrf.spa()`. A change without a token gets 403 before the login is checked | Token renewal after login and logout |
 | The CSRF cookie has no `Secure` flag over plain HTTP | `Secure` behind nginx with HTTPS, together with the session cookie |
 | Denied requests create no session | Session settings of section 1 |
 | No logout endpoint | `POST /auth/logout` |
 | CORS is off | Stays off |
+
+Since M1-05, for errors and logs:
+
+- Responses never contain text from an exception. Details are fixed sentences; validation messages come from the rule, not from the value.
+- Each request gives one log line with method, path, status and duration. Query string, headers and body are not logged, and path
+  parameters such as `;jsessionid=` are removed. Tomcat's own message about unreadable requests is off, because it quotes the query string.
+- A request ID from a client is accepted only in a narrow format, so it cannot forge log lines.
+- The log of an unexpected error contains the class and stack frames of the exception, its causes and suppressed exceptions, and the
+  SQLState of a database error, but **no message**. [LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java)
+  makes this copy. It leaves messages out instead of searching them for secrets, because a search finds only the patterns that somebody thought of.
+- The filter does not let exceptions pass to Tomcat, which would log them with their messages. The one kind that passes, a broken connection or
+  request, is not logged by default.
+- If a request fails after a part of the response is sent, the error is logged and the connection is closed, in controllers as in filters.
+  Otherwise the client would take the part for a complete `200`. Two limits: data that is already complete cannot be taken back, and an
+  HTTP/1.0 client without `Content-Length` cannot see the difference. The request log still says `200`, because that status was sent;
+  the error line with the same request ID tells the truth. Check the behaviour behind nginx when it is added.
+- **Limits.** This protects unexpected errors of HTTP requests. It does not protect: other log statements in CUN's own code; messages that
+  libraries log themselves; errors at startup and in threads outside a request; log levels below the default, such as `DEBUG`. Known case for
+  M2: Hibernate logs database errors itself, and PostgreSQL quotes values there (`Key (email)=(...) already exists`). Decide on this
+  when the first entity is added.
 
 Since M1-04, for the database:
 

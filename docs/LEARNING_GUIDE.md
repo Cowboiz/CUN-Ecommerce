@@ -288,3 +288,198 @@ Bộ test quyền có câu `DROP SCHEMA cun CASCADE`. Nó phải bị từ chố
 - **Đánh đổi:** không chạy test database trực tiếp từ IDE được, phải qua script. M1-10 sẽ làm việc này tiện hơn.
 
 **Tự kiểm tra:** vì sao mã phải được ghi qua `docker compose exec` vào container, thay vì qua `localhost:<cổng>`?
+
+## 17. Lỗi, request ID và log (M1-05)
+
+Phần này đi theo code thật trong [common/](../backend/src/main/java/com/cun/ecommerce/common/) và [config/](../backend/src/main/java/com/cun/ecommerce/config/).
+
+### Đường đi của một request
+
+```mermaid
+flowchart TB
+    client([Client]) --> tomcat[Tomcat]
+    tomcat --> rid[RequestIdFilter<br/>gắn ID, đo thời gian]
+    rid --> sec[Spring Security filter chain]
+    sec -->|bị chặn: 401, 403| sph[SecurityProblemHandler]
+    sec -->|được phép| ds[DispatcherServlet]
+    ds --> ctl[Controller]
+    ctl -->|exception| adv[GlobalExceptionHandler]
+    ds -->|sai method, sai kiểu, JSON hỏng| adv
+    sec -->|URL đáng ngờ: 400| err[ProblemErrorController<br/>ở /error]
+    rid -->|exception trong filter: 500| err
+    sph --> pro[Problems<br/>một nơi tạo body]
+    adv --> pro
+    err --> pro
+```
+
+Ba cửa ra nhưng chỉ một nơi tạo body, nên client luôn nhận cùng một định dạng.
+
+### Các lớp xử lý
+
+**1. Servlet Filter**
+- **Là gì:** đoạn code bọc quanh mọi request, chạy trước và sau phần còn lại.
+- **Trong CUN:** [RequestIdFilter](../backend/src/main/java/com/cun/ecommerce/common/RequestIdFilter.java) là filter ngoài cùng (`HIGHEST_PRECEDENCE`), nên request bị Security chặn cũng có ID.
+- **Lỗi hay gặp:** quên rằng filter chạy lại khi có error dispatch hoặc async dispatch, dẫn tới log hai lần hoặc mất ID.
+- **Phỏng vấn:** "Filter thuộc servlet container, chạy trước Spring MVC. Em dùng nó cho việc áp dụng với mọi request."
+
+**2. Spring Security filter chain**
+- **Là gì:** một filter lớn chứa nhiều filter nhỏ: CSRF, xác thực, phân quyền.
+- **Trong CUN:** [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java). Thứ tự là CSRF rồi mới tới phân quyền, nên `POST` thiếu token nhận 403 chứ không phải 401.
+- **Lỗi hay gặp:** mở `permitAll()` cho một endpoint chỉ để test. CUN cho test một chain riêng ở [ErrorEndpoints](../backend/src/test/java/com/cun/fixture/ErrorEndpoints.java).
+- **Phỏng vấn:** "Request bị chặn ở đây không bao giờ tới controller."
+
+**3. DispatcherServlet**
+- **Là gì:** cửa vào của Spring MVC. Nó tìm controller, chuyển JSON thành object, gọi method, rồi chuyển kết quả thành JSON.
+- **Trong CUN:** lỗi 405, 406, 415 và JSON hỏng sinh ra ở đây, trước khi code trong controller chạy.
+- **Lỗi hay gặp:** tưởng rằng mọi lỗi đều đến từ code trong controller.
+- **Phỏng vấn:** "Đây là front controller: một servlet nhận tất cả rồi phân việc."
+
+**4. ControllerAdvice**
+- **Là gì:** nơi tập trung xử lý exception của mọi controller.
+- **Trong CUN:** [GlobalExceptionHandler](../backend/src/main/java/com/cun/ecommerce/common/GlobalExceptionHandler.java) kế thừa `ResponseEntityExceptionHandler`. Lớp cha biết sẵn status và header của từng exception; CUN chỉ thay body.
+- **Lỗi hay gặp:** bắt `Exception` rồi trả `error.getMessage()`. Message có thể chứa câu SQL.
+- **Phỏng vấn:** "Controller chỉ ném lỗi. Một nơi dịch lỗi sang HTTP, nên định dạng không lệch nhau."
+
+**5. Vì sao ControllerAdvice không bắt được mọi lỗi Security?**
+- **Lý do:** advice nằm **bên trong** DispatcherServlet, còn Security chạy **trước** đó. Lỗi ở filter chưa bao giờ đi vào vùng của advice.
+- **Chiều ngược lại cũng có bẫy:** `AccessDeniedException` ném từ controller (ví dụ `@PreAuthorize` ở M2) sẽ bị handler `Exception` biến thành 500. Vì vậy `leaveToSpringSecurity` ném lại để Security quyết định 401 hay 403.
+- **Phỏng vấn:** "Em có test cho cả hai chiều: lỗi trong filter và lỗi phân quyền trong controller."
+
+**6. AuthenticationEntryPoint và AccessDeniedHandler**
+- **Là gì:** entry point trả lời khi **chưa biết bạn là ai** (401); denied handler trả lời khi **biết rồi nhưng không cho** (403), và cả khi CSRF sai.
+- **Trong CUN:** [SecurityProblemHandler](../backend/src/main/java/com/cun/ecommerce/config/SecurityProblemHandler.java) làm cả hai. CSRF có mã riêng, vì frontend có thể lấy token mới rồi thử lại; thiếu quyền thì thử lại vô ích.
+- **Lỗi hay gặp:** gửi lý do từ chối cho client, giúp kẻ tấn công dò đường.
+
+### Nội dung của lỗi
+
+**7. Chọn status nào?**
+
+| Mã | Nghĩa | Ví dụ |
+|---|---|---|
+| 400 | Request sai | Số lượng là 0, JSON thiếu dấu ngoặc |
+| 401 | Chưa đăng nhập | Session hết hạn |
+| 403 | Không được phép | Khách gọi API của admin |
+| 404 | Không có, **hoặc** của người khác | Xem đơn hàng của người khác |
+| 405 | Địa chỉ đúng, method sai | `POST` vào địa chỉ chỉ có `GET` |
+| 409 | Request đúng nhưng xung đột trạng thái | Hết hàng lúc thanh toán |
+| 415 | Sai định dạng body | Gửi XML |
+| 500 | Lỗi của server | Bug |
+
+- **Lỗi hay gặp:** trả 200 kèm `"success": false`. Cache, proxy và công cụ giám sát đều hiểu là thành công.
+- **Phỏng vấn:** "4xx là client phải sửa, 5xx là chúng ta phải sửa. Vì vậy em chỉ ghi stack trace cho 5xx."
+
+**8. RFC 9457**
+- **Là gì:** chuẩn định dạng lỗi cho HTTP API, kiểu `application/problem+json`. Spring có sẵn `ProblemDetail`.
+- **Trong CUN:** [Problems](../backend/src/main/java/com/cun/ecommerce/common/Problems.java) thêm `code` và `requestId`.
+- **Lỗi hay gặp:** để `instance` chứa query string, trong đó có thể có token.
+
+**9. Exception và error code**
+- **Khác nhau:** exception là chuyện nội bộ của Java, đổi tên lúc nào cũng được. Code như `VALIDATION_FAILED` là lời hứa với client, không được đổi.
+- **Trong CUN:** [ErrorCode](../backend/src/main/java/com/cun/ecommerce/common/ErrorCode.java) chỉ có lỗi kỹ thuật chung. `OUT_OF_STOCK` sẽ đến cùng module của nó.
+- **Lỗi hay gặp:** frontend so sánh câu chữ `detail`; sửa một lỗi chính tả là hỏng giao diện.
+
+**10. Bean Validation**
+- **Là gì:** khai báo quy tắc bằng annotation (`@NotBlank`, `@Min`); `@Valid` yêu cầu Spring kiểm tra.
+- **Trong CUN:** mọi lỗi được trả cùng lúc, sắp theo tên field. [FieldViolation](../backend/src/main/java/com/cun/ecommerce/common/FieldViolation.java) không trả lại giá trị sai, vì giá trị đó có thể là mật khẩu.
+- **Lỗi hay gặp:** quên `@Valid` thì annotation không có tác dụng gì và cũng không báo lỗi. Validation cũng không thay được constraint trong database.
+
+### Log
+
+**11. MDC và vì sao phải dọn**
+- **Là gì:** một "ngăn chứa" gắn với thread. Đặt request ID vào đó thì mọi dòng log của thread tự có ID.
+- **Bẫy:** Tomcat dùng lại thread. Không dọn thì request sau mang ID của request trước, và log nói dối. `try (MDC.putCloseable(...))` dọn cả khi có exception.
+- **Giới hạn:** thread do bạn tự tạo không có ID này.
+- **Phân biệt:** *request ID* cho một request vào một hệ thống; *correlation ID* cho một việc gồm nhiều request; *trace ID* cho một request đi qua nhiều service, kèm thời gian từng chặng. CUN là monolith nên request ID là đủ.
+- **Phỏng vấn:** "Client được gửi ID, nhưng em giới hạn ký tự và độ dài. Nếu nhận cả ký tự xuống dòng thì có thể giả mạo dòng log."
+
+**12. Structured log và console log**
+- **Khác nhau:** log chữ để người đọc; log JSON để máy tìm, ví dụ `status >= 500`. Stack trace nhiều dòng vẫn nằm gọn trong một object.
+- **Trong CUN:** mặc định là JSON, profile `dev` là chữ. Chọn JSON làm mặc định để khi deploy quên cấu hình thì vẫn đúng.
+- **Lỗi hay gặp:** nối chuỗi giá trị vào câu log rồi sau này phải tách ra bằng regex.
+
+**13. Logs, metrics, traces**
+- **Logs:** chuyện gì đã xảy ra với request này. **Metrics:** bao nhiêu request lỗi trong 5 phút qua. **Traces:** request chậm ở chặng nào.
+- **Trong CUN:** đã có logs. Chưa có metrics và traces.
+
+**14. Vì sao không log mật khẩu, không gửi stack trace?** (xem thêm phần *Log exception an toàn* ở dưới)
+- **Log** được sao chép tới nhiều nơi, giữ lâu và nhiều người đọc được. Mật khẩu vào log coi như đã lộ.
+- **Stack trace** cho kẻ tấn công biết thư viện, phiên bản và cấu trúc code. Client chỉ cần `requestId`; người vận hành dùng nó để tìm chi tiết.
+
+### Test
+
+**15. Test lỗi mà không tự lừa mình**
+
+| Bẫy đã gặp thật | Bài học |
+|---|---|
+| Mọi test đều xanh, nhưng khi chạy thật Tomcat vẫn ghi `?token=...` vào log với URL chứa ký tự lạ | Chạy thật và gửi request xấu. HTTP client trong test lịch sự quá, không chịu gửi những request đó |
+| `?q=%FF` là lỗi của client nhưng trả 500 | Handler cho `Exception` che giấu việc phân loại sai |
+| Test log JSON đạt khi chạy một mình, hỏng khi chạy cùng test khác | Log chỉ được cấu hình một lần cho mỗi tiến trình |
+| Chain giả trong test tạo session, chain thật thì không | Đồ giả phải giống thật ở điểm đang kiểm tra |
+
+- **So sánh cả body**, không chỉ `code`. Nếu ai đó thêm field `trace`, chỉ cách này phát hiện được.
+- **Cố ý phá code:** bỏ dọn MDC, trả `error.getMessage()`, tắt CSRF. Test nào vẫn xanh thì test đó chưa kiểm tra gì.
+
+- **Đánh đổi:** mỗi request có một dòng log, tốn chỗ hơn nhưng luôn trả lời được "request này có tới server không?".
+
+### Log exception an toàn (M1-05.1)
+
+Bản đầu của M1-05 trả response sạch, nhưng `log.error("Request failed", error)` vẫn ghi nguyên câu SQL kèm token vào log. Review đã phát hiện điều này.
+
+**Response an toàn khác log an toàn thế nào?**
+- Response đi tới **một** client không đáng tin. Log đi tới **nhiều** nơi: file, hệ thống tìm kiếm, bản sao lưu, màn hình của nhiều người, và được giữ lâu.
+- Hai đường này độc lập. Che ở response không che gì ở log, nên phải test riêng từng đường.
+
+**Vì sao message có thể chứa secret?**
+- Message do người viết code hoặc thư viện ghép từ dữ liệu lúc chạy. PostgreSQL viết `Key (email)=(an@example.com) already exists`; thư viện JSON trích đoạn body bị lỗi.
+- Không có cách nào nhìn một chuỗi mà biết chắc nó có nhạy cảm hay không. Vì vậy CUN bỏ hẳn message, không dùng regex để tìm và che. Regex chỉ bắt được dạng mà ai đó đã nghĩ tới.
+
+**Bên trong một `Throwable`**
+
+| Phần | Là gì | Đến từ | Ghi log? |
+|---|---|---|---|
+| Class | Loại lỗi | Code | Có |
+| Stack frames | Class, method, số dòng đã đi qua | Code | Có |
+| Message | Câu mô tả | **Dữ liệu lúc chạy** | Không |
+| Cause | Lỗi gốc, cũng là một `Throwable` đầy đủ | — | Chép lại theo cùng quy tắc |
+| Suppressed | Lỗi phụ, ví dụ khi đóng tài nguyên trong `try-with-resources` | — | Chép lại theo cùng quy tắc |
+
+Đây là một **cây**: che message ở gốc mà quên cause thì vẫn lộ. [LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java) đi hết cây đó.
+
+**Cân bằng với việc tìm lỗi**
+- Giữ mọi thứ đến từ code: loại lỗi, dòng code, chuỗi nguyên nhân. Thêm SQLState, vì `23505` cho biết là trùng dữ liệu mà không nói dữ liệu nào.
+- Mất: giá trị cụ thể đã gây lỗi. Dùng request ID để biết request nào, rồi tái hiện bằng test.
+
+**Vì sao Gitleaks không thay được test này?**
+- Gitleaks đọc **file trong Git**. Token của khách chỉ tồn tại lúc chương trình chạy và chưa bao giờ nằm trong Git.
+- Test đặt một secret giả vào exception, chạy ứng dụng thật, rồi tìm nó trong log.
+
+**Bài học từ chính test cũ:** test đã thấy secret trong log, và tôi thêm một ngoại lệ cho nó thay vì sửa. Ngoại lệ trong một test bảo mật thường chính là chỗ có lỗi.
+
+**Còn những đường khác:** Spring và Tomcat cũng tự ghi exception mà chúng nhận được, ví dụ khi response đã gửi dở. Sửa hai câu `log.error` là chưa đủ; phải thử từng đường rồi đọc log.
+
+- **Phỏng vấn:** "Em không cố lọc secret khỏi message, em không ghi message. Em chỉ giữ phần đến từ code. Em cũng biết giới hạn: thư viện vẫn có thể tự ghi log, nên cơ chế này không bảo vệ được tất cả."
+
+**Tự kiểm tra:** nếu ai đó viết `log.warn("Login failed for {}", email)` trong một service, cơ chế này có che được không? Vì sao?
+
+### Khi lỗi xảy ra lúc response đã gửi một phần
+
+HTTP gửi theo thứ tự: status, header, rồi body. Tomcat giữ body trong bộ đệm khoảng 8 KB. Khi bộ đệm đầy hoặc code gọi flush, phần đầu được gửi đi: response đã **committed**.
+
+| Lỗi xảy ra | Server còn làm được gì |
+|---|---|
+| Trước khi committed | Xoá bộ đệm, trả 500 với Problem Details |
+| Sau khi committed | Status 200 đã đi rồi, không sửa được. Chỉ còn cách **đóng kết nối** |
+
+**Vì sao đóng kết nối là một tín hiệu?** Khi chưa biết độ dài, server gửi body thành từng đoạn (chunked) và kết thúc bằng một đoạn rỗng `0`. Thiếu đoạn này, client biết dữ liệu chưa đủ và báo lỗi. Bản trước của CUN bắt lỗi xong rồi để Tomcat kết thúc bình thường, nên đoạn `0` vẫn được gửi: client nhận một nửa dữ liệu mà tưởng là đủ.
+
+**Cách làm:** `GlobalExceptionHandler` ghi log rồi đánh dấu request. `RequestIdFilter` thấy dấu đó khi request đi ra và ném `CloseNowException`, tín hiệu để Tomcat đóng kết nối. Lỗi trong filter dùng chung đường này.
+
+**Bài học từ test:** test cũ chỉ kiểm tra body bằng `"part"`, tức là nó **xác nhận lỗi** như hành vi đúng. Hãy hỏi "client hiểu điều gì?", không chỉ "body chứa gì?".
+
+- **Phỏng vấn:** "Sau khi response committed, em không đổi được status. Em ghi log và đóng kết nối, để client không nhầm dữ liệu dở dang với kết quả hoàn chỉnh."
+
+**Tự kiểm tra:** vì sao một API trả danh sách có phân trang ít gặp trường hợp này hơn API xuất toàn bộ dữ liệu?
+
+### Câu hỏi cuối mục
+
+**Tự kiểm tra:** ở M2, đăng nhập sai mật khẩu nên trả mã nào, và `detail` không được tiết lộ điều gì? Nếu dùng `@Async` để gửi email, dòng log của nó có request ID không, vì sao?

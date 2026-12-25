@@ -24,7 +24,7 @@ cd backend
 
 On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`, or `503` with
 `{"status":"DOWN"}` while the database is unreachable; it never says why. Details are in the log. Any other `GET` answers `401`.
-`POST`, `PUT`, `PATCH` and `DELETE` answer `403` without a CSRF token.
+`POST`, `PUT`, `PATCH` and `DELETE` answer `403` without a CSRF token. Both use the [error format](../docs/API_CONTRACT.md#errors).
 
 `verify` does **not** run the tests tagged `database`. Run `test-database.ps1` too after changing a migration, a role, a database
 setting or an entity. M1-10 makes this part of the normal build.
@@ -34,6 +34,39 @@ or any test runs. [TestDatabaseGuard](src/test/java/com/cun/fixture/TestDatabase
 test starts; a new test needs no extra step. A test must take its connections from the injected `DataSource` or
 from `flyway.getConfiguration().getDataSource()`, never from a configured address such as `spring.datasource.url`: another setting can
 override that address, and the guard cannot see a connection that the test opens itself.
+
+## Errors and logs
+
+A controller only throws. The [handler](src/main/java/com/cun/ecommerce/common/GlobalExceptionHandler.java) turns the exception into the
+error format and logs it if it is a 5xx. So do not catch, log and throw again: the error would be in the log twice.
+
+To find what happened, search the log for the `requestId` of the error or the header `X-Request-ID`:
+
+```text
+INFO ... [6f784401-f482-4e3f-b996-3bf80f566aec] ...RequestIdFilter : GET /api/v1/unknown 401 2 ms
+```
+
+`spring-boot:run` logs readable text. The packaged JAR logs one JSON object per line, for log collectors.
+Threads that the application starts itself have no request ID.
+
+The log of a 5xx shows classes and code lines, but no exception message, because a message can contain personal data or secrets
+([why](../docs/SECURITY.md#6-implemented-baseline)):
+
+```text
+ERROR ... [6f784401-...] ...GlobalExceptionHandler : Request failed
+com.cun.ecommerce.common.LoggableException: java.lang.IllegalStateException
+    at com.cun.ecommerce.order.internal.OrderService.place(OrderService.java:71)
+Caused by: com.cun.ecommerce.common.LoggableException: java.sql.SQLException (SQLState 23505)
+```
+
+Start with the first line of `com.cun` in the last `Caused by`. [SQLState codes](https://www.postgresql.org/docs/18/errcodes-appendix.html) name the
+kind of database error. If that is not enough, reproduce the error in a test, where the original exception is visible.
+
+If an error line has the same request ID as a request line with status 200, the error came after a part of the response was sent. The client
+saw a broken connection. For large results, use pages instead of one long response.
+
+To log an exception yourself, use `LoggableException.of(error)`, never the exception or its message. This covers only what
+goes through it, so never put a password, token or personal data into any log statement.
 
 ## Database settings
 
@@ -79,7 +112,7 @@ Spring Boot manages the versions. Add a dependency only when code needs it.
 | `starter-webmvc` | HTTP server |
 | `starter-security` | Denying requests by default |
 | `starter-actuator` | Health check |
-| `starter-validation` | Part of the approved M1-03 baseline; first used by the error format in M1-05 |
+| `starter-validation` | Rules on input, reported by the error format |
 | `starter-data-jpa` | Connection pool and Hibernate, which compares entities with the tables. Entities start in M2 |
 | `starter-flyway`, `flyway-database-postgresql` | Migrations |
 | `postgresql` | JDBC driver |

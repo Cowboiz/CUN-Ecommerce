@@ -4,7 +4,7 @@ Status: M1 was approved by the owner on 2026-12-24; each task still starts only 
 [ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded only in [TASKS.md](TASKS.md).
 
 M1 contains no business feature. Commands are for PowerShell from the repository root, in a window activated as described in
-[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-04, they describe the intended result and **have not been run**.
+[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-05, they describe the intended result and **have not been run**.
 
 ## Order
 
@@ -68,7 +68,8 @@ Rollback for every code task: revert its pull request. Only differences are list
 | Prerequisites | M1-03 |
 | Work | Problem response with `code` and `requestId`, request ID filter, JSON logs. The 401 and 403 of the filter chain get the same format; health exists since M1-03 |
 | Accept when | Validation, unknown URL and unexpected errors follow [API_CONTRACT.md](API_CONTRACT.md#errors) and reveal no stack trace; the same request ID is in response and log |
-| Verify | `.\mvnw.cmd test`; `curl.exe -i http://localhost:8080/api/actuator/health` |
+| Verify | `.\mvnw.cmd verify`; `pwsh -File scripts/test-database.ps1`; with the application running, `curl.exe -i http://localhost:8080/api/v1/unknown` |
+| Rollback | Revert the pull request; no data or setting changes |
 
 ## Database and migration foundation
 
