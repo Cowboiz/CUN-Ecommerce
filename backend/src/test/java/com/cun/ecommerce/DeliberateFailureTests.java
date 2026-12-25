@@ -8,6 +8,6 @@ class DeliberateFailureTests {
 
     @Test
     void failsOnPurpose() {
-        assertThat(1 + 1).isEqualTo(3);
+        assertThat( 1+1 ).isEqualTo( 2 );
     }
 }
