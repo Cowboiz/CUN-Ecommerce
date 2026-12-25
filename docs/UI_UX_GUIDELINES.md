@@ -4,6 +4,7 @@
 |---|---|
 | Brand position, three role-specific areas, Light Mode, WCAG 2.2 AA target | Accepted by the owner, 2026-12-24 |
 | Navigation, sitemap, behaviour rules and wireframes below | Proposed; validated when the milestone that builds them starts |
+| Technical status page `/status` | Layout accepted by the owner, 2026-12-25; built in M1-07. Not a shop screen and not a model for one |
 | High-fidelity screens | Do not exist |
 
 Tokens and components: [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Screens: [SCREEN_INVENTORY.md](SCREEN_INVENTORY.md).

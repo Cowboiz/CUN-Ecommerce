@@ -1,7 +1,7 @@
 # Screen Inventory
 
 Status: the list of screens follows the owner's direction of 2026-12-24. Routes and content are **Proposed**; no screen is
-designed in high fidelity or built. States every screen needs are in
+designed in high fidelity or built. M1-07 has plain not-found and error pages (part of SF-18) and a technical page `/status`, to which `/` leads until SF-01 exists. States every screen needs are in
 [UI_UX_GUIDELINES.md](UI_UX_GUIDELINES.md#5-ui-states).
 
 ## Storefront

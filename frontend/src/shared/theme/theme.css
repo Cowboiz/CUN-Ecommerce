@@ -1,0 +1,141 @@
+/*
+ * The only file with raw values. Meaning and usage rules: docs/DESIGN_SYSTEM.md.
+ * Tailwind turns each token into utilities: --color-surface becomes bg-surface, --text-h1 becomes text-h1.
+ */
+@import '@fontsource-variable/inter';
+@import 'tailwindcss';
+
+/* "static" writes every token to the CSS, also those that no component uses yet. */
+@theme static {
+  /* Tailwind's own scales are removed, so a class such as bg-red-500 or p-5 has no effect. */
+  --color-*: initial;
+  --text-*: initial;
+  --font-weight-*: initial;
+  --spacing-*: initial;
+  --spacing: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --breakpoint-*: initial;
+  --container-*: initial;
+
+  --color-text: #111111;
+  --color-text-muted: #71717a;
+  --color-text-on-muted: #3f3f46;
+  --color-text-inverse: #ffffff;
+  --color-background: #fafafa;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f4f5;
+  --color-border: #e4e4e7;
+  --color-border-control: #85858d;
+  --color-focus: #111111;
+
+  /* Black: standard primary action. Red: brand and purchase only, never "delete". */
+  --color-action: #111111;
+  --color-action-hover: #3f3f46;
+  --color-brand: #dc2626;
+  --color-brand-hover: #b91c1c;
+
+  /* Status: strong for icons, -text for text, -surface for its background. */
+  --color-success: #16a34a;
+  --color-success-text: #15803d;
+  --color-success-surface: #f0fdf4;
+  --color-warning: #d97706;
+  --color-warning-text: #b45309;
+  --color-warning-surface: #fffbeb;
+  --color-error: #dc2626;
+  --color-error-text: #b91c1c;
+  --color-error-surface: #fef2f2;
+  --color-info: #2563eb;
+  --color-info-text: #2563eb;
+  --color-info-surface: #eff6ff;
+
+  --font-sans: 'Inter Variable', system-ui, sans-serif;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* rem, so text follows the font size that the user chose in the browser. */
+  --text-display: 2.5rem;
+  --text-display--line-height: 3rem;
+  --text-display--font-weight: 700;
+  --text-h1: 1.875rem;
+  --text-h1--line-height: 2.375rem;
+  --text-h1--font-weight: 700;
+  --text-h2: 1.375rem;
+  --text-h2--line-height: 1.875rem;
+  --text-h2--font-weight: 600;
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.625rem;
+  --text-h3--font-weight: 600;
+  --text-body: 1rem;
+  --text-body--line-height: 1.5rem;
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.25rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--font-weight: 500;
+
+  /* The number is the multiple of 4 px. */
+  --spacing-0: 0;
+  --spacing-1: 4px;
+  --spacing-2: 8px;
+  --spacing-3: 12px;
+  --spacing-4: 16px;
+  --spacing-6: 24px;
+  --spacing-8: 32px;
+  --spacing-12: 48px;
+  --spacing-16: 64px;
+  --spacing-touch: 44px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --shadow-menu: 0 4px 12px rgb(0 0 0 / 0.08);
+  --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.16);
+
+  --breakpoint-sm: 40rem;
+  --breakpoint-lg: 64rem;
+  --container-storefront: 80rem;
+
+  --duration-hover: 150ms;
+  --duration-panel: 200ms;
+}
+
+/* Smaller headings on phones. Components keep the same class. */
+@media (width < 40rem) {
+  :root {
+    --text-display: 1.875rem;
+    --text-display--line-height: 2.375rem;
+    --text-h1: 1.5rem;
+    --text-h1--line-height: 2rem;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-background text-body text-text;
+  }
+
+  /* Set in advance: a component that animates its colours would otherwise fade the ring in from white. */
+  * {
+    outline-color: var(--color-focus);
+  }
+
+  /* A white gap keeps the ring visible around black buttons. */
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--color-surface);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

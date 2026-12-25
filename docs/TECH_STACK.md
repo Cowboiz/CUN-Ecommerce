@@ -32,18 +32,19 @@ for learning), MapStruct (hand-written mapping is enough at this size).
 | Technology | Version | Status | Responsibility |
 |---|---|---|---|
 | Node.js | 24 LTS, exact version in `.node-version` | Accepted | Build tool runtime |
-| React | 19 | Accepted | UI |
-| TypeScript | **6.0.x, not 7** | Accepted | `typescript-eslint` 8.77 accepts only versions below 6.1 |
-| Vite | 8 | Accepted | Dev server and build |
-| React Router | 8 | Proposed | Routing |
-| TanStack Query | 5 | Proposed | Server state: caching, refetching, mutations |
+| React | 19.3 | Accepted | UI |
+| TypeScript | **6.0.3, not 7** | Accepted | `typescript-eslint` 8.77 accepts only versions below 6.1 |
+| Vite | 8.4 | Accepted | Dev server and build |
+| React Router | 8.5 | Accepted 2026-12-25 | Routing |
+| TanStack Query | 5.108 | Accepted 2026-12-25 | Server state: caching, refetching, mutations |
 | React Hook Form + Zod | 7 / 4 | Proposed | Complex forms, such as variant editing |
-| Tailwind CSS | 4 | Proposed | Styling |
+| Tailwind CSS | 4.3 | Accepted 2026-12-25 | Styling, limited to the design tokens |
 | `@hey-api/openapi-ts` | 0.99, exact pin | Proposed | API types and client from OpenAPI. Still pre-1.0. `openapi-typescript` declares TypeScript 5 only |
-| Lucide (`lucide-react`) | 1.x | Proposed | Icons, imported one by one |
-| Inter (`@fontsource-variable/inter`) | 5.x | Proposed | Self-hosted font with Vietnamese subset |
+| Lucide (`lucide-react`) | 1.96 | Accepted 2026-12-25 | Icons, imported one by one |
+| Inter (`@fontsource-variable/inter`) | 5.3 | Accepted 2026-12-25 | Self-hosted font with Vietnamese subset |
 
 No global state library: server data belongs to TanStack Query, and little else is shared.
+`package.json` names exact versions, and `package-lock.json` those of all indirect packages.
 
 ## Testing and quality
 
@@ -52,7 +53,7 @@ No global state library: server data belongs to TanStack Query, and little else 
 | Backend | JUnit 6 and Mockito 5 (both managed by Boot), Spring Boot Test, Testcontainers 2 |
 | Frontend | Vitest 5, Testing Library, MSW 3 |
 | End to end | Playwright |
-| Static checks | Spotless 3.12 with Palantir Java Format (4 spaces, as in `.editorconfig`), ESLint, Prettier, `tsc` |
+| Static checks | Spotless 3.12 with Palantir Java Format (4 spaces, as in `.editorconfig`), ESLint 10 with `typescript-eslint` and the React Hooks rules, Prettier 3, `tsc` |
 | Supply chain | Dependabot, Trivy, Gitleaks |
 
 The brief lists JUnit 5. Spring Boot 4.2 manages JUnit 6, whose Jupiter programming model is the same, so it is used
@@ -74,8 +75,9 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 | Hibernate 7.4, HikariCP 7.1, PostgreSQL JDBC 42.7 | Versions managed together by Boot 4.2.1 | **Verified** in M1-04 with PostgreSQL 18.7: Hibernate 7.4.18, HikariCP 7.1.0, JDBC 42.7.15 |
 | Session, Testcontainers 2 | Versions managed together by Boot 4.2.1 | Their first use, in M2 and M1-10 |
 | Flyway 12.11 and PostgreSQL 18 | Not confirmed from documentation | **Verified** in M1-04: migration on PostgreSQL 18.7, no version warning. The fallback to 17 is not needed |
-| React 19, Vite 8, React Router 8, TanStack Query 5, React Hook Form 7 | Peer dependency ranges match | Install and build |
-| TypeScript 6.0 and `typescript-eslint` 8.77 | Range is below 6.1 | Lint and type check |
+| React 19.3, Vite 8.4, React Router 8.5, TanStack Query 5.108, Tailwind 4.3 | Peer dependency ranges match | **Verified** in M1-07: `npm ci` without peer conflicts, build, and run in Chrome with the real backend |
+| React Hook Form 7, Zod 4 | Peer dependency ranges match | Their first use, in M2 |
+| TypeScript 6.0 and `typescript-eslint` 8.77 | Range is below 6.1 | **Verified** in M1-07: lint with type information, type check |
 | Vitest 5, MSW 3 and Vite 8 | Peer ranges match | Test run |
 
 ## Optional technologies: not included
@@ -87,6 +89,7 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 | Message queue | Work must survive a restart and cannot use a database table |
 | `spring-modulith-docs` | Tried in M1-06: writes PlantUML and AsciiDoc, which GitHub does not display, and brings a diagram library. Reconsider when there are many modules |
 | `spring-modulith-starter-core`, event registry | An event must survive a crash. Needs a table and an ADR |
+| `eslint-plugin-jsx-a11y` | Its version 6.10.2 accepts ESLint up to 9, CUN uses 10. Until it does, accessibility is checked in the browser |
 | Search engine | PostgreSQL search misses NFR-02 or relevance needs |
 | Extra monitoring | Logs and Actuator metrics cannot answer an actual incident |
 

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: direction **Accepted** by the owner on 2026-12-24. Only the technical modules `common` and `config` and an empty database schema exist; no business module yet. Items marked Proposed still need a decision.
+Status: direction **Accepted** by the owner on 2026-12-24. Only the technical modules `common` and `config`, an empty database schema and a frontend skeleton with one technical page exist; no business module yet. Items marked Proposed still need a decision.
 Reasons and alternatives are in [adr/](adr/README.md). Diagrams are in
 [diagrams/architecture.md](diagrams/architecture.md) and [diagrams/workflows.md](diagrams/workflows.md).
 
@@ -188,7 +188,10 @@ frontend/src/
 └── main.tsx
 ```
 
-Features may import from `shared`, not from one another.
+Features may import from `shared`, not from one another, and `shared` imports neither features nor `app`. ESLint checks this since M1-07.
+
+Exist today: `app` (router, query provider, one layout, not-found and error pages), the feature `status` (technical page), and `shared` with the theme,
+two components and the API client. The rest of this section is planned. [frontend/README.md](../frontend/README.md) explains daily use.
 
 | Topic | Decision |
 |---|---|
