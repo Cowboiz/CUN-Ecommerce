@@ -1287,3 +1287,190 @@ touch /app/x /srv/cun/x /etc/x 2>/dev/null && echo writable
 - **Một trường log sai còn tệ hơn không có.** `$request_completion` từng được dùng để báo câu trả lời bị cắt. Thử thật thì nó vẫn ghi `OK`, nên trường đó đã bị bỏ.
 
 **Tự kiểm tra:** chạy cả hệ thống, dừng `db`, rồi dừng `backend`. Ở mỗi bước, trang còn mở được không, API trả mã nào, và ai tạo ra câu trả lời đó: Spring hay nginx?
+
+## 22. CI với GitHub Actions (M1-08)
+
+Mục này dùng file thật: [ci.yml](../.github/workflows/ci.yml), [.github/scripts](../.github/scripts), [dependabot.yml](../.github/dependabot.yml).
+
+### 22.1 CI, Continuous Delivery và Continuous Deployment
+
+- **Là gì:** CI tự kiểm tra mỗi thay đổi. Continuous Delivery luôn có sẵn bản phát hành, người bấm nút đưa lên. Continuous Deployment tự đưa lên luôn.
+- **Ở CUN:** chỉ có CI. Workflow không đẩy image và không triển khai gì.
+- **Lỗi thường gặp:** Nói "có CI/CD" khi mới có CI.
+- **Xem:** [ci.yml](../.github/workflows/ci.yml)
+- **Phỏng vấn:** "Dự án em có CI đầy đủ; CD để ở M9 vì chưa có môi trường production."
+
+### 22.2 Workflow, job, step và action
+
+- **Là gì:** Workflow là một file YAML. Nó gồm nhiều job, mỗi job chạy trên một máy riêng. Job gồm nhiều step chạy lần lượt. Action là step đóng gói sẵn để dùng lại.
+- **Ở CUN:** một workflow, tám job; chỉ dùng ba action, đều của GitHub.
+- **Lỗi thường gặp:** Tưởng file tạo ở job này có sẵn ở job kia. Mỗi job là một máy mới.
+- **Xem:** [ci.yml](../.github/workflows/ci.yml)
+- **Phỏng vấn:** "Job cách ly nhau, step thì chia sẻ cùng ổ đĩa."
+
+### 22.3 GitHub-hosted và self-hosted runner
+
+- **Là gì:** Runner là máy chạy job. GitHub-hosted là máy mới tinh cho mỗi job; self-hosted là máy của mình.
+- **Ở CUN:** dùng `ubuntu-24.04` của GitHub, nên máy cá nhân không phải chạy phần nặng.
+- **Lỗi thường gặp:** Gắn self-hosted runner vào repo public: người lạ mở PR là chạy được mã trên máy mình.
+- **Xem:** [ci.yml](../.github/workflows/ci.yml)
+- **Phỏng vấn:** "Repo public thì em không dùng self-hosted runner."
+
+### 22.4 Cấu hình workflow bằng YAML
+
+- **Là gì:** `on` là khi nào chạy, `permissions` là quyền, `jobs` là làm gì, `concurrency` là huỷ lần chạy cũ.
+- **Ở CUN:** PR mới đẩy thêm commit thì lần chạy cũ bị huỷ; lần chạy của `main` thì không.
+- **Lỗi thường gặp:** Đưa thẳng tiêu đề PR vào `run:`. Tiêu đề có thể chứa lệnh shell. Hãy truyền qua `env`.
+- **Xem:** [ci.yml](../.github/workflows/ci.yml)
+- **Phỏng vấn:** "Dữ liệu từ PR là dữ liệu không tin cậy, em không ghép vào lệnh shell."
+
+### 22.5 Phụ thuộc và chạy song song giữa các job
+
+- **Là gì:** Job không có `needs` thì chạy cùng lúc. `needs` bắt job chờ job khác thành công.
+- **Ở CUN:** năm job chạy ngay; `Images` và `Complete system` chờ backend và frontend.
+- **Lỗi thường gặp:** Nối mọi job thành một hàng, nên chậm và chỉ thấy một lỗi mỗi lần.
+- **Xem:** [sơ đồ CI](DEVELOPMENT_WORKFLOW.md#ci)
+- **Phỏng vấn:** "Việc rẻ chạy trước và song song; build image chỉ khi test đã xanh."
+
+### 22.6 Quality gate
+
+- **Là gì:** Là điều kiện bắt buộc để một thay đổi được nhận.
+- **Ở CUN:** ngoài việc test phải xanh, CI còn đếm test: ít nhất 133, 69 và 83, không test nào bị bỏ qua.
+- **Lỗi thường gặp:** Chỉ nhìn màu xanh. Build vẫn xanh khi không có test nào chạy.
+- **Xem:** [check-tests.ps1](../.github/scripts/check-tests.ps1)
+- **Phỏng vấn:** "Em kiểm tra cả số lượng test, vì không chạy test cũng ra màu xanh."
+
+### 22.7 Required status check
+
+- **Là gì:** Là check mà GitHub đòi phải đạt trước khi cho merge.
+- **Ở CUN:** đề xuất chỉ bắt buộc `CI gate`. Nó tự đọc kết quả của cả bảy job.
+- **Lỗi thường gặp:** Bắt buộc một job có `needs`. Khi job trước hỏng, job đó thành *skipped*, và GitHub coi skipped là đạt.
+- **Xem:** [Required check](DEVELOPMENT_WORKFLOW.md#required-check)
+- **Phỏng vấn:** "Em có một job tổng chạy với `if: always()`, vì skipped được tính là đạt."
+
+### 22.8 Ruleset
+
+- **Là gì:** Là bộ luật của GitHub cho một nhánh: phải qua PR, cấm force push, cấm xoá.
+- **Ở CUN:** `main` đã có ruleset; check bắt buộc chỉ bật sau khi M1-08 merge và chạy xanh trên `main`.
+- **Lỗi thường gặp:** Bắt buộc một tên check chưa từng chạy. Mọi PR sẽ chờ mãi.
+- **Xem:** [Required check](DEVELOPMENT_WORKFLOW.md#required-check)
+- **Phỏng vấn:** "Em bật luật sau khi check đã tồn tại, để không tự khoá mình."
+
+### 22.9 Quyền của GITHUB_TOKEN
+
+- **Là gì:** Mỗi lần chạy có một token tạm để gọi GitHub.
+- **Ở CUN:** `contents: read` cho cả workflow, và `persist-credentials: false` để token không nằm lại trong thư mục Git.
+- **Lỗi thường gặp:** Để quyền ghi "cho tiện". Một thư viện độc hại chạy trong build sẽ dùng được quyền đó.
+- **Xem:** [ci.yml](../.github/workflows/ci.yml)
+- **Phỏng vấn:** "Token chỉ đọc, nên build bị chiếm cũng không sửa được repo."
+
+### 22.10 Ghim action theo SHA
+
+- **Là gì:** Tag có thể bị dời sang commit khác, SHA thì không.
+- **Ở CUN:** mọi action ghim SHA 40 ký tự, tên phiên bản ghi trong comment.
+- **Lỗi thường gặp:** Dùng `@v7` hay `@main` và nghĩ là cố định.
+- **Xem:** [ci.yml](../.github/workflows/ci.yml)
+- **Phỏng vấn:** "Ghim SHA để mã chạy hôm nay đúng là mã đã xem."
+
+### 22.11 Tấn công supply chain
+
+- **Là gì:** Kẻ tấn công không vào thẳng dự án mà vào công cụ hoặc thư viện dự án dùng.
+- **Ở CUN:** tháng 3/2026 chính Trivy bị: 76 tag của `trivy-action` bị dời sang mã lấy cắp secret. Vì vậy CUN tải file chạy và so checksum.
+- **Lỗi thường gặp:** Tin công cụ bảo mật vì nó là công cụ bảo mật.
+- **Xem:** [install-tool.sh](../.github/scripts/install-tool.sh), [advisory](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)
+- **Phỏng vấn:** "Sự cố Trivy là lý do em không dùng action của bên thứ ba."
+
+### 22.12 Quét dependency
+
+- **Là gì:** So danh sách thư viện và phiên bản với cơ sở dữ liệu lỗ hổng đã biết.
+- **Ở CUN:** Trivy đọc các file JAR mà Maven tải về và `package-lock.json`.
+- **Lỗi thường gặp:** Coi "0 lỗ hổng" là an toàn. Có thể máy quét không đọc được gì, nên script đòi phải thấy tên vài gói biết trước.
+- **Xem:** [scan-vulnerabilities.sh](../.github/scripts/scan-vulnerabilities.sh)
+- **Phỏng vấn:** "Em phân biệt quét sạch với quét hỏng: hai mã thoát khác nhau."
+
+### 22.13 CVE, CVSS và mức độ nghiêm trọng
+
+- **Là gì:** CVE là mã số của một lỗ hổng. CVSS là điểm 0 đến 10. Mức độ là critical, high, medium, low.
+- **Ở CUN:** chặn critical và high đã có bản sửa.
+- **Lỗi thường gặp:** Chỉ nhìn điểm. `gosu` có 30 CVE mức high và critical, nhưng không gọi tới đoạn mã nào bị lỗi.
+- **Xem:** [chính sách](TESTING_STRATEGY.md#vulnerabilities)
+- **Phỏng vấn:** "Điểm nói lỗi nặng ra sao, không nói mình có bị ảnh hưởng không."
+
+### 22.14 Dependency trực tiếp và bắc cầu
+
+- **Là gì:** Trực tiếp là thứ mình khai báo. Bắc cầu là thứ mà thư viện của mình kéo theo.
+- **Ở CUN:** HttpClient có lỗ hổng nằm trong `docker-java`, do Testcontainers kéo vào; CUN không hề khai báo nó.
+- **Lỗi thường gặp:** Ép phiên bản thư viện bắc cầu mà không test.
+- **Xem:** [ngoại lệ của thư viện test](../.github/trivy/test-libraries.yaml)
+- **Phỏng vấn:** "Em nâng thư viện trực tiếp; chưa có bản sửa thì ghi ngoại lệ có ngày hết hạn."
+
+### 22.15 Quét secret
+
+- **Là gì:** Tìm mật khẩu, khoá và token trong mã.
+- **Ở CUN:** Gitleaks quét cả lịch sử, vì secret đã xoá vẫn nằm trong commit cũ.
+- **Lỗi thường gặp:** Xoá secret bằng commit mới rồi coi là xong. Phải thu hồi secret đó.
+- **Xem:** [scan-secrets.sh](../.github/scripts/scan-secrets.sh)
+- **Phỏng vấn:** "Lộ secret thì việc đầu tiên là thu hồi, không phải sửa lịch sử Git."
+
+### 22.16 Quét image
+
+- **Là gì:** Image chứa cả hệ điều hành, không chỉ mã của mình.
+- **Ở CUN:** image đầu tiên có nhiều lỗi high của Alpine dù mã CUN không đổi. `apk upgrade` trong Dockerfile đã sửa.
+- **Lỗi thường gặp:** Chỉ quét một lần. Image cũ không đổi, nhưng mỗi ngày có thêm lỗ hổng được công bố.
+- **Xem:** [backend/Dockerfile](../backend/Dockerfile)
+- **Phỏng vấn:** "Base image cũng là dependency và cũng cần cập nhật."
+
+### 22.17 Dependabot
+
+- **Là gì:** Bot của GitHub mở PR nâng phiên bản.
+- **Ở CUN:** mỗi thứ Hai, gom các bản nhỏ vào một PR, chờ 7 ngày sau khi phát hành, không tự merge.
+- **Lỗi thường gặp:** Tin rằng nó thấy hết. Nó không thấy image PostgreSQL trong `database.yaml`, Trivy và Gitleaks.
+- **Xem:** [Dependabot](DEVELOPMENT_WORKFLOW.md#dependabot)
+- **Phỏng vấn:** "Em ghi rõ những gì Dependabot không thấy để cập nhật tay."
+
+### 22.18 Cache dependency
+
+- **Là gì:** Giữ thư viện đã tải để lần sau nhanh hơn.
+- **Ở CUN:** cache Maven và npm theo nội dung `pom.xml` và `package-lock.json`. Không cache image hay báo cáo.
+- **Lỗi thường gặp:** Cache cả kết quả build hoặc file có mật khẩu.
+- **Xem:** [ci.yml](../.github/workflows/ci.yml)
+- **Phỏng vấn:** "Cache chỉ để nhanh; xoá cache thì kết quả phải y nguyên."
+
+### 22.19 Testcontainers trong CI
+
+- **Là gì:** Test tự tạo PostgreSQL thật bằng Docker của runner.
+- **Ở CUN:** cùng lệnh `mvnw verify` như ở máy cá nhân. Không có Docker thì build đỏ, không bỏ qua.
+- **Lỗi thường gặp:** Dùng H2 trong CI cho nhanh, rồi lỗi chỉ hiện ở PostgreSQL thật.
+- **Xem:** [mục 20](#20-kiểm-thử-tự-động-m1-10)
+- **Phỏng vấn:** "CI và máy em chạy cùng một lệnh và cùng loại database."
+
+### 22.20 Tìm nguyên nhân khi CI đỏ
+
+- **Là gì:** Mở job đỏ, đọc step đỏ đầu tiên, chạy lại đúng lệnh đó ở máy mình.
+- **Ở CUN:** mỗi step là một lệnh có trong tài liệu, nên chạy lại được.
+- **Lỗi thường gặp:** Bấm chạy lại tới khi xanh.
+- **Xem:** [When a check is red](DEVELOPMENT_WORKFLOW.md#ci)
+- **Phỏng vấn:** "Em chỉ chạy lại khi lỗi là do mạng; còn lại em tìm nguyên nhân."
+
+### 22.21 Vì sao CI xanh chưa phải là an toàn cho production
+
+- **Là gì:** CI chỉ trả lời những câu đã được hỏi.
+- **Ở CUN:** chưa có HTTPS, backup, monitoring, test tải hay kiểm tra phân quyền, vì các phần đó chưa được xây.
+- **Lỗi thường gặp:** Nói "đã bảo mật" vì máy quét không báo gì.
+- **Xem:** [SECURITY §6](SECURITY.md#6-implemented-baseline)
+- **Phỏng vấn:** "Máy quét chỉ biết lỗ hổng đã công bố, không biết lỗi logic của em."
+
+### 22.22 Trình bày CI của CUN khi phỏng vấn
+
+- **Là gì:** Kể theo thứ tự: vấn đề, cách làm, bằng chứng, giới hạn.
+- **Ở CUN:** bảy job và một cổng tổng; mỗi cổng đã được làm cho đỏ thật trên GitHub trước khi được tin.
+- **Lỗi thường gặp:** Liệt kê tên công cụ mà không nói nó chặn được gì.
+- **Xem:** [CI](DEVELOPMENT_WORKFLOW.md#ci)
+- **Phỏng vấn:** "Em cố tình làm hỏng từng cổng để chứng minh nó biết đỏ, rồi mới đề nghị bắt buộc."
+
+### Bài học từ lần làm này
+
+- **Công cụ quét cũng có thể hỏng.** Lần đầu Trivy đọc `pom.xml`, Maven Central trả lỗi 429 vì quá nhiều yêu cầu. Quét các file JAR mà Maven đã tải thì ổn định hơn, và đúng phiên bản thật.
+- **Ngoại lệ phải hẹp và có hạn.** Trivy chấp nhận ngoại lệ không có ngày hết hạn, và bỏ qua tên trường viết sai. Script của CUN tự đếm và báo lỗi trong cả hai trường hợp.
+
+**Tự kiểm tra:** `Backend` đỏ thì `Images` hiện trạng thái gì, và vì sao chỉ bắt buộc `Images` thì PR vẫn merge được?

@@ -80,7 +80,8 @@ command using environment variables, never by a default password in code.
 | Password guessing | nginx rate limit by IP plus a failure limit by account |
 | Scraping and abuse | nginx rate limits, maximum page size, request size limits |
 | Clickjacking, sniffing, downgrade | `frame-ancestors 'none'`, `nosniff`, HSTS once HTTPS is stable |
-| Vulnerable dependencies | Dependabot and Trivy in CI |
+| Vulnerable dependencies | Dependabot and Trivy in CI ([policy](TESTING_STRATEGY.md#vulnerabilities)) |
+| Changed CI tools or actions | Actions pinned to a commit, scanners to a checksum; the job token can only read the code; no repository secrets; no `pull_request_target` |
 
 ## 4. Secrets and sensitive data
 
@@ -174,6 +175,6 @@ Since M1-11, for the containers:
 - Logs of nginx contain no query string, header, cookie or body. Its error log is limited to the level `alert`, because its messages quote the request line. The price: the reason of a
   502 is not logged, only the status.
 - Static files have `nosniff` and may not be framed. The API keeps the headers of Spring Security and is never cached by nginx.
-- **Not yet:** HTTPS, `Secure` cookies, Content Security Policy, rate limits, scan of the images (M1-08). Do not open this setup to a network.
+- **Not yet:** HTTPS, `Secure` cookies, Content Security Policy, rate limits. Do not open this setup to a network.
 
 Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.

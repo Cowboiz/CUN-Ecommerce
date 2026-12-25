@@ -96,13 +96,40 @@ A pull request is merged only when all active gates pass.
 | Migrations | Apply to an empty database; Hibernate validation passes | M1 |
 | Module boundaries | Modulith verification passes | M1 |
 | Secrets | Gitleaks finds nothing | M1 |
-| Dependencies | No known critical or high vulnerability with a fix available, or a documented exception with an end date | M1 |
+| Dependencies and images | No known critical or high vulnerability with a fix available, or a documented [exception](#vulnerabilities) with an end date | M1 |
 | API contract | No unexplained difference | M2 |
 | Required scenarios | Those of the milestone pass | Each milestone |
 | End to end | Journeys pass | M5 onwards |
 | Performance and accessibility | NFR-02 and NFR-04 measured | M8 |
 | Documentation | Changed behaviour is documented | Every PR |
 | Defects | No open critical defect | Every milestone |
+
+CI runs the gates marked M1 on every pull request: [jobs and check names](DEVELOPMENT_WORKFLOW.md#ci).
+
+### Vulnerabilities
+
+Trivy scans the libraries of Maven, also those of tests, the packages of npm, also development ones, and the three images. The policy:
+
+| Finding | Result |
+|---|---|
+| Critical or high, a fix exists | CI fails |
+| Critical or high, no fix yet | Shown in the log, does not fail |
+| Medium or low | Counted in the log, does not fail |
+| The scan stops, does not list packages that must be there, or does not find an old vulnerable sample | CI fails with "Scan ... is not valid". That is not a finding, but also not a clean result |
+
+When it fails: read the table (package, installed and fixed version). `dependency:tree` in the log, or the tree below an npm result, shows whether CUN names the package itself or another one brings it.
+Update the direct dependency. Do not force the version of a transitive one without testing.
+
+**Exceptions** are in [.github/trivy](../.github/trivy), one file for each scanned target. An entry names one vulnerability in one package or file, a reason and an end date. After that date CI fails
+again, which is intended: decide again, do not simply move the date. Only the owner accepts one, by reviewing the pull request. Active now:
+
+| Where | What | Until | Reason |
+|---|---|---|---|
+| PostgreSQL image | `gosu`, 30 entries for the Go standard library | 2027-03-31 | `gosu` calls none of the affected code: checked on 2026-12-25 with `govulncheck -mode=binary`, which knows all 30 |
+| PostgreSQL image | BusyBox, CVE-2026-124747 | 2027-01-31 | The error is in `wget` with FTP, which the database never runs. The official image is not rebuilt yet |
+| Libraries of tests | HttpClient inside `docker-java`, 3 entries | 2027-03-31 | Only Testcontainers uses it, for the local Docker Engine. No fixed release exists |
+
+Not covered: Maven plugins, the build stages of the images, the scanners themselves, and mistakes that nobody has reported.
 
 Coverage is not a gate, and is not measured before M8. Line coverage shows which lines ran, branch coverage which decisions went both ways. Neither shows whether
 the result was checked, or whether the forbidden case was tried. For that, CUN lists required scenarios and breaks the code on purpose (section 4).
@@ -122,7 +149,7 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 Run these scripts after a change in `infrastructure/`, a Dockerfile, a migration, a role or the scripts.
 
 **Order for an image:** `mvnw clean verify` and the frontend checks first, then the image build from the same commit, then `test-stack.ps1`. The Dockerfiles run no tests, because PostgreSQL
-tests need Docker and the module test needs `docs/`. CI (M1-08) must make the image job depend on the test jobs.
+tests need Docker and the module test needs `docs/`. In CI, the jobs that build images need the test jobs.
 
  Maven Surefire runs the tests without the tag `database`, Maven Failsafe those with it.
 
@@ -159,6 +186,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Timeout, cancelling or cut connections are not handled | `test/transport` |
 | nginx logs the query string, passes on forged headers, answers missing files with the page; backend has a port, runs as root or gets the administrator password (M1-11) | `test-stack.ps1` |
 | `.dockerignore` allows folders; one file or folder is writable; the read-only file system is off | `test-stack-failures.ps1`, which repeats this automatically |
+| CI does not run a test, a scanner is missing or an exception has expired (M1-08) | `check-tests.ps1`, the scan scripts in `.github/scripts` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

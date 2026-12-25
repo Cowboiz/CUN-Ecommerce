@@ -54,7 +54,7 @@ No global state library: server data belongs to TanStack Query, and little else 
 | Frontend | Vitest 5.1, Testing Library (React 16, user-event 14, jest-dom 8), jsdom 31, MSW 3 |
 | End to end | Playwright |
 | Static checks | Spotless 3.12 with Palantir Java Format (4 spaces, as in `.editorconfig`), ESLint 10 with `typescript-eslint` and the React Hooks rules, Prettier 3, `tsc` |
-| Supply chain | Dependabot, Trivy, Gitleaks |
+| Supply chain | Dependabot, Trivy 0.77.0, Gitleaks 8.30.1. Versions and checksums: `.github/scripts/install-tool.sh` |
 
 The brief lists JUnit 5. Spring Boot 4.2 manages JUnit 6, whose Jupiter programming model is the same, so it is used
 instead of forcing an older version.
@@ -69,6 +69,8 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (required by the bri
 | `node:24.24.0-alpine3.24` | Build the frontend; same version as `.node-version` |
 | `nginx:1.30.9-alpine3.24-slim` | Serve the frontend; stable line. Needs 1.29.3 or later for `add_header_inherit` |
 | `postgres:18.7-alpine3.25` | Database |
+
+Both final images of CUN also install the fixes that Alpine published since (`apk upgrade`). So a rebuild can contain newer system packages; the version of Java and nginx stays.
 
 Tags name exact versions, never `latest`. Update them together with the versions of the development environment.
 
