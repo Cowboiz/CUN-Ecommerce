@@ -2,6 +2,9 @@
 
 Status: **planned**, except for the platform tests of M1: security baseline, error format, request ID, logs and module boundaries (`mvnw verify`), and
 migrations and privileges (`scripts/test-database.ps1`). The table in section 3 shows when the others start.
+The frontend has no automated tests before M1-10; M1-07 was checked by lint, types, build and a browser run with the real backend.
+M1-10 must repeat the contract cases of that run as tests: incomplete error, status or request ID that differs, wrong media type, unsafe code, and
+health answers whose status contradicts the body.
 
 ## 1. Levels
 

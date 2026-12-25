@@ -1,6 +1,6 @@
 # Architecture Diagrams
 
-The design direction is accepted. Implemented so far: the backend skeleton with the two technical modules of section 3.
+The design direction is accepted. Implemented so far: the backend skeleton with the two technical modules of section 3, and a frontend skeleton without shop screens.
 
 ## 1. System context
 

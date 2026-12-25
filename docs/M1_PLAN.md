@@ -108,7 +108,7 @@ Because M1 has almost no modules, test fixtures in the test source tree are used
 | Prerequisites | M1-01, M1-02 |
 | Work | Vite, React 19, TypeScript 6.0 (exact), strict mode, routing, design tokens, Inter font, ESLint, Prettier, `/api` proxy, status page with loading, error and success |
 | Accept when | The page shows backend health, and a clear error when the backend is stopped; no raw colours outside the theme file |
-| Verify | `cd frontend; npm ci; npm run lint; npm run typecheck; npm run build` |
+| Verify | `cd frontend; npm ci; npm run lint; npm run format:check; npm run build` (includes the type check); then open `/status` with the backend running, with the database stopped, and with the backend stopped |
 
 The status page checks the technical path only. It is not a design for a real screen.
 
@@ -130,7 +130,7 @@ The status page checks the technical path only. It is not a design for a real sc
 | | |
 |---|---|
 | Prerequisites | M1-05, M1-10 |
-| Work | Multi-stage images with non-root users (tests run before, not in the image build: the module test reads `docs/ARCHITECTURE.md`), nginx for static files and `/api`, health checks, `.dockerignore`, Mailpit deferred to M2 |
+| Work | Multi-stage images with non-root users (tests run before, not in the image build: the module test reads `docs/ARCHITECTURE.md`), nginx for static files (unknown paths answer `index.html`, but never under `/api`) and `/api`, health checks, `.dockerignore`, Mailpit deferred to M2 |
 | Accept when | One command starts everything on one origin; the database port is reachable only from this computer; images contain no secrets |
 | Verify | `docker compose -f infrastructure/compose.yaml up -d --build --wait`; `curl.exe -i http://localhost:8088/api/actuator/health` |
 | Rollback | `docker compose down` keeps data |

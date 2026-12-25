@@ -656,3 +656,183 @@ Mục 2 giải thích vì sao CUN chọn Modular Monolith. Mục này nói về 
 - Modulith cũng chấp nhận một API trả về entity nếu bên gọi chỉ chuyển tiếp object đó. Điều này chỉ lộ ra khi thử phá luật, không phải khi đọc tài liệu.
 
 **Tự kiểm tra:** ở M2, `identity` cần ghi audit. Class nào của `audit` được đặt ở package gốc, class nào trong `internal`? Nếu `audit` muốn biết tên người dùng từ `identity`, điều gì xảy ra, và bạn sẽ sửa thế nào?
+
+## 19. Nền tảng React (M1-07)
+
+Mục này dùng code thật trong [frontend/](../frontend/README.md). Chỗ nào ghi "sau này" là phần **chưa có code**.
+
+> Đường đi của trang `/status`: `main.tsx` → `App.tsx` (providers) → `router.tsx` → `StatusPage` → `useQuery(healthQuery)` → `getJson` → Vite proxy → Spring Boot.
+
+### 19.1 React SPA là gì?
+
+- **Là gì:** Server chỉ gửi một file HTML gần như rỗng và JavaScript. JavaScript tự vẽ và đổi trang trong trình duyệt.
+- **Ở CUN:** `index.html` chỉ có `<div id="root">`; React vẽ phần còn lại.
+- **Lỗi thường gặp:** Quên rằng tải lại `/status` là hỏi **server** đường dẫn đó. Server phải trả `index.html` cho đường dẫn lạ, nếu không sẽ là 404.
+- **Xem:** [main.tsx](../frontend/src/main.tsx)
+- **Phỏng vấn:** "SPA chuyển trang không tải lại, đổi lại lần tải đầu nặng hơn và SEO khó hơn."
+
+### 19.2 Khác Next.js thế nào?
+
+- **Là gì:** Next.js là framework có server Node.js, có thể vẽ HTML sẵn trên server. React SPA build ra file tĩnh.
+- **Ở CUN:** Spring Boot đã là backend. Thêm server Node.js nghĩa là thêm một hệ thống phải vận hành.
+- **Lỗi thường gặp:** Nói "Next.js tốt hơn" mà không nói tốt hơn cho việc gì.
+- **Xem:** [ADR-0003](adr/0003-separate-frontend.md)
+- **Phỏng vấn:** "Next.js hợp khi SEO là sống còn. Em chọn SPA vì trọng tâm là backend Java, và em biết cái giá là SEO."
+
+### 19.3 Vite hoạt động như thế nào?
+
+- **Là gì:** Khi dev, trình duyệt xin file nào thì Vite biên dịch file đó. Khi build, Vite gộp và nén tất cả.
+- **Ở CUN:** `npm run dev` ở cổng 5173; `npm run build` tạo `dist/`.
+- **Lỗi thường gặp:** Tưởng Vite kiểm tra kiểu. Nó chỉ **xoá** kiểu TypeScript, nên script `build` chạy `tsc` trước.
+- **Xem:** [package.json](../frontend/package.json)
+- **Phỏng vấn:** "Vite nhanh khi dev vì không gộp cả dự án trước. Kiểm tra kiểu là việc riêng của `tsc`."
+
+### 19.4 TypeScript strict mode
+
+- **Là gì:** Nhóm kiểm tra chặt, quan trọng nhất là buộc xử lý `null` và `undefined`.
+- **Ở CUN:** bật thêm `noUncheckedIndexedAccess`: `list[0]` có thể là `undefined`.
+- **Lỗi thường gặp:** Viết `body as Health` với dữ liệu từ mạng. `as` không kiểm tra gì khi chạy. CUN nhận `unknown` rồi kiểm tra bằng `parseHealth`.
+- **Xem:** [tsconfig.json](../frontend/tsconfig.json), [health.ts](../frontend/src/features/status/api/health.ts)
+- **Phỏng vấn:** "Kiểu biến mất khi chạy, nên dữ liệu từ ngoài phải được kiểm tra thật."
+
+### 19.5 Component composition
+
+- **Là gì:** Ghép component nhỏ thành component lớn, thay vì kế thừa.
+- **Ở CUN:** `PageLayout` nhận `children`, nên trang trạng thái, trang 404 và trang lỗi dùng chung một khung.
+- **Lỗi thường gặp:** Một component có 20 props bật tắt mọi thứ.
+- **Xem:** [PageLayout.tsx](../frontend/src/app/layouts/PageLayout.tsx)
+- **Phỏng vấn:** "Em truyền nội dung qua `children` thay vì thêm một prop cho mỗi biến thể."
+
+### 19.6 Props và state
+
+- **Là gì:** Props do cha truyền vào và chỉ đọc. State do component tự giữ; đổi state thì React vẽ lại.
+- **Ở CUN:** `StatusMessage` chỉ có props. Kết quả kiểm tra nằm trong TanStack Query.
+- **Lỗi thường gặp:** Chép dữ liệu tính được vào state. `StatusPage` tính `message` ngay khi vẽ, nên không bao giờ lệch.
+- **Xem:** [StatusPage.tsx](../frontend/src/features/status/pages/StatusPage.tsx)
+- **Phỏng vấn:** "Cái gì tính được từ props hay state khác thì em không lưu thành state."
+
+### 19.7 React hooks
+
+- **Là gì:** Hàm `use...` cho component dùng khả năng của React. Phải gọi ở đầu component, cùng thứ tự mỗi lần vẽ.
+- **Ở CUN:** mới dùng `useQuery`. ESLint kiểm tra luật của hooks.
+- **Lỗi thường gặp:** Gọi hook trong `if`; dùng `useEffect` để tải dữ liệu rồi tự xử lý huỷ, lỗi và thứ tự trả lời.
+- **Xem:** [eslint.config.js](../frontend/eslint.config.js)
+- **Phỏng vấn:** "React nhớ hook theo thứ tự gọi, nên không được gọi có điều kiện. `useEffect` là để đồng bộ với bên ngoài React."
+
+### 19.8 Application providers
+
+- **Là gì:** Component bọc ngoài, cung cấp một thứ dùng chung cho mọi component bên trong qua Context.
+- **Ở CUN:** `QueryClientProvider` cung cấp cache, `RouterProvider` cung cấp địa chỉ hiện tại.
+- **Lỗi thường gặp:** Tạo `new QueryClient()` bên trong component: mỗi lần vẽ lại sẽ mất cache.
+- **Xem:** [App.tsx](../frontend/src/app/App.tsx)
+- **Phỏng vấn:** "Provider dành cho thứ cả ứng dụng cần, không phải để tránh truyền props hai cấp."
+
+### 19.9 Client state và server state
+
+- **Là gì:** Client state do trình duyệt sở hữu (menu đang mở). Server state là **bản sao** của dữ liệu ở server và có thể đã cũ.
+- **Ở CUN:** tình trạng backend là server state. Sau này giỏ hàng cũng vậy, vì server giữ bản thật. Bộ lọc sẽ nằm trên URL.
+- **Chọn gì:** một component cần thì `useState`; muốn chia sẻ link thì URL; dữ liệu server thì TanStack Query. Redux hay Zustand chỉ đáng thêm khi nhiều vùng xa nhau cùng **sửa** một client state phức tạp. CUN chưa có trường hợp đó.
+- **Lỗi thường gặp:** Chép dữ liệu server vào store toàn cục rồi phải tự đồng bộ.
+- **Xem:** [ARCHITECTURE §6](ARCHITECTURE.md#6-frontend)
+- **Phỏng vấn:** "Phần lớn thứ người ta để trong Redux là server state, và nó cần cache chứ không cần store."
+
+### 19.10 TanStack Query
+
+- **Là gì:** Thư viện giữ server state: cache theo key, gộp request trùng, tải lại, và cho biết đang tải hay lỗi.
+- **Ở CUN:** `healthQuery` có key `['health']`. Quay lại tab thì tự kiểm tra lại.
+- **Lỗi thường gặp:** Hai điều đã gặp ở đây. Mặc định thử lại 3 lần nên lỗi hiện chậm: trang này đặt `retry: false`. Khi trình duyệt offline, query **chờ im lặng**: đặt `networkMode: 'always'`. Ngoài ra, khi lỗi thì `data` vẫn giữ kết quả tốt cũ, nên phải xét `error` trước.
+- **Xem:** [health.ts](../frontend/src/features/status/api/health.ts)
+- **Phỏng vấn:** "Nó không phải thư viện gọi HTTP. Nó quản lý vòng đời của dữ liệu đã lấy về."
+
+### 19.11 React Router
+
+- **Là gì:** Nối địa chỉ với component, và đổi địa chỉ mà không tải lại trang.
+- **Ở CUN:** `/` chuyển tới `/status`; `*` là trang 404; `errorElement` bắt lỗi khi vẽ trang.
+- **Lỗi thường gặp:** Dùng `<a href>` trong ứng dụng: cả trang tải lại. Chuyển hướng thiếu `replace`: nút Back bị kẹt. Nghĩ rằng ẩn route là bảo mật; backend mới là nơi quyết định.
+- **Xem:** [router.tsx](../frontend/src/app/router.tsx)
+- **Phỏng vấn:** "Route guard chỉ để tiện dùng. Ai cũng gọi thẳng API được, nên quyền phải kiểm tra ở server."
+
+### 19.12 Same-origin policy
+
+- **Là gì:** Origin gồm giao thức, tên miền và cổng. JavaScript của origin này không đọc được phản hồi của origin khác, trừ khi được phép.
+- **Ở CUN:** `localhost:5173` và `localhost:8080` là **hai** origin.
+- **Lỗi thường gặp:** Nghĩ rằng nó chặn **gửi** request. Nhiều request vẫn được gửi, chỉ không đọc được kết quả; vì thế vẫn cần CSRF.
+- **Xem:** [ARCHITECTURE §1](ARCHITECTURE.md#1-shape)
+- **Phỏng vấn:** "Same-origin policy bảo vệ việc đọc. CSRF token bảo vệ việc ghi."
+
+### 19.13 Vite proxy và CORS
+
+- **Là gì:** CORS là cách server cho phép origin khác. Proxy làm cho trình duyệt chỉ thấy một origin nên không cần cho phép ai.
+- **Ở CUN:** Vite chuyển `/api` tới cổng 8080. Sau này nginx làm việc đó.
+- **Lỗi thường gặp:** Mở CORS `*` ở backend để "chạy được khi dev". Một lỗi khác: khi backend tắt, **proxy** trả lời 500, nên nhận được phản hồi chưa chắc là backend còn sống. `client.ts` phân biệt nhờ backend luôn gửi `X-Request-ID`.
+- **Xem:** [vite.config.ts](../frontend/vite.config.ts), [client.ts](../frontend/src/shared/api/client.ts)
+- **Phỏng vấn:** "Em dùng proxy để môi trường dev giống production, thay vì nới bảo mật."
+
+### 19.14 Session cookie và CSRF
+
+- **Là gì:** Trình duyệt tự gửi cookie, kể cả khi trang khác gây ra request. CSRF token chứng minh request đến từ trang của mình.
+- **Ở CUN:** cookie `XSRF-TOKEN` **đã** xuất hiện, do `csrf.spa()` của Spring. Sau này (M2) client đọc nó và gửi header `X-XSRF-TOKEN`; cookie session thì `HttpOnly`, JavaScript không đọc được.
+- **Lỗi thường gặp:** Để token đăng nhập trong `localStorage`: một lỗi XSS là mất.
+- **Xem:** [SECURITY.md](SECURITY.md#1-authentication)
+- **Phỏng vấn:** "Cookie CSRF cố ý đọc được bằng JavaScript; trang khác origin không đọc được nên không gửi đúng header."
+
+### 19.15 RFC 9457 ở frontend
+
+- **Là gì:** Dạng JSON chung cho lỗi. Frontend quyết định theo `code`, không theo câu chữ.
+- **Ở CUN:** `ApiError` giữ `kind`, `status`, `code`, `requestId` và **không** giữ nội dung phản hồi. Health là ngoại lệ: 503 với `{"status":"DOWN"}` là câu trả lời bình thường, còn 503 với `UP` là phản hồi sai hợp đồng.
+- **Lỗi thường gặp:** `response.json()` ngay lập tức. Nếu proxy trả HTML thì lỗi parse che mất lỗi thật. `fetch` cũng **không** báo lỗi khi gặp 500.
+- **Xem:** [client.ts](../frontend/src/shared/api/client.ts), mục 17
+- **Phỏng vấn:** "Em phân ba loại: không tới được, lỗi đúng định dạng, và phản hồi sai hợp đồng."
+
+### 19.16 Design tokens trong code
+
+- **Là gì:** Mục 13 nói về ý tưởng. Ở đây chúng là CSS variables trong `@theme` của Tailwind.
+- **Ở CUN:** `--color-action` sinh ra class `bg-action`. Bảng màu mặc định của Tailwind bị xoá, nên `bg-red-500` không có tác dụng.
+- **Lỗi thường gặp:** Có token nhưng không gì ngăn viết `#DC2626`. ESLint chặn việc đó.
+- **Xem:** [theme.css](../frontend/src/shared/theme/theme.css)
+- **Phỏng vấn:** "Quy ước chỉ sống lâu khi có công cụ kiểm tra."
+
+### 19.17 Design system và component library
+
+- **Là gì:** Design system là luật: màu, chữ, khi nào dùng nút đỏ. Component library là code làm theo luật đó.
+- **Ở CUN:** luật ở DESIGN_SYSTEM.md; code mới có `Button` và `StatusMessage`.
+- **Lỗi thường gặp:** Xây 40 component trước khi có màn hình cần chúng.
+- **Xem:** [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md#4-component-inventory)
+- **Phỏng vấn:** "Nút mua là đỏ đặc, nút xoá là viền với chữ đỏ. Đó là luật, component chỉ thực hiện nó."
+
+### 19.18 Responsive design
+
+- **Là gì:** Một giao diện thích ứng với độ rộng, viết cho điện thoại trước rồi thêm cho màn hình rộng.
+- **Ở CUN:** `p-4 sm:p-6`. Cỡ chữ `h1` tự nhỏ lại trên điện thoại vì chính token thay đổi.
+- **Lỗi thường gặp:** Chỉ nhìn 375 px. Một chuỗi dài liền nhau, như request ID 64 ký tự, sẽ làm trang cuộn ngang nếu thiếu `break-all`.
+- **Xem:** [UI_UX_GUIDELINES §6](UI_UX_GUIDELINES.md#6-responsive-strategy)
+- **Phỏng vấn:** "Em đo xem trang có cuộn ngang không ở nhiều độ rộng, không chỉ xem có media query."
+
+### 19.19 Accessibility
+
+- **Là gì:** Người dùng bàn phím, trình đọc màn hình hay mắt kém vẫn dùng được.
+- **Ở CUN:** `role="status"` để trình đọc màn hình đọc kết quả mới; icon luôn đi kèm chữ; nút cao 44 px.
+- **Lỗi thường gặp:** Đặt `disabled` khi đang tải: nút mất focus và người dùng bàn phím bị lạc. CUN dùng `aria-disabled` và bỏ qua cú bấm. Lỗi thật đã gặp: hiệu ứng chuyển màu làm viền focus hiện từ **trắng**, gần như vô hình lúc đầu.
+- **Xem:** [Button.tsx](../frontend/src/shared/ui/Button.tsx)
+- **Phỏng vấn:** "Công cụ tự động chỉ tìm được một phần, nên em tự đi hết trang bằng bàn phím."
+
+### 19.20 Production build và static assets
+
+- **Là gì:** `dist/` gồm HTML, JS, CSS và font. Tên file có hash nội dung, nên cache rất lâu vẫn an toàn.
+- **Ở CUN:** font tách theo bộ chữ; trình duyệt chỉ tải bộ cần cho tiếng Việt.
+- **Lỗi thường gặp:** Đặt secret vào biến `VITE_...`. Mọi thứ trong `dist/` đều công khai. Cũng đừng cache lâu `index.html`, vì nó trỏ tới tên file mới.
+- **Xem:** [frontend/README.md](../frontend/README.md)
+- **Phỏng vấn:** "Frontend không giữ được bí mật. Cái gì bí mật phải ở backend."
+
+### Kiểm tra phản hồi khi chạy (M1-07, sau review)
+
+Bản đầu tiên của `client.ts` coi mọi object có `code` là lỗi hợp lệ, đưa `code` vào message, và báo "đang hoạt động" khi nhận **503 cùng `UP`**. TypeScript không cảnh báo gì.
+
+- **Type safety khác runtime validation thế nào?** TypeScript kiểm tra code của mình lúc viết, rồi bị xoá. Runtime validation kiểm tra dữ liệu thật lúc chạy. Dữ liệu từ mạng vào là `unknown`; chỉ hàm kiểm tra mới được đổi nó thành kiểu cụ thể.
+- **Vì sao không tin response chỉ vì nó là JSON?** JSON chỉ nói về cú pháp. Proxy, bản backend cũ hay một lỗi lập trình đều có thể trả JSON đúng cú pháp mà sai ý nghĩa. Vì thế CUN kiểm tra cả `Content-Type`, đủ trường, và định dạng của `code`.
+- **Vì sao kiểm tra cả HTTP status và body?** Chúng do hai nơi khác nhau ghi ra, và proxy có thể đổi status. Khi chúng mâu thuẫn, không biết bên nào đúng, nên kết quả là "không như mong đợi" chứ không chọn một bên.
+- **Bảo vệ thông tin nhạy cảm thế nào?** `ApiError` có message cố định và chỉ giữ giá trị đã kiểm tra. Đừng gắn body hay `detail` vào lỗi "để dễ debug": lỗi đi vào console, công cụ theo dõi lỗi và ảnh chụp màn hình. Muốn debug thì dùng request ID để tìm trong log của backend.
+- **Lỗi thường gặp:** kiểm tra quá chặt đến mức `code` nghiệp vụ mới cũng bị từ chối. CUN kiểm tra **định dạng** của `code`, không kiểm tra danh sách.
+- **Phỏng vấn:** "TypeScript bảo vệ em khỏi lỗi của em. Runtime validation bảo vệ em khỏi dữ liệu của người khác."
+
+**Tự kiểm tra:** tắt PostgreSQL rồi bấm "Kiểm tra lại"; sau đó tắt cả backend và bấm lần nữa. Vì sao hai thông báo khác nhau, dù cả hai lần trình duyệt đều nhận mã 5xx? Dòng code nào quyết định?
