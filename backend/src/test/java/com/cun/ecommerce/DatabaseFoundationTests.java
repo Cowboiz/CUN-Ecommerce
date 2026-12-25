@@ -3,14 +3,18 @@ package com.cun.ecommerce;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.cun.fixture.ApplicationStart;
 import com.cun.fixture.MissingTableConfiguration;
+import com.cun.fixture.TestDatabase;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,18 +23,19 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.env.Environment;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 /**
- * Runs against a real, disposable PostgreSQL that scripts/test-database.ps1 creates. Some statements would destroy data
- * if a privilege were wrong, so TestDatabaseGuard refuses every other database.
+ * Runs against a real, disposable PostgreSQL. Some statements would destroy data if a privilege were wrong, so
+ * TestDatabaseGuard refuses every other database.
  */
 @Tag("database")
 @ExtendWith(OutputCaptureExtension.class)
@@ -53,6 +58,16 @@ class DatabaseFoundationTests {
 
     @LocalServerPort
     int port;
+
+    @DynamicPropertySource
+    static void databaseOfThisRun(DynamicPropertyRegistry registry) {
+        TestDatabase.register(registry);
+    }
+
+    @AfterAll
+    static void controlDatabaseIsUntouched() throws Exception {
+        TestDatabase.assertControlDatabaseIsUntouched();
+    }
 
     @Test
     void administratorPasswordIsNotNeededAndNotPresent(@Autowired Environment environment) {
@@ -192,7 +207,7 @@ class DatabaseFoundationTests {
 
     @Test
     void hibernateReportsAMissingTableAndDoesNotCreateIt() throws SQLException {
-        var error = startupError(MissingTableConfiguration.class);
+        var error = ApplicationStart.errorWith(TestDatabase.settings(), MissingTableConfiguration.class);
 
         assertThat(error).hasStackTraceContaining("missing table [missing_table]");
         try (var app = application.getConnection()) {
@@ -204,7 +219,9 @@ class DatabaseFoundationTests {
     @ParameterizedTest
     @CsvSource({"spring.datasource.password, cun_app", "spring.flyway.password, cun_migration"})
     void wrongPasswordStopsTheStartWithoutFallback(String property, String role, CapturedOutput output) {
-        startupError(null, "--" + property + "=wrongPassword123");
+        var settings = new HashMap<>(TestDatabase.settings());
+        settings.put(property, "wrongPassword123");
+        ApplicationStart.errorWith(settings);
 
         assertThat(output)
                 .contains("password authentication failed for user \"" + role + "\"")
@@ -223,18 +240,6 @@ class DatabaseFoundationTests {
                 .isOk()
                 .expectBody(String.class)
                 .isEqualTo("{\"status\":\"UP\"}");
-    }
-
-    private static Throwable startupError(Class<?> extraConfiguration, String... arguments) {
-        var builder = new SpringApplicationBuilder(CunApplication.class);
-        if (extraConfiguration != null) {
-            builder.sources(extraConfiguration);
-        }
-        var all = new ArrayList<>(List.of(arguments));
-        all.add("--server.port=0");
-        var error = catchThrowable(() -> builder.run(all.toArray(String[]::new)).close());
-        assertThat(error).as("the application must not start").isNotNull();
-        return error;
     }
 
     /** The connection that TestDatabaseGuard verified. The configured address may lead elsewhere. */

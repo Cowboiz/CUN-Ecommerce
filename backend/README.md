@@ -13,10 +13,11 @@ cd backend
 
 | Task | Command |
 |---|---|
-| Build, test without a database, check formatting | `.\mvnw.cmd verify` |
-| Test with a real, temporary PostgreSQL | `pwsh -File ..\scripts\test-database.ps1` |
-| Tests without a database only | `.\mvnw.cmd test` |
-| One test class | `.\mvnw.cmd test "-Dtest=SecurityBaselineTests"` |
+| Everything: build, all tests, formatting. Needs Docker | `.\mvnw.cmd verify` |
+| Fast tests, without Docker | `.\mvnw.cmd test` |
+| One fast test class | `.\mvnw.cmd test "-Dtest=SecurityBaselineTests"` |
+| Only the tests with PostgreSQL | `.\mvnw.cmd verify "-Dtest=NoTest" "-Dsurefire.failIfNoSpecifiedTests=false"` |
+| Also test the Compose setup | `pwsh -File ..\scripts\test-database.ps1` |
 | Fix formatting | `.\mvnw.cmd spotless:apply` |
 | Run; [start the database](../infrastructure/README.md) first | `.\mvnw.cmd spring-boot:run` |
 | Check health, in a second window | `curl.exe -i http://localhost:8080/api/actuator/health` |
@@ -26,12 +27,30 @@ On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`, or
 `{"status":"DOWN"}` while the database is unreachable; it never says why. Details are in the log. Any other `GET` answers `401`.
 `POST`, `PUT`, `PATCH` and `DELETE` answer `403` without a CSRF token. Both use the [error format](../docs/API_CONTRACT.md#errors).
 
-`verify` does **not** run the tests tagged `database`. Run `test-database.ps1` too after changing a migration, a role, a database
-setting or an entity. M1-10 makes this part of the normal build.
+## Tests with PostgreSQL
 
-Tests can use **only** the temporary database of that script. `mvnw -Pdatabase` alone fails with `Database test refused`, before Flyway
-or any test runs. [TestDatabaseGuard](src/test/java/com/cun/fixture/TestDatabaseGuard.java) enforces this for every application that a
-test starts; a new test needs no extra step. A test must take its connections from the injected `DataSource` or
+`verify` starts one PostgreSQL container for all tests tagged `database` and removes it at the end. Image, settings and role script come from
+[infrastructure](../infrastructure/README.md), so there is nothing to keep in step. Your development database is not used and may keep running.
+**Without Docker, `verify` fails.** It never skips these tests: a green build means that they ran.
+
+To write one, add the tag and take the address from the run:
+
+```java
+@Tag("database")
+@SpringBootTest
+class ProductRepositoryTests {
+    @DynamicPropertySource
+    static void databaseOfThisRun(DynamicPropertyRegistry registry) {
+        TestDatabase.register(registry);
+    }
+}
+```
+
+All classes share the database, so a test removes what it creates. The class name must end in `Tests`. A test without the tag that needs a database is refused.
+
+[TestDatabaseGuard](src/test/java/com/cun/fixture/TestDatabaseGuard.java) refuses every database without the random mark of the current run, before Flyway or any
+test runs. It enforces this for every application that a test starts, whatever setting chose the address. `mvnw -Pdatabase` is only for
+`test-database.ps1` and is refused without it. A test must take its connections from the injected `DataSource` or
 from `flyway.getConfiguration().getDataSource()`, never from a configured address such as `spring.datasource.url`: another setting can
 override that address, and the guard cannot see a connection that the test opens itself.
 
@@ -99,7 +118,9 @@ Add `src/main/resources/db/migration/V<next number>__<description>.sql`. It runs
 | `Could not resolve placeholder 'CUN_DB_...'` | The variable is not set. Create `infrastructure/.env.backend`, and start with `spring-boot:run` from this folder |
 | `Connection to localhost:5432 refused` | The database is not running, or uses another `CUN_DB_PORT` |
 | `password authentication failed` | See [infrastructure/README.md](../infrastructure/README.md#common-problems) |
-| `Database test refused` | A test tried to use a database that is not the temporary one. Run `scripts/test-database.ps1`; do not set the identifier by hand |
+| `Database test refused` | A test tried to use a database that is not the temporary one. Use `TestDatabase.register`, and remove `SPRING_DATASOURCE_*` and `SPRING_FLYWAY_*` from the window; do not set the identifier by hand |
+| `Could not find a valid Docker environment` | Docker is not running. Start it, or run only the fast tests with `.\mvnw.cmd test` |
+| `Could not connect to Ryuk` | The build itself runs in a container of Docker Desktop. Set `TESTCONTAINERS_HOST_OVERRIDE=host.docker.internal` there |
 | `Migration checksum mismatch` | A migration that already ran was edited. Undo the edit and write a new migration |
 | `Schema validation: missing table` or `missing column` | An entity has no matching migration |
 | `permission denied for table` | The migration of that table does not grant the needed right to `cun_app` |

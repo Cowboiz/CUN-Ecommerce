@@ -1,10 +1,7 @@
 # Testing and Quality Strategy
 
-Status: **planned**, except for the platform tests of M1: security baseline, error format, request ID, logs and module boundaries (`mvnw verify`), and
-migrations and privileges (`scripts/test-database.ps1`). The table in section 3 shows when the others start.
-The frontend has no automated tests before M1-10; M1-07 was checked by lint, types, build and a browser run with the real backend.
-M1-10 must repeat the contract cases of that run as tests: incomplete error, status or request ID that differs, wrong media type, unsafe code, and
-health answers whose status contradicts the body.
+Status: the foundation of M1 is implemented; [section 4](#4-implemented-test-suites) lists what exists. Sections 1 and 2 also describe tests that come with their features.
+The table in section 3 shows when each gate starts.
 
 ## 1. Levels
 
@@ -107,4 +104,56 @@ A pull request is merged only when all active gates pass.
 | Documentation | Changed behaviour is documented | Every PR |
 | Defects | No open critical defect | Every milestone |
 
-Coverage is reported but is not a gate. A percentage shows which lines ran, not whether overselling is prevented.
+Coverage is not a gate, and is not measured before M8. Line coverage shows which lines ran, branch coverage which decisions went both ways. Neither shows whether
+the result was checked, or whether the forbidden case was tried. For that, CUN lists required scenarios and breaks the code on purpose (section 4).
+
+## 4. Implemented test suites
+
+| Suite | Command | Proves | Needs Docker |
+|---|---|---|---|
+| Fast backend tests | `mvnw test` | Rules, error format, logs, security baseline, module boundaries, and that the guard refuses | No |
+| Full backend build | `mvnw verify` | All of the above, then migrations, roles, privileges and Hibernate on PostgreSQL, formatting, the JAR | Yes; fails without it |
+| Compose setup | `scripts/test-database.ps1` | What Testcontainers cannot show: Compose files, passwords, port, restart, volume, recovery of the packaged JAR, cleanup. Runs the PostgreSQL tests once on that database | Yes |
+| Test of that script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
+| Frontend | `npm run test:run` | Contract of the API client, components, routes; broken connections with a real local server | No |
+
+Run the two scripts after a change in `infrastructure/`, a migration, a role or the scripts. Maven Surefire runs the tests without the tag `database`, Maven Failsafe those with it.
+
+### PostgreSQL in tests
+
+- [TestDatabase](../backend/src/test/java/com/cun/fixture/TestDatabase.java) starts **one** container for the run. One per class would repeat the start for no additional
+  proof. The price: tests share the database, so each one removes what it creates, and they do not run in parallel. Tests of real concurrency (M4) use threads inside one test.
+- It reads image and settings from `database.yaml` and uses the same `start.sh` and `create-roles.sh`. There is no second description of the roles.
+- Passwords, port and the identifier of the run are new each time. No container is reused. Testcontainers removes it a few seconds after the end, even if the build is killed.
+- The [guard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) does not know Testcontainers. It has no exception for it: the container gets the mark, and every connection is asked for it.
+- Next to it lies the database `control` without a mark and with too many rights. After each class, the server log must show no write to it.
+
+### Break it on purpose
+
+A test that cannot fail proves nothing. After changing one of these areas, break the code on a copy, never in a commit, and see the named test fail. Done in M1-10:
+
+| Break | Noticed by |
+|---|---|
+| Guard accepts any database; tests point at `control`; a test opens the configured address itself | `TestDatabaseIdentityTests`, the guard, `controlDatabaseIsUntouched` |
+| `cun_app` may create tables; `V1` is missing | `DatabaseFoundationTests` |
+| Forbidden module dependency is not checked | `ModuleArchitectureTests` |
+| Client ignores the status, accepts an object with only `code`, puts text into the message | `client.test.ts`, `StatusPage.test.tsx` |
+| Retry does nothing; old request ID stays; a busy button can be clicked | `StatusPage.test.tsx`, `Button.test.tsx` |
+| Timeout, cancelling or cut connections are not handled | `test/transport` |
+| State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
+
+Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.
+
+### Browser checklist
+
+jsdom has no layout, no real network stack and no screen reader. Until the end-to-end tests of M8, check these by hand or with a temporary script after a change of client, proxy, theme or page.
+Start the database, `mvnw spring-boot:run` and `npm run dev`; repeat the first two with `npm run build` and `npm run preview`.
+
+1. `/status` shows "Backend đang hoạt động" and a request ID, and the same ID is in the log of the backend.
+2. `/`, an unknown address and reloading `/status` work.
+3. Stop the database: "Backend chưa sẵn sàng" with a request ID. Start it: the button recovers.
+4. Stop the backend: "Không kết nối được backend" without a request ID. Start it: the button recovers.
+5. Widths 375, 768 and 1280: no horizontal scrolling, nothing is cut.
+6. Only with the keyboard: every control is reachable, the focus ring is visible at once, and the button keeps the focus after a check.
+7. axe reports no violation; the console shows no error.
+8. `dist/` contains no source map, no test code and no `mockServiceWorker.js`.

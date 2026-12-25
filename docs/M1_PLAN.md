@@ -80,7 +80,7 @@ Rollback for every code task: revert its pull request. Only differences are list
 | Prerequisites | M1-03, Docker running |
 | Work | PostgreSQL 18 in Compose with a named volume, example settings files, separate migration and application users, first migration that sets default privileges, Hibernate `validate` |
 | Accept when | Migration works on an empty database and does nothing the second time; the application user cannot create a table |
-| Verify | `pwsh -File scripts/test-database.ps1`, which does all of this on a temporary database. `scripts/test-database-failures.ps1` shows that it notices failures. `mvnw -Pdatabase` alone must be refused |
+| Verify | `pwsh -File scripts/test-database.ps1`, which does all of this on a temporary database. `scripts/test-database-failures.ps1` shows that it notices failures. `mvnw -Pdatabase verify` alone must be refused |
 | Risk | Flyway 12.11 with PostgreSQL 18 was unconfirmed; it works, see TECH_STACK |
 | Rollback | Local data may be recreated with `docker compose down -v`. This **deletes the local database**; use it only in development |
 
@@ -119,9 +119,9 @@ The status page checks the technical path only. It is not a design for a real sc
 | | |
 |---|---|
 | Prerequisites | M1-04, M1-07 |
-| Work | Testcontainers base with PostgreSQL 18, created with the same role script; the tests tagged `database` (M1-04) become part of `verify`; the container setup writes the mark that `TestDatabaseGuard` requires, and the guard stays; separate fast and integration tests, Vitest with Testing Library and MSW |
+| Work | Testcontainers base with PostgreSQL 18, created with the same role script; the tests tagged `database` (M1-04) become part of `verify`; the container setup writes the mark that `TestDatabaseGuard` requires, and the guard stays; separate fast and integration tests, Vitest with Testing Library and MSW. [Who tests what](TESTING_STRATEGY.md#4-implemented-test-suites) |
 | Accept when | One integration test uses real PostgreSQL and one component test covers success and failure; both fail when the behaviour is broken |
-| Verify | `cd backend; .\mvnw.cmd verify`; `cd frontend; npm test -- --run` |
+| Verify | `cd backend; .\mvnw.cmd verify`, which must fail while Docker is off; `cd frontend; npm run test:run`; `pwsh -File scripts/test-database.ps1` and `scripts/test-database-failures.ps1` |
 
 ## Docker integration
 

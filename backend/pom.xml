@@ -23,8 +23,8 @@
     <spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>
     <palantir-java-format.version>2.103.0</palantir-java-format.version>
     <spring-modulith.version>2.2.0</spring-modulith.version>
-    <!-- Tests tagged "database" need PostgreSQL and run through scripts/test-database.ps1. -->
-    <excludedGroups>database</excludedGroups>
+    <!-- "container": the tests start their own PostgreSQL. "provided": see the profile "database". -->
+    <cun.test.database>container</cun.test.database>
   </properties>
 
   <dependencies>
@@ -75,6 +75,12 @@
       <version>${spring-modulith.version}</version>
       <scope>test</scope>
     </dependency>
+    <dependency>
+      <!-- Starts the PostgreSQL of the tests. The general part is enough: TestDatabase uses CUN's own image settings. -->
+      <groupId>org.testcontainers</groupId>
+      <artifactId>testcontainers</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -88,6 +94,37 @@
             <profile>dev</profile>
           </profiles>
         </configuration>
+      </plugin>
+      <plugin>
+        <!-- "mvnw test": fast, without Docker. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <excludedGroups>database</excludedGroups>
+        </configuration>
+      </plugin>
+      <plugin>
+        <!-- "mvnw verify" adds the tests tagged "database". Without Docker they fail; they are never skipped. -->
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
+        <configuration>
+          <includes>
+            <include>**/*Tests.java</include>
+          </includes>
+          <groups>database</groups>
+          <failIfNoTests>true</failIfNoTests>
+          <systemPropertyVariables>
+            <cun.test.database>${cun.test.database}</cun.test.database>
+          </systemPropertyVariables>
+        </configuration>
+        <executions>
+          <execution>
+            <goals>
+              <goal>integration-test</goal>
+              <goal>verify</goal>
+            </goals>
+          </execution>
+        </executions>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -136,11 +173,22 @@
 
   <profiles>
     <profile>
+      <!-- Only for scripts/test-database.ps1: runs the tagged tests against the database that the script has prepared. -->
       <id>database</id>
       <properties>
-        <groups>database</groups>
-        <excludedGroups/>
+        <cun.test.database>provided</cun.test.database>
       </properties>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <skipTests>true</skipTests>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
     </profile>
   </profiles>
 </project>

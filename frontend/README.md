@@ -16,6 +16,8 @@ cd frontend
 |---|---|
 | Install exactly the versions of `package-lock.json` | `npm ci` |
 | Start on <http://localhost:5173> | `npm run dev` |
+| Test again after each change | `npm test` |
+| Test once, with an exit code | `npm run test:run` |
 | Check types | `npm run typecheck` |
 | Check code rules | `npm run lint` |
 | Check formatting; fix it | `npm run format:check`; `npm run format` |
@@ -41,6 +43,7 @@ src/
     ├── api/client.ts   Requests and errors
     ├── theme/theme.css Design tokens, the only file with raw values
     └── ui/             Button, StatusMessage
+test/                   Help for tests: MSW server, rendering, setup, tests with real connections
 ```
 
 Create a folder with its first real file. ESLint refuses an import from `shared` to a feature, from one feature to another, or from a feature to `app`.
@@ -68,4 +71,24 @@ it helps to find log lines and does not decide whether the data is right.
 The error holds only the status, code and request ID after these checks. Its message is fixed. Do not log bodies, and do not store tokens: the session will be an `HttpOnly` cookie.
 Requests that change data, with the CSRF header, come with the login in M2.
 
-Use it through TanStack Query, as in [health.ts](src/features/status/api/health.ts). No automated tests exist yet; they start with M1-10.
+Use it through TanStack Query, as in [health.ts](src/features/status/api/health.ts).
+
+## Tests
+
+A test lies next to its file as `*.test.ts(x)`. Vitest runs it in jsdom, a simulated browser without layout. Find elements as a user does: by role, label or text.
+
+```tsx
+backendAnswers(() => answer({ status: 503, body: { status: 'DOWN' } }));
+const user = renderWithQueries(<StatusPage />);
+await user.click(await screen.findByRole('button', { name: 'Kiểm tra lại' }));
+```
+
+- MSW answers at the network boundary, so the real `client.ts` runs. There are **no default answers**: a request that the test did not announce fails the test, and
+  nothing reaches a real backend.
+- [client.test.ts](src/shared/api/client.test.ts) holds the contract cases. A mock cannot break a connection in the middle, so
+  [test/transport](test/transport/client.test.ts) uses a real server on this computer for that, for the timeout and for cancelling.
+- Answers, pages, globals and the query cache are new for each test ([setup.ts](test/setup.ts)).
+- ESLint refuses test code in production code.
+
+These tests do not prove that the backend really answers like this, nor anything about layout, focus ring or a real browser. After a change of
+the client, the proxy, the theme or a page, follow the [browser checklist](../docs/TESTING_STRATEGY.md#browser-checklist).

@@ -3,10 +3,11 @@ package com.cun.ecommerce;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cun.fixture.ApplicationStart;
+import com.cun.fixture.TestDatabase;
 import com.cun.fixture.TestDatabaseGuard;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -14,8 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * Tries to reach a second, unmarked database. scripts/test-database.ps1 creates it with rights that are too wide, and
- * checks afterwards that nothing was written to it.
+ * Tries to reach a second, unmarked database (control-database.sql), whose rights are too wide.
  */
 @Tag("database")
 class TestDatabaseIdentityTests {
@@ -28,16 +28,15 @@ class TestDatabaseIdentityTests {
 
     @BeforeEach
     void copyTheSettingsOfThisRun() {
-        for (var name : List.of(
-                "CUN_DB_HOST",
-                "CUN_DB_PORT",
-                "CUN_DB_APP_PASSWORD",
-                "CUN_DB_MIGRATION_PASSWORD",
-                TestDatabaseGuard.VARIABLE)) {
-            assertThat(System.getenv(name)).as(name).isNotNull();
-            settings.put(name, System.getenv(name));
-        }
+        settings.putAll(TestDatabase.settings());
+        // Only the names: a failure must not print the passwords.
+        assertThat(settings.keySet()).as("settings of this run").hasSize(5);
         control = "jdbc:postgresql://" + settings.get("CUN_DB_HOST") + ":" + settings.get("CUN_DB_PORT") + "/control";
+    }
+
+    @AfterAll
+    static void controlDatabaseIsUntouched() throws Exception {
+        TestDatabase.assertControlDatabaseIsUntouched();
     }
 
     /** As inherited from a shell. The identifier is right, but one of the connections leads to another database. */

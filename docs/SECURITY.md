@@ -147,7 +147,8 @@ Since M1-04, for the database:
 - Health becomes 503 without a reason when the database is unreachable. The reason is only in the log, without passwords.
 - Database tests contain statements that destroy data if a privilege is wrong. They run only on a database that carries the random
   identifier of the current run as a comment, which neither `cun_app` nor `cun_migration` can write. The check happens in the test
-  classpath, before Flyway and the first test, and refuses when anything is missing or unclear. It prevents accidents, not intent: someone
+  classpath, before Flyway and the first test, and refuses when anything is missing or unclear. `mvnw verify` creates that database, its passwords and the
+  identifier itself; variables of the shell cannot replace them. A second, unmarked database shows after each run that no test wrote elsewhere. It prevents accidents, not intent: someone
   with the administrator password can mark any database.
 - Compose passes passwords as files, so `docker inspect` and `docker compose config` do not show them.
 

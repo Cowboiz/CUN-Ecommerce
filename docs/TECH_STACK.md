@@ -50,8 +50,8 @@ No global state library: server data belongs to TanStack Query, and little else 
 
 | Area | Tools |
 |---|---|
-| Backend | JUnit 6 and Mockito 5 (both managed by Boot), Spring Boot Test, Testcontainers 2 |
-| Frontend | Vitest 5, Testing Library, MSW 3 |
+| Backend | JUnit 6 and Mockito 5 (both managed by Boot), Spring Boot Test, Testcontainers 2.0 (managed by Boot; only the general module, no PostgreSQL module) |
+| Frontend | Vitest 5.1, Testing Library (React 16, user-event 14, jest-dom 8), jsdom 31, MSW 3 |
 | End to end | Playwright |
 | Static checks | Spotless 3.12 with Palantir Java Format (4 spaces, as in `.editorconfig`), ESLint 10 with `typescript-eslint` and the React Hooks rules, Prettier 3, `tsc` |
 | Supply chain | Dependabot, Trivy, Gitleaks |
@@ -73,12 +73,13 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 | springdoc 3.3.1 and Boot 4.2 | Its parent POM is Boot 4.2.0 | OpenAPI document is produced |
 | Security 7.2, JUnit 6 | Versions managed together by Boot 4.2.1 | **Verified** in M1-03: Security 7.2.1, JUnit 6.1.3 |
 | Hibernate 7.4, HikariCP 7.1, PostgreSQL JDBC 42.7 | Versions managed together by Boot 4.2.1 | **Verified** in M1-04 with PostgreSQL 18.7: Hibernate 7.4.18, HikariCP 7.1.0, JDBC 42.7.15 |
-| Session, Testcontainers 2 | Versions managed together by Boot 4.2.1 | Their first use, in M2 and M1-10 |
+| Testcontainers 2 | Version managed by Boot 4.2.1; also the latest release | **Verified** in M1-10: 2.0.5 with Docker Engine 28.2 and PostgreSQL 18.7, on Windows and Linux |
+| Session | Version managed by Boot 4.2.1 | Its first use, in M2 |
 | Flyway 12.11 and PostgreSQL 18 | Not confirmed from documentation | **Verified** in M1-04: migration on PostgreSQL 18.7, no version warning. The fallback to 17 is not needed |
 | React 19.3, Vite 8.4, React Router 8.5, TanStack Query 5.108, Tailwind 4.3 | Peer dependency ranges match | **Verified** in M1-07: `npm ci` without peer conflicts, build, and run in Chrome with the real backend |
 | React Hook Form 7, Zod 4 | Peer dependency ranges match | Their first use, in M2 |
 | TypeScript 6.0 and `typescript-eslint` 8.77 | Range is below 6.1 | **Verified** in M1-07: lint with type information, type check |
-| Vitest 5, MSW 3 and Vite 8 | Peer ranges match | Test run |
+| Vitest 5.1, jsdom 31, MSW 3.0, Testing Library with Vite 8 and React 19 | Peer and Node.js ranges match | **Verified** in M1-10: `npm ci` without peer conflicts, all tests run |
 
 ## Optional technologies: not included
 

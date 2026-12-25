@@ -12,7 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 /**
  * Repeats all database tests while spring.datasource.url names the unmarked control database, but a Hikari setting leads
  * the application to the right one. A test that connected to the configured address, instead of the address that
- * TestDatabaseGuard verified, would write to the control database. scripts/test-database.ps1 checks that nothing did.
+ * TestDatabaseGuard verified, would write to the control database. The inherited check at the end shows that nothing did.
  */
 @Tag("database")
 @SpringBootTest(
