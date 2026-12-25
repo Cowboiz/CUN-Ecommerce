@@ -3,6 +3,7 @@
 
 FROM eclipse-temurin:21.0.13.1_2-jdk-alpine-3.24 AS build
 WORKDIR /build
+# Exactly the files that .dockerignore lets through. This stage is not shipped, but it stays in the build cache.
 COPY . .
 # The cache stays on the building computer and is not part of any image.
 RUN --mount=type=cache,target=/root/.m2 sh mvnw -B -ntp -Dmaven.test.skip=true package

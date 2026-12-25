@@ -32,6 +32,7 @@ CORS, and cookies work as they do behind nginx.
 
 [Dockerfile](Dockerfile) puts `dist/` into an nginx image; the [complete system](../infrastructure/README.md) serves it on <http://localhost:8088>. The build runs the type check, not the
 tests. Never pass a secret to it: everything in `dist/` is public. Vite and Node.js are not in the final image.
+A new type of source file, such as `.svg`, must be allowed in [.dockerignore](.dockerignore).
 
 ## Structure
 

@@ -35,6 +35,9 @@ On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`, or
 The [complete system](../infrastructure/README.md) uses the image. The container has the same settings as below, but reads the passwords from files. It runs without
 root, logs JSON, and on `docker stop` finishes running requests for up to 30 seconds. Exit code 143 is then normal.
 
+A new file in `src/main/resources` must be named in [.dockerignore](.dockerignore), because everything there ends up in the JAR.
+A JAR that you build **without** Docker contains every file of that folder, also a forgotten `.env`.
+
 ## Tests with PostgreSQL
 
 `verify` starts one PostgreSQL container for all tests tagged `database` and removes it at the end. Image, settings and role script come from

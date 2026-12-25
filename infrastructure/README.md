@@ -64,11 +64,12 @@ In containers, Compose gives each password as a file in `/run/secrets`. The back
 | Stop everything and free memory; data is kept | `docker compose -f infrastructure/compose.yaml down` |
 | Open SQL as the application role | `docker compose -f infrastructure/compose.yaml exec db bash -c 'PGPASSWORD=$(cat /run/secrets/db_app_password) psql -h 127.0.0.1 -U cun_app cun'` |
 | Test the complete system in a temporary copy | `pwsh -File scripts/test-stack.ps1` |
+| Test that this test notices mistakes | `pwsh -File scripts/test-stack-failures.ps1` |
 | Test the database setup on a temporary database | `pwsh -File scripts/test-database.ps1`, in an activated window |
 | Test that this test notices failing Docker commands | `pwsh -File scripts/test-database-failures.ps1` |
 
 `mvnw verify` also uses `database.yaml` (image, settings) and both scripts in `postgres/`, but not Compose, the port, the volume or the settings files.
-After a change in this folder or in a Dockerfile, run the three scripts above as well.
+After a change in this folder or in a Dockerfile, run the scripts above as well.
 
 Nothing starts together with Docker Desktop.
 
@@ -134,6 +135,7 @@ A new major version of PostgreSQL cannot read the old files. It needs a dump and
 | `dependency failed to start` or `container ... exited` | Read the log of the named service. It does not restart by itself, so the first error stays visible |
 | The page says "Backend chưa sẵn sàng" | The backend runs, the database does not: `up -d --wait db`. The backend recovers by itself |
 | The page says "Không kết nối được backend" | `ps` and `logs backend` |
+| The image build does not find a file, or a setting is missing in the container | `.dockerignore` allows files by name. Add the new file there; `test-stack.ps1 -Part Images` names it |
 | The page shows old code | Images contain the code of the last build. Add `--build` |
 | `.env.backend` cannot be found | Create the settings files as shown above |
 | Container is unhealthy or stops at the first start | Read the log. After a failed first start the volume can be half prepared: delete it as shown above |

@@ -131,8 +131,8 @@ The status page checks the technical path only. It is not a design for a real sc
 |---|---|
 | Prerequisites | M1-05, M1-10 |
 | Work | Multi-stage images with non-root users (tests run before, not in the image build: the module test reads `docs/ARCHITECTURE.md`), nginx for static files (unknown paths answer `index.html`, but never under `/api`) and `/api`, health checks, `.dockerignore`, Mailpit deferred to M2 |
-| Accept when | One command starts everything on one origin; the database port is reachable only from this computer; images contain no secrets |
-| Verify | `pwsh -File scripts/test-stack.ps1`; `docker compose -f infrastructure/compose.yaml up -d --build --wait`; `curl.exe -i http://localhost:8088/api/actuator/health` |
+| Accept when | One command starts everything on one origin; the database port is reachable only from this computer; images and build stages contain no secrets |
+| Verify | `pwsh -File scripts/test-stack.ps1`; `pwsh -File scripts/test-stack-failures.ps1`; `docker compose -f infrastructure/compose.yaml up -d --build --wait`; `curl.exe -i http://localhost:8088/api/actuator/health` |
 | Rollback | `docker compose down` keeps data |
 
 ## CI configuration

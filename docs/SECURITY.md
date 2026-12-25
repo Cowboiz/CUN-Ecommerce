@@ -158,7 +158,19 @@ Since M1-11, for the containers:
 - **Forwarded headers.** Anybody can send `X-Forwarded-For` and similar headers. nginx replaces or removes all of them, so only its own values reach the backend, and only nginx
   can reach the backend. The backend does not use them yet. When it does (HTTPS in M9, limits by IP), trust exactly one proxy. A further proxy in front of nginx changes this.
 - Backend and nginx run without root and without Linux capabilities, cannot get new privileges, and cannot change their program files. The file system of nginx is read-only.
-- The backend container receives two passwords as files, never the one of the administrator. No password is a build argument, and `.dockerignore` lets only listed files into a build.
+- The backend container receives two passwords as files, never the one of the administrator. No password is a build argument.
+- **Where a secret could stay during a build:**
+
+  | Place | Contains | Protection |
+  |---|---|---|
+  | Build context | Files that Docker receives | `.dockerignore` allows files by type and exact name, not folders. A second list blocks `.env*`, keys and local settings |
+  | Build stage | The context, compiled files, build tools | Gets nothing beyond the context. It is not shipped, but multi-stage alone does **not** keep a secret out of it |
+  | BuildKit cache | Every step of every stage, on the building computer or in CI | Same. Deleting an image does not empty the cache, so replace a secret that was ever sent |
+  | Final image | JRE or nginx, and the application | Copies only results. Anything in `src/main/resources` is inside the JAR |
+  | Running container | Passwords as files in `/run/secrets` | Given at the start by Compose, never part of an image |
+
+- **Limits.** `.dockerignore` knows names, not contents: a password written into `application.yml`, `.npmrc` or a Java file passes. Searching the final image does not see the
+  other places. Secret scanning ([workflow](DEVELOPMENT_WORKFLOW.md#secret-scanning)) finds known patterns in files, not every secret. Not writing secrets into sources remains the duty of the developer.
 - Logs of nginx contain no query string, header, cookie or body. Its error log is limited to the level `alert`, because its messages quote the request line. The price: the reason of a
   502 is not logged, only the status.
 - Static files have `nosniff` and may not be framed. The API keeps the headers of Spring Security and is never cached by nginx.

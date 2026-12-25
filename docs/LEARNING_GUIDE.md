@@ -1076,8 +1076,8 @@ Mục này dùng file thật: [backend/Dockerfile](../backend/Dockerfile), [fron
 ### 21.6 .dockerignore
 
 - **Là gì:** Danh sách file không được gửi vào build context.
-- **Ở CUN:** viết ngược: chặn tất cả bằng `*`, rồi cho phép từng thứ. Một file `.env` mới tự động bị chặn.
-- **Lỗi thường gặp:** Liệt kê thứ cần chặn, rồi quên file secret được thêm sau này.
+- **Ở CUN:** chặn tất cả bằng `*`, rồi cho phép theo loại file, ví dụ `src/**/*.ts`.
+- **Lỗi thường gặp:** Cho phép cả thư mục `src`. Một `.env` bị bỏ quên bên trong vẫn lọt vào. CUN từng mắc đúng lỗi này.
 - **Xem:** [backend/.dockerignore](../backend/.dockerignore)
 - **Phỏng vấn:** "Em dùng allowlist, vì quên một dòng thì build hỏng chứ không lộ secret."
 
@@ -1235,6 +1235,50 @@ dấu kết thúc, để client biết câu trả lời thiếu.
 - **Lỗi thường gặp:** Build lại riêng cho từng môi trường. Bản đã test không phải là bản được chạy.
 - **Xem:** [TESTING_STRATEGY](TESTING_STRATEGY.md#4-implemented-test-suites)
 - **Phỏng vấn:** "Build một lần, chạy ở mọi nơi, chỉ thay cấu hình."
+
+### 21.26 Vì sao multi-stage build không giữ secret khỏi lớp trung gian?
+
+Multi-stage chỉ quyết định thứ gì được **chép sang image cuối**. Build stage vẫn nhận cả build context, và BuildKit giữ các lớp của nó trong cache. File cũng có thể đi vòng: Maven đóng gói mọi thứ trong
+`src/main/resources` vào JAR, rồi JAR được chép sang image cuối. Vì vậy phải chặn từ build context.
+
+- **Phỏng vấn:** "Multi-stage làm image nhỏ và ít công cụ hơn. Giữ secret bên ngoài là việc của build context và secret mount."
+
+### 21.27 .gitignore khác .dockerignore thế nào?
+
+| | `.gitignore` | `.dockerignore` |
+|---|---|---|
+| Quyết định | File nào Git không theo dõi | File nào không được gửi cho Docker |
+| Khi thiếu | Secret có thể lên GitHub | Secret có thể vào image hoặc cache |
+
+Docker không đọc `.gitignore`. Một `.env` bị Git bỏ qua vẫn nằm trên đĩa, nên vẫn được gửi đi nếu `.dockerignore` cho phép.
+
+- **Phỏng vấn:** "Hai file bảo vệ hai đường ra khác nhau, nên cần cả hai."
+
+### 21.28 Vì sao chỉ soi image cuối lại tạo cảm giác an toàn sai?
+
+Bản đầu của M1-11 tìm file tên `.env` trong image cuối và không thấy gì. Thực tế file đó nằm trong build stage, trong cache và **bên trong JAR**, nơi lệnh `find` không nhìn vào. Bản sửa đặt một giá trị giả (canary)
+vào nhiều chỗ rồi tìm giá trị đó ở từng nơi. Nó cũng đặt một file đối chứng `/tmp/control`: nếu không tìm thấy file này thì phép tìm đã hỏng.
+
+- **Phỏng vấn:** "Không tìm thấy chỉ có nghĩa khi em chứng minh được là phép tìm hoạt động."
+
+### 21.29 Một lệnh shell gộp nhiều thao tác tạo test xanh giả thế nào?
+
+```sh
+touch /app/x /srv/cun/x /etc/x 2>/dev/null && echo writable
+```
+
+`touch` trả lỗi nếu **một** đường dẫn thất bại, dù các đường dẫn khác đã ghi được. Backend không có `/srv/cun`, nên lệnh luôn lỗi và `writable` không bao giờ được in, kể cả khi chạy bằng root. Bản sửa thử từng
+đường dẫn riêng, báo đường dẫn không tồn tại, và có thư mục **phải** ghi được (`/tmp`) làm đối chứng.
+
+- **Phỏng vấn:** "Với mỗi kiểm tra bảo mật, em phá đúng một chỗ và xem nó có đỏ không."
+
+### 21.30 Developer còn chịu trách nhiệm gì?
+
+- Không viết secret vào code hay file cấu hình được commit. `.dockerignore` chỉ xem tên file, không xem nội dung.
+- Chạy secret scanning, và nhớ rằng nó chỉ nhận ra các mẫu đã biết.
+- Khi thêm một dòng vào `.dockerignore`, chỉ cho phép đúng loại file cần.
+- Nếu secret từng lọt vào build context, hãy **thay secret đó**. Xoá image không xoá cache hay bản đã đẩy đi nơi khác.
+- **Xem:** [SECURITY §6](SECURITY.md#6-implemented-baseline), [test-stack-failures.ps1](../scripts/test-stack-failures.ps1)
 
 ### Bài học từ lần làm này
 

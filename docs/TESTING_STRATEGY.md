@@ -114,11 +114,12 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 | Fast backend tests | `mvnw test` | Rules, error format, logs, security baseline, module boundaries, and that the guard refuses | No |
 | Full backend build | `mvnw verify` | All of the above, then migrations, roles, privileges and Hibernate on PostgreSQL, formatting, the JAR | Yes; fails without it |
 | Compose setup | `scripts/test-database.ps1` | What Testcontainers cannot show: Compose files, passwords, port, restart, volume, recovery of the packaged JAR, cleanup. Runs the PostgreSQL tests once on that database | Yes |
-| Complete system | `scripts/test-stack.ps1` | Images, nginx, networks, rights, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend | Yes |
+| Complete system | `scripts/test-stack.ps1` | What reaches the builds and images, file rights, nginx, networks, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend | Yes |
+| Test of that script | `scripts/test-stack-failures.ps1` | The script notices each of 12 weakened build inputs and file rights, and only that one | Yes |
 | Test of the database script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
 | Frontend | `npm run test:run` | Contract of the API client, components, routes; broken connections with a real local server | No |
 
-Run the three scripts after a change in `infrastructure/`, a Dockerfile, a migration, a role or the scripts.
+Run these scripts after a change in `infrastructure/`, a Dockerfile, a migration, a role or the scripts.
 
 **Order for an image:** `mvnw clean verify` and the frontend checks first, then the image build from the same commit, then `test-stack.ps1`. The Dockerfiles run no tests, because PostgreSQL
 tests need Docker and the module test needs `docs/`. CI (M1-08) must make the image job depend on the test jobs.
@@ -134,6 +135,16 @@ tests need Docker and the module test needs `docs/`. CI (M1-08) must make the im
 - The [guard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) does not know Testcontainers. It has no exception for it: the container gets the mark, and every connection is asked for it.
 - Next to it lies the database `control` without a mark and with too many rights. After each class, the server log must show no write to it.
 
+### Forgotten files and file rights
+
+`test-stack.ps1 -Part Images` needs about half a minute and starts no system.
+
+- It puts files with a random made-up value next to the sources: `.env`, keys, local settings, also deep inside source folders. Then it looks for the value in the build context, both build stages and both
+  final images, and inside the JAR.
+- The context must equal the list of source files that Git knows. **A new type of file, such as an image or a second settings file, fails here until `.dockerignore` names it.**
+- The scripts delete their containers, volumes and images, but not the build cache of Docker, which grew by several hundred MB in one day of testing. Docker limits it by itself.
+- It tries to write to every program file and folder separately. One command for several places would hide a success behind a failure.
+
 ### Break it on purpose
 
 A test that cannot fail proves nothing. After changing one of these areas, break the code on a copy, never in a commit, and see the named test fail. Done in M1-10:
@@ -147,6 +158,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Retry does nothing; old request ID stays; a busy button can be clicked | `StatusPage.test.tsx`, `Button.test.tsx` |
 | Timeout, cancelling or cut connections are not handled | `test/transport` |
 | nginx logs the query string, passes on forged headers, answers missing files with the page; backend has a port, runs as root or gets the administrator password (M1-11) | `test-stack.ps1` |
+| `.dockerignore` allows folders; one file or folder is writable; the read-only file system is off | `test-stack-failures.ps1`, which repeats this automatically |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

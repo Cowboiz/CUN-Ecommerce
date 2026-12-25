@@ -6,6 +6,7 @@ WORKDIR /build
 COPY .npmrc package.json package-lock.json ./
 # The cache stays on the building computer and is not part of any image.
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+# Exactly the files that .dockerignore lets through. This stage is not shipped, but it stays in the build cache.
 COPY . .
 # Everything in dist/ is public. Never pass a secret to this build.
 RUN npm run build
