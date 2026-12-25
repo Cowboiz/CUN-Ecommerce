@@ -1025,3 +1025,221 @@ Mục này dùng test thật trong [backend/](../backend/README.md#tests-with-po
 - **`target/` giữ file đã xoá.** Xoá migration `V1` mà build vẫn xanh, vì Maven còn bản cũ. CI không gặp vì luôn bắt đầu từ thư mục sạch.
 
 **Tự kiểm tra:** xoá dòng `server.resetHandlers()` trong `setup.ts` rồi chạy test. Test nào đỏ? Vì sao các test khác vẫn xanh, và điều đó nói gì về việc "tất cả đều xanh"?
+
+## 21. Container và nginx (M1-11)
+
+Mục này dùng file thật: [backend/Dockerfile](../backend/Dockerfile), [frontend/Dockerfile](../frontend/Dockerfile), [infrastructure/](../infrastructure/README.md).
+
+> **Nền tảng local khác production.** M1-11 chứng minh CUN chạy được từ image trên một máy có Docker. Production còn cần HTTPS, domain, backup, monitoring, quét image và cách cập nhật
+> có kiểm soát. Các phần đó thuộc M1-08 và M9; đừng nói "em đã deploy production".
+
+### 21.1 Docker image và container
+
+- **Là gì:** Image là gói chỉ đọc gồm chương trình và mọi thứ nó cần. Container là một lần chạy của image đó, có process và lớp ghi riêng.
+- **Ở CUN:** image `backend` 275 MB; `docker compose down` xoá container nhưng image vẫn còn.
+- **Lỗi thường gặp:** Sửa file bên trong container đang chạy. Thay đổi mất khi container được thay.
+- **Xem:** [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Image giống class, container giống object: một image tạo được nhiều container."
+
+### 21.2 Dockerfile
+
+- **Là gì:** Công thức dạng văn bản để tạo image, chạy từ trên xuống.
+- **Ở CUN:** mỗi ứng dụng một file, nằm cạnh code của nó.
+- **Lỗi thường gặp:** Dùng tag `latest`. Hôm sau build ra một image khác mà không ai đổi gì.
+- **Xem:** [backend/Dockerfile](../backend/Dockerfile)
+- **Phỏng vấn:** "Em ghi phiên bản chính xác của base image, cùng Java với máy phát triển."
+
+### 21.3 Image layers
+
+- **Là gì:** Mỗi lệnh `COPY` hoặc `RUN` tạo một lớp. Lớp không đổi thì được dùng lại, và mọi lớp phía sau một lớp đã đổi phải làm lại.
+- **Ở CUN:** thư viện của Spring nằm ở lớp riêng, trước lớp code. Sửa một class thì chỉ lớp cuối, rất nhỏ, thay đổi.
+- **Lỗi thường gặp:** `COPY` một secret rồi `RUN rm` nó. Lớp trước vẫn còn giữ secret.
+- **Xem:** các lệnh `COPY --from=build` trong [backend/Dockerfile](../backend/Dockerfile)
+- **Phỏng vấn:** "Xoá ở lớp sau chỉ che đi, không xoá khỏi image."
+
+### 21.4 Multi-stage build
+
+- **Là gì:** Một Dockerfile có nhiều `FROM`. Giai đoạn đầu có công cụ build, image cuối chỉ nhận kết quả.
+- **Ở CUN:** frontend build bằng Node, nhưng image cuối 19 MB chỉ có nginx và file tĩnh.
+- **Lỗi thường gặp:** Để JDK, Maven, `node_modules` lại trong image chạy thật: nặng hơn và nhiều lỗ hổng hơn.
+- **Xem:** [frontend/Dockerfile](../frontend/Dockerfile)
+- **Phỏng vấn:** "Công cụ build không có mặt lúc chạy, nên kẻ tấn công cũng không dùng được chúng."
+
+### 21.5 Build context
+
+- **Là gì:** Các file được gửi cho Docker khi build. `COPY` chỉ thấy những file này.
+- **Ở CUN:** context là `backend/` và `frontend/`. Cấu hình nginx ở thư mục khác nên được đưa vào bằng `additional_contexts`.
+- **Lỗi thường gặp:** Lấy cả gốc repository làm context, gửi luôn `.git` và `.env`.
+- **Xem:** `build` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Context càng nhỏ thì build càng nhanh và càng ít thứ có thể lọt vào image."
+
+### 21.6 .dockerignore
+
+- **Là gì:** Danh sách file không được gửi vào build context.
+- **Ở CUN:** viết ngược: chặn tất cả bằng `*`, rồi cho phép từng thứ. Một file `.env` mới tự động bị chặn.
+- **Lỗi thường gặp:** Liệt kê thứ cần chặn, rồi quên file secret được thêm sau này.
+- **Xem:** [backend/.dockerignore](../backend/.dockerignore)
+- **Phỏng vấn:** "Em dùng allowlist, vì quên một dòng thì build hỏng chứ không lộ secret."
+
+### 21.7 Docker Compose
+
+- **Là gì:** Mô tả nhiều container cùng network, volume và secret trong YAML, rồi chạy bằng một lệnh.
+- **Ở CUN:** `compose.yaml` ghép `database.yaml` và `app.yaml`. Khi lập trình chỉ chạy `db`.
+- **Lỗi thường gặp:** Coi Compose là hệ thống production nhiều máy. Nó chỉ quản lý một máy.
+- **Xem:** [compose.yaml](../infrastructure/compose.yaml)
+- **Phỏng vấn:** "Một modular monolith trên một máy chủ thì Compose là đủ, chưa cần Kubernetes."
+
+### 21.8 Docker network
+
+- **Là gì:** Mạng ảo. Chỉ container cùng network mới kết nối được với nhau.
+- **Ở CUN:** `web` nối nginx và backend; `data` nối backend và database. Nginx không tới được database.
+- **Lỗi thường gặp:** Để mọi thứ trong network mặc định, nên thành phần ngoài cùng cũng thấy database.
+- **Xem:** `networks` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Nếu nginx bị chiếm, kẻ tấn công vẫn chưa có đường đến PostgreSQL."
+
+### 21.9 Port publishing và expose
+
+- **Là gì:** `ports` mở cổng trên máy host. `EXPOSE` chỉ là ghi chú trong image, không mở gì cả.
+- **Ở CUN:** `127.0.0.1:8088:8080` cho nginx. Backend không có `ports`, nên máy host không gọi thẳng được.
+- **Lỗi thường gặp:** Viết `5432:5432`. Docker mở cổng trên mọi địa chỉ mạng của máy.
+- **Xem:** `ports` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Container cùng network gọi nhau không cần publish port."
+
+### 21.10 Docker volume
+
+- **Là gì:** Nơi lưu dữ liệu do Docker quản lý, sống lâu hơn container.
+- **Ở CUN:** `db-data` giữ dữ liệu PostgreSQL. `down` giữ nó; `down --volumes` xoá nó.
+- **Lỗi thường gặp:** Coi volume là backup. Lệnh xoá nhầm hoặc hỏng đĩa vẫn làm mất dữ liệu.
+- **Xem:** [database.yaml](../infrastructure/database.yaml)
+- **Phỏng vấn:** "Test của em xoá mọi container, tạo lại rồi đọc đúng dòng dữ liệu cũ."
+
+### 21.11 Bind mount
+
+- **Là gì:** Đưa một thư mục hoặc file của máy host vào container.
+- **Ở CUN:** `db` dùng bind mount cho script khởi tạo. Cấu hình nginx thì được chép vào image, để image tự đủ khi sang máy khác.
+- **Lỗi thường gặp:** Bind mount code vào container production. Khi đó image không còn quyết định thứ gì đang chạy.
+- **Xem:** [database.yaml](../infrastructure/database.yaml)
+- **Phỏng vấn:** "Bind mount tiện khi phát triển; bản phát hành thì mọi thứ nằm trong image."
+
+### 21.12 Container DNS
+
+- **Là gì:** Docker có name server ở `127.0.0.11`, đổi tên service thành địa chỉ IP hiện tại.
+- **Ở CUN:** backend gọi `db`, nginx gọi `backend`. IP có thể đổi khi container được thay, nên nginx hỏi lại nhờ `resolve`.
+- **Lỗi thường gặp:** Dùng `localhost` trong container. Nó chỉ chính container đó.
+- **Xem:** `resolver` trong [nginx.conf](../infrastructure/nginx/nginx.conf)
+- **Phỏng vấn:** "Mặc định nginx chỉ phân giải tên lúc khởi động, nên có thể gọi mãi vào IP cũ."
+
+### 21.13 ENTRYPOINT và CMD
+
+- **Là gì:** `ENTRYPOINT` là chương trình luôn chạy; `CMD` là tham số mặc định, dễ thay.
+- **Ở CUN:** `ENTRYPOINT ["java", …]` dạng mảng, không qua shell, nên Java là process 1.
+- **Lỗi thường gặp:** Viết dạng chuỗi. Shell thành process 1 và có thể không chuyển tín hiệu dừng cho Java.
+- **Xem:** cuối [backend/Dockerfile](../backend/Dockerfile)
+- **Phỏng vấn:** "Nếu buộc phải có script, em kết thúc nó bằng `exec`."
+
+### 21.14 Biến môi trường và secret file
+
+- **Là gì:** Hai cách đưa cấu hình vào container. Biến môi trường hiện trong `docker inspect`; secret file thì không.
+- **Ở CUN:** host và port là biến. Mật khẩu là file trong `/run/secrets`, Spring đọc bằng `configtree`. Backend không nhận mật khẩu của `cun_admin`.
+- **Lỗi thường gặp:** Truyền mật khẩu bằng build `ARG`. Nó nằm lại trong lịch sử image.
+- **Xem:** `secrets` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Cùng một image chạy ở mọi môi trường, chỉ cấu hình bên ngoài khác nhau."
+
+### 21.15 Non-root container
+
+- **Là gì:** Process trong container chạy bằng user thường.
+- **Ở CUN:** backend dùng UID 10001, nginx dùng user `nginx`. File chương trình thuộc root nên ứng dụng không tự sửa mình được.
+- **Lỗi thường gặp:** Cho rằng container đã đủ cách ly nên chạy root cũng được.
+- **Xem:** `USER` trong hai Dockerfile, `cap_drop` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Đó là least privilege: một lỗ hổng trong ứng dụng không cho ngay quyền root."
+
+### 21.16 Nginx
+
+- **Là gì:** Web server nhẹ, phục vụ file tĩnh và chuyển tiếp request.
+- **Ở CUN:** một file cấu hình viết đầy đủ, không sửa file mặc định. Lúc rảnh dùng khoảng 4 MB RAM.
+- **Lỗi thường gặp:** Chép cấu hình trên mạng, rồi không giải thích được từng dòng.
+- **Xem:** [nginx.conf](../infrastructure/nginx/nginx.conf)
+- **Phỏng vấn:** "Nginx là cửa duy nhất, nên routing, cache và log của lớp ngoài nằm ở một chỗ."
+
+### 21.17 Reverse proxy
+
+- **Là gì:** Server đứng trước backend, nhận request thay và chuyển câu trả lời về.
+- **Ở CUN:** `/api` đi tới backend và giữ nguyên path, status, body, cookie. Nginx ghi đè `X-Forwarded-For`, vì ai cũng gửi header giả được.
+- **Lỗi thường gặp:** Tin `X-Forwarded-For` của client. Kẻ tấn công tự chọn IP để vượt rate limit.
+- **Xem:** `location` của `/api` trong [nginx.conf](../infrastructure/nginx/nginx.conf)
+- **Phỏng vấn:** "Trust boundary nằm ở proxy: chỉ giá trị do nginx đặt mới đáng tin, và chỉ nginx gọi được backend."
+
+**Proxy buffering.** Nginx đọc câu trả lời vào bộ đệm rồi mới gửi. Nếu backend đứt giữa chừng, byte đã gửi không thu lại được và status 200 cũng vậy. Nginx chỉ có thể đóng kết nối mà không gửi
+dấu kết thúc, để client biết câu trả lời thiếu.
+
+### 21.18 Static file serving
+
+- **Là gì:** Trả file có sẵn trên đĩa, không chạy code.
+- **Ở CUN:** file trong `/assets/` có hash trong tên nên được cache một năm. `index.html` thì luôn phải hỏi lại, vì nó chứa tên các file mới.
+- **Lỗi thường gặp:** Cache `index.html` lâu. Người dùng kẹt ở bản cũ và gọi những file không còn tồn tại.
+- **Xem:** `location ^~ /assets/` trong [nginx.conf](../infrastructure/nginx/nginx.conf)
+- **Phỏng vấn:** "Nội dung đổi thì tên đổi, nên không cần xoá cache."
+
+### 21.19 SPA fallback
+
+- **Là gì:** Trả `index.html` cho các địa chỉ do JavaScript xử lý.
+- **Ở CUN:** mở thẳng `/status` hoặc F5 vẫn chạy. Nhưng `/missing.js` trả 404, và `/api` không bao giờ rơi vào fallback.
+- **Lỗi thường gặp:** Fallback cho mọi thứ. Trình duyệt nhận HTML thay cho JavaScript và báo `Unexpected token '<'`.
+- **Xem:** `try_files` trong [nginx.conf](../infrastructure/nginx/nginx.conf)
+- **Phỏng vấn:** "Trang không tồn tại vẫn trả 200, React mới hiện not found. Đó là đánh đổi của SPA."
+
+### 21.20 Same-origin architecture
+
+- **Là gì:** Frontend và API có cùng scheme, host và port.
+- **Ở CUN:** cả hai ở `localhost:8088`. Frontend gọi `/api/...`, không cần CORS, và session cookie hoạt động tự nhiên.
+- **Lỗi thường gặp:** Tách hai origin rồi mở CORS `*` cho xong.
+- **Xem:** [ARCHITECTURE](ARCHITECTURE.md#7-deployment)
+- **Phỏng vấn:** "Same origin bớt cấu hình, nhưng không thay CSRF token."
+
+### 21.21 Health check và readiness
+
+- **Là gì:** *Running* là process còn sống. *Healthy* là lệnh kiểm tra thành công. *Ready* là phục vụ được request thật.
+- **Ở CUN:** backend healthy khi `/api/actuator/health` trả 200, tức database cũng trả lời. Nginx healthy chỉ cần trang mở được.
+- **Lỗi thường gặp:** Dùng readiness để khởi động lại container. Database chết thì backend bị restart liên tục mà không giúp gì.
+- **Xem:** `HEALTHCHECK` trong [backend/Dockerfile](../backend/Dockerfile)
+- **Phỏng vấn:** "Compose của em chỉ chờ health, không restart theo nó, nên một endpoint là đủ lúc này."
+
+### 21.22 Startup dependency
+
+- **Là gì:** Thứ tự khởi động giữa các service.
+- **Ở CUN:** backend chờ `db` healthy, vì Flyway cần database. Nginx không chờ backend healthy, vì trang vẫn hữu ích khi API chưa sẵn sàng.
+- **Lỗi thường gặp:** Chỉ dựa vào thứ tự lúc khởi động. Database vẫn có thể mất kết nối sau đó.
+- **Xem:** `depends_on` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "`depends_on` chỉ giúp lúc khởi động; phục hồi về sau là việc của connection pool."
+
+### 21.23 Graceful shutdown
+
+- **Là gì:** Khi nhận tín hiệu dừng, ứng dụng ngừng nhận việc mới và làm xong việc đang dở.
+- **Ở CUN:** Spring chờ tối đa 30 giây, Compose cho 35 giây rồi mới buộc dừng. Exit code 143 nghĩa là dừng theo SIGTERM.
+- **Lỗi thường gặp:** Để thời gian mặc định 10 giây của Docker ngắn hơn thời gian ứng dụng cần.
+- **Xem:** `stop_grace_period` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Kể cả vậy, mất điện vẫn xảy ra, nên checkout phải dựa vào transaction và idempotency."
+
+### 21.24 Quản lý tài nguyên container
+
+- **Là gì:** Giới hạn RAM và CPU, để một container không làm cả máy hết bộ nhớ.
+- **Ở CUN:** backend tối đa 1 GB, heap tối đa một nửa. Phần còn lại cho metaspace, thread và bộ đệm. Lúc rảnh dùng khoảng 225 MB.
+- **Lỗi thường gặp:** Đặt heap bằng đúng giới hạn container. Linux giết process, và log Java không có lỗi nào.
+- **Xem:** `mem_limit` trong [app.yaml](../infrastructure/app.yaml)
+- **Phỏng vấn:** "Con số hiện tại là lúc không tải. M8 mới đo dưới tải rồi điều chỉnh."
+
+### 21.25 Immutable deployment artifact
+
+- **Là gì:** Bản phát hành không bị sửa sau khi build. Muốn đổi thì build bản mới.
+- **Ở CUN:** test chạy trước, image build từ cùng commit. Quay lại bản cũ là chạy lại image cũ, nhưng migration database không tự lùi.
+- **Lỗi thường gặp:** Build lại riêng cho từng môi trường. Bản đã test không phải là bản được chạy.
+- **Xem:** [TESTING_STRATEGY](TESTING_STRATEGY.md#4-implemented-test-suites)
+- **Phỏng vấn:** "Build một lần, chạy ở mọi nơi, chỉ thay cấu hình."
+
+### Bài học từ lần làm này
+
+- **Test đỏ một lần trong chín lần vẫn là lỗi thật.** Sau khi thay backend, đôi khi nginx trả 502 rất lâu. Khi tên `backend` tạm vắng, Docker hỏi tiếp DNS bên ngoài, và nginx chờ câu trả lời
+  đó tới 30 giây. Hai dòng đã sửa: `valid=1s` (không nhớ lâu câu "không có") và `resolver_timeout 2s`. Đo lại 10 lần với IP mới, chậm nhất là 3,4 giây. Tăng thời gian chờ của test thì chỉ che lỗi.
+- **Một trường log sai còn tệ hơn không có.** `$request_completion` từng được dùng để báo câu trả lời bị cắt. Thử thật thì nó vẫn ghi `OK`, nên trường đó đã bị bỏ.
+
+**Tự kiểm tra:** chạy cả hệ thống, dừng `db`, rồi dừng `backend`. Ở mỗi bước, trang còn mở được không, API trả mã nào, và ai tạo ra câu trả lời đó: Spring hay nginx?

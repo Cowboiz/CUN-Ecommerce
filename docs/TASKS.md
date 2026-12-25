@@ -33,11 +33,11 @@ Details, acceptance criteria and commands: [M1_PLAN.md](M1_PLAN.md).
 | M1-05 | Error format, request ID, health | DONE | M1-03 |
 | M1-06 | Module boundary verification | DONE | M1-03 |
 | M1-07 | React skeleton with design tokens | DONE | M1-01, M1-02 |
-| M1-10 | Test infrastructure | IN REVIEW | M1-04, M1-07 |
-| M1-11 | Containers and nginx | TODO | M1-05, M1-10 |
+| M1-10 | Test infrastructure | DONE | M1-04, M1-07 |
+| M1-11 | Containers and nginx | IN REVIEW | M1-05, M1-10 |
 | M1-08 | CI | TODO | M1-06, M1-11 |
 | M1-09 | Clean clone check and M1 report | TODO | M1-08 |
 
 M1-02 was merged on 2026-12-24 as `b34180d` (pull request 1), M1-01 as `8f8acc5` (pull request 2),
 M1-03 as `29b3b9f` (pull request 3), M1-04 as `8d54494` (pull request 4), M1-05 on 2026-12-25 as `81043e8` (pull request 5), M1-06 as `2663a4f` (pull request 6),
-M1-07 as `c96f461` (pull request 7), the baseline of M1-10.
+M1-07 as `c96f461` (pull request 7), M1-10 as `db2a3e3` (pull request 8), the baseline of M1-11.

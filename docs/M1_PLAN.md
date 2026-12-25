@@ -132,7 +132,7 @@ The status page checks the technical path only. It is not a design for a real sc
 | Prerequisites | M1-05, M1-10 |
 | Work | Multi-stage images with non-root users (tests run before, not in the image build: the module test reads `docs/ARCHITECTURE.md`), nginx for static files (unknown paths answer `index.html`, but never under `/api`) and `/api`, health checks, `.dockerignore`, Mailpit deferred to M2 |
 | Accept when | One command starts everything on one origin; the database port is reachable only from this computer; images contain no secrets |
-| Verify | `docker compose -f infrastructure/compose.yaml up -d --build --wait`; `curl.exe -i http://localhost:8088/api/actuator/health` |
+| Verify | `pwsh -File scripts/test-stack.ps1`; `docker compose -f infrastructure/compose.yaml up -d --build --wait`; `curl.exe -i http://localhost:8088/api/actuator/health` |
 | Rollback | `docker compose down` keeps data |
 
 ## CI configuration
@@ -142,7 +142,7 @@ The status page checks the technical path only. It is not a design for a real sc
 | | |
 |---|---|
 | Prerequisites | M1-06, M1-11; GitHub repository approved and pushed |
-| Work | Parallel backend, frontend, secret (with `.gitleaks.toml`), dependency and image jobs; read-only token by default; actions pinned to a commit; Dependabot |
+| Work | Parallel backend, frontend, secret (with `.gitleaks.toml`), dependency and image jobs; the image job starts only after the tests of the same commit; read-only token by default; actions pinned to a commit; Dependabot |
 | Accept when | All gates marked M1 in [TESTING_STRATEGY.md](TESTING_STRATEGY.md#3-quality-gates) run; a deliberate failing test blocks a pull request |
 | Verify | `gh pr checks` |
 | Rollback | Revert the workflow. Do not disable a gate to merge |

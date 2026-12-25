@@ -114,10 +114,16 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 | Fast backend tests | `mvnw test` | Rules, error format, logs, security baseline, module boundaries, and that the guard refuses | No |
 | Full backend build | `mvnw verify` | All of the above, then migrations, roles, privileges and Hibernate on PostgreSQL, formatting, the JAR | Yes; fails without it |
 | Compose setup | `scripts/test-database.ps1` | What Testcontainers cannot show: Compose files, passwords, port, restart, volume, recovery of the packaged JAR, cleanup. Runs the PostgreSQL tests once on that database | Yes |
-| Test of that script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
+| Complete system | `scripts/test-stack.ps1` | Images, nginx, networks, rights, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend | Yes |
+| Test of the database script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
 | Frontend | `npm run test:run` | Contract of the API client, components, routes; broken connections with a real local server | No |
 
-Run the two scripts after a change in `infrastructure/`, a migration, a role or the scripts. Maven Surefire runs the tests without the tag `database`, Maven Failsafe those with it.
+Run the three scripts after a change in `infrastructure/`, a Dockerfile, a migration, a role or the scripts.
+
+**Order for an image:** `mvnw clean verify` and the frontend checks first, then the image build from the same commit, then `test-stack.ps1`. The Dockerfiles run no tests, because PostgreSQL
+tests need Docker and the module test needs `docs/`. CI (M1-08) must make the image job depend on the test jobs.
+
+ Maven Surefire runs the tests without the tag `database`, Maven Failsafe those with it.
 
 ### PostgreSQL in tests
 
@@ -140,6 +146,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Client ignores the status, accepts an object with only `code`, puts text into the message | `client.test.ts`, `StatusPage.test.tsx` |
 | Retry does nothing; old request ID stays; a busy button can be clicked | `StatusPage.test.tsx`, `Button.test.tsx` |
 | Timeout, cancelling or cut connections are not handled | `test/transport` |
+| nginx logs the query string, passes on forged headers, answers missing files with the page; backend has a port, runs as root or gets the administrator password (M1-11) | `test-stack.ps1` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.
@@ -147,7 +154,7 @@ Delete `backend/target/classes` when a file is removed: Maven keeps the old copy
 ### Browser checklist
 
 jsdom has no layout, no real network stack and no screen reader. Until the end-to-end tests of M8, check these by hand or with a temporary script after a change of client, proxy, theme or page.
-Start the database, `mvnw spring-boot:run` and `npm run dev`; repeat the first two with `npm run build` and `npm run preview`.
+Start the database, `mvnw spring-boot:run` and `npm run dev`; repeat the first two with the complete system on <http://localhost:8088>.
 
 1. `/status` shows "Backend đang hoạt động" and a request ID, and the same ID is in the log of the backend.
 2. `/`, an unknown address and reloading `/status` work.

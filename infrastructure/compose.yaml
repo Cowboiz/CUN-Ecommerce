@@ -1,7 +1,7 @@
-# Local development services. Guide: infrastructure/README.md
+# The complete system, or only the database with "up -d --wait db". Guide: infrastructure/README.md
 name: cun
 
 include:
   # Compose also reads .env, which holds the administrator password. The backend never reads that file.
-  - path: database.yaml
+  - path: [database.yaml, app.yaml]
     env_file: .env.backend

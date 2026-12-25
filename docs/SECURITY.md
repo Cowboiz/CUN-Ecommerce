@@ -132,7 +132,7 @@ Since M1-05, for errors and logs:
 - If a request fails after a part of the response is sent, the error is logged and the connection is closed, in controllers as in filters.
   Otherwise the client would take the part for a complete `200`. Two limits: data that is already complete cannot be taken back, and an
   HTTP/1.0 client without `Content-Length` cannot see the difference. The request log still says `200`, because that status was sent;
-  the error line with the same request ID tells the truth. Check the behaviour behind nginx when it is added.
+  the error line with the same request ID tells the truth. nginx passes the broken connection on, for short, chunked and large answers (`scripts/test-stack.ps1`).
 - **Limits.** This protects unexpected errors of HTTP requests. It does not protect: other log statements in CUN's own code; messages that
   libraries log themselves; errors at startup and in threads outside a request; log levels below the default, such as `DEBUG`. Known case for
   M2: Hibernate logs database errors itself, and PostgreSQL quotes values there (`Key (email)=(...) already exists`). Decide on this
@@ -151,5 +151,17 @@ Since M1-04, for the database:
   identifier itself; variables of the shell cannot replace them. A second, unmarked database shows after each run that no test wrote elsewhere. It prevents accidents, not intent: someone
   with the administrator password can mark any database.
 - Compose passes passwords as files, so `docker inspect` and `docker compose config` do not show them.
+
+Since M1-11, for the containers:
+
+- nginx is the only entrance. The backend has no port on the computer, and nginx cannot reach the database. All ports listen on this computer only.
+- **Forwarded headers.** Anybody can send `X-Forwarded-For` and similar headers. nginx replaces or removes all of them, so only its own values reach the backend, and only nginx
+  can reach the backend. The backend does not use them yet. When it does (HTTPS in M9, limits by IP), trust exactly one proxy. A further proxy in front of nginx changes this.
+- Backend and nginx run without root and without Linux capabilities, cannot get new privileges, and cannot change their program files. The file system of nginx is read-only.
+- The backend container receives two passwords as files, never the one of the administrator. No password is a build argument, and `.dockerignore` lets only listed files into a build.
+- Logs of nginx contain no query string, header, cookie or body. Its error log is limited to the level `alert`, because its messages quote the request line. The price: the reason of a
+  502 is not logged, only the status.
+- Static files have `nosniff` and may not be framed. The API keeps the headers of Spring Security and is never cached by nginx.
+- **Not yet:** HTTPS, `Secure` cookies, Content Security Policy, rate limits, scan of the images (M1-08). Do not open this setup to a network.
 
 Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.

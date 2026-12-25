@@ -61,7 +61,16 @@ instead of forcing an older version.
 
 ## Infrastructure
 
-Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit catches email in development (Proposed).
+Docker, Docker Compose and GitHub Actions (Accepted); nginx (required by the brief of M1-11 and by ADR 0003). Mailpit catches email in development (Proposed).
+
+| Base image | Used for |
+|---|---|
+| `eclipse-temurin:21.0.13.1_2-jdk-alpine-3.24`, `...-jre-alpine-3.24` | Build and run the backend; same Java as in development |
+| `node:24.24.0-alpine3.24` | Build the frontend; same version as `.node-version` |
+| `nginx:1.30.9-alpine3.24-slim` | Serve the frontend; stable line. Needs 1.29.3 or later for `add_header_inherit` |
+| `postgres:18.7-alpine3.25` | Database |
+
+Tags name exact versions, never `latest`. Update them together with the versions of the development environment.
 
 ## Compatibility
 

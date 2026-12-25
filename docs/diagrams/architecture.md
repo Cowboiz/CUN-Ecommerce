@@ -75,7 +75,7 @@ sequenceDiagram
     participant D as Domain
     participant P as PostgreSQL
     B->>N: Request with session cookie and CSRF header
-    N->>S: Forward, add request ID
+    N->>S: Forward unchanged
     S->>P: Load session
     alt Not authenticated, no role or bad CSRF token
         S-->>B: 401 or 403 problem response

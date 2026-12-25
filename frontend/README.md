@@ -28,7 +28,10 @@ To see the page connected, start the [database](../infrastructure/README.md) and
 `npm ci` refuses another Node.js major version (`EBADENGINE`): activate the environment.
 
 `/api` is forwarded to `http://localhost:8080` ([vite.config.ts](vite.config.ts)), by `dev` and `preview`. The browser sees one origin, so the backend needs no
-CORS, and cookies work as they will behind nginx.
+CORS, and cookies work as they do behind nginx.
+
+[Dockerfile](Dockerfile) puts `dist/` into an nginx image; the [complete system](../infrastructure/README.md) serves it on <http://localhost:8088>. The build runs the type check, not the
+tests. Never pass a secret to it: everything in `dist/` is public. Vite and Node.js are not in the final image.
 
 ## Structure
 

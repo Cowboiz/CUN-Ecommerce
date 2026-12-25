@@ -21,7 +21,7 @@ CUN-Ecommerce/
 ├── backend/          Spring Boot application (M1)
 ├── frontend/         React application (M1)
 ├── infrastructure/   Compose files, nginx configuration, backup scripts (M1, M9)
-├── scripts/          Development environment activation, tests of the environment and database (M1)
+├── scripts/          Development environment activation, tests of the environment, database and containers (M1)
 ├── docs/             Documentation, adr/, diagrams/
 ├── .github/          CI workflows, pull request template (M1)
 ├── AGENTS.md         Engineering rules for people and agents
@@ -209,6 +209,11 @@ two components and the API client. The rest of this section is planned. [fronten
 | Responsive | Mobile first from 360 px |
 
 ## 7. Deployment
+
+Since M1-11 the three containers run locally ([infrastructure](../infrastructure/README.md)). HTTPS, a public host and backups follow in M9.
+
+- Network `web`: nginx and backend. nginx is the only entrance.
+- Network `data`: backend and database. nginx cannot reach the database.
 
 One Linux host running nginx, backend and PostgreSQL as containers. PostgreSQL is not exposed publicly. Data and images
 use persistent volumes. HTTPS is required for secure cookies and the VNPay IPN. Deploying a new version causes a short
