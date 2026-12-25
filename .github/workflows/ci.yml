@@ -40,6 +40,8 @@ jobs:
       - name: Build, formatting, all tests and package
         working-directory: backend
         run: ./mvnw -B -ntp clean verify
+        env:
+          DOCKER_HOST: tcp://127.0.0.1:1
       - name: No test is missing
         run: |
           pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 133
@@ -79,7 +81,7 @@ jobs:
         with:
           persist-credentials: false
           # The whole history: a secret that was deleted later is still public.
-          fetch-depth: 1
+          fetch-depth: 0
       - run: bash .github/scripts/install-tool.sh gitleaks
       - run: bash .github/scripts/scan-secrets.sh
 
@@ -105,7 +107,7 @@ jobs:
         run: ./mvnw -B -ntp dependency:tree dependency:copy-dependencies -DoutputDirectory=target/all-dependencies
       # Both run, even when the first one finds something.
       - name: Maven dependencies
-        run: bash .github/scripts/scan-vulnerabilities.sh rootfs backend/target/all-dependencies org.springframework.boot:spring-boot,org.postgresql:postgresql,org.testcontainers:testcontainers
+        run: bash .github/scripts/scan-vulnerabilities.sh rootfs backend/target/all-dependencies org.springframework.boot:spring-boot,org.postgresql:postgresql,org.testcontainers:testcontainers .github/trivy/test-libraries.yaml
       - name: npm dependencies
         if: ${{ !cancelled() }}
         run: bash .github/scripts/scan-vulnerabilities.sh fs frontend/package-lock.json react,vite,vitest

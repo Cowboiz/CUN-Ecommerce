@@ -18,7 +18,7 @@ services:
       - db_app_password
     ports:
       # Reachable from this computer only.
-      - "0.0.0.0:${CUN_DB_PORT:-5432}:5432"
+      - "127.0.0.1:${CUN_DB_PORT:-5432}:5432"
     volumes:
       # Since PostgreSQL 18 the image expects the volume here, not in /var/lib/postgresql/data.
       - db-data:/var/lib/postgresql
