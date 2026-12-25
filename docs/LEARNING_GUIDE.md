@@ -779,7 +779,7 @@ Mục này dùng code thật trong [frontend/](../frontend/README.md). Chỗ nà
 ### 19.15 RFC 9457 ở frontend
 
 - **Là gì:** Dạng JSON chung cho lỗi. Frontend quyết định theo `code`, không theo câu chữ.
-- **Ở CUN:** `ApiError` giữ `kind`, `status`, `code`, `requestId` và **không** giữ nội dung phản hồi. Health là ngoại lệ: 503 với `{"status":"DOWN"}` là câu trả lời bình thường.
+- **Ở CUN:** `ApiError` giữ `kind`, `status`, `code`, `requestId` và **không** giữ nội dung phản hồi. Health là ngoại lệ: 503 với `{"status":"DOWN"}` là câu trả lời bình thường, còn 503 với `UP` là phản hồi sai hợp đồng.
 - **Lỗi thường gặp:** `response.json()` ngay lập tức. Nếu proxy trả HTML thì lỗi parse che mất lỗi thật. `fetch` cũng **không** báo lỗi khi gặp 500.
 - **Xem:** [client.ts](../frontend/src/shared/api/client.ts), mục 17
 - **Phỏng vấn:** "Em phân ba loại: không tới được, lỗi đúng định dạng, và phản hồi sai hợp đồng."
@@ -823,5 +823,16 @@ Mục này dùng code thật trong [frontend/](../frontend/README.md). Chỗ nà
 - **Lỗi thường gặp:** Đặt secret vào biến `VITE_...`. Mọi thứ trong `dist/` đều công khai. Cũng đừng cache lâu `index.html`, vì nó trỏ tới tên file mới.
 - **Xem:** [frontend/README.md](../frontend/README.md)
 - **Phỏng vấn:** "Frontend không giữ được bí mật. Cái gì bí mật phải ở backend."
+
+### Kiểm tra phản hồi khi chạy (M1-07, sau review)
+
+Bản đầu tiên của `client.ts` coi mọi object có `code` là lỗi hợp lệ, đưa `code` vào message, và báo "đang hoạt động" khi nhận **503 cùng `UP`**. TypeScript không cảnh báo gì.
+
+- **Type safety khác runtime validation thế nào?** TypeScript kiểm tra code của mình lúc viết, rồi bị xoá. Runtime validation kiểm tra dữ liệu thật lúc chạy. Dữ liệu từ mạng vào là `unknown`; chỉ hàm kiểm tra mới được đổi nó thành kiểu cụ thể.
+- **Vì sao không tin response chỉ vì nó là JSON?** JSON chỉ nói về cú pháp. Proxy, bản backend cũ hay một lỗi lập trình đều có thể trả JSON đúng cú pháp mà sai ý nghĩa. Vì thế CUN kiểm tra cả `Content-Type`, đủ trường, và định dạng của `code`.
+- **Vì sao kiểm tra cả HTTP status và body?** Chúng do hai nơi khác nhau ghi ra, và proxy có thể đổi status. Khi chúng mâu thuẫn, không biết bên nào đúng, nên kết quả là "không như mong đợi" chứ không chọn một bên.
+- **Bảo vệ thông tin nhạy cảm thế nào?** `ApiError` có message cố định và chỉ giữ giá trị đã kiểm tra. Đừng gắn body hay `detail` vào lỗi "để dễ debug": lỗi đi vào console, công cụ theo dõi lỗi và ảnh chụp màn hình. Muốn debug thì dùng request ID để tìm trong log của backend.
+- **Lỗi thường gặp:** kiểm tra quá chặt đến mức `code` nghiệp vụ mới cũng bị từ chối. CUN kiểm tra **định dạng** của `code`, không kiểm tra danh sách.
+- **Phỏng vấn:** "TypeScript bảo vệ em khỏi lỗi của em. Runtime validation bảo vệ em khỏi dữ liệu của người khác."
 
 **Tự kiểm tra:** tắt PostgreSQL rồi bấm "Kiểm tra lại"; sau đó tắt cả backend và bấm lần nữa. Vì sao hai thông báo khác nhau, dù cả hai lần trình duyệt đều nhận mã 5xx? Dòng code nào quyết định?

@@ -4,7 +4,7 @@
 |---|---|
 | Black, red and neutral palette, token baseline, type and component guidelines | Accepted by the owner, 2026-12-24 |
 | Added tokens and usage limits from the contrast check (marked ＋), Inter | Accepted by the owner, 2026-12-25 |
-| Values marked ◇, needed for the implementation in M1-07 | Proposed |
+| Values marked ◇, added for the implementation in M1-07 | Accepted by the owner, 2026-12-25 |
 | Contrast ratios in this file | Verified by calculation (WCAG formula) |
 | Tokens in code | Implemented in M1-07: [theme.css](../frontend/src/shared/theme/theme.css) |
 | Appearance of real components | Button and status message exist; others are validated in M2–M3 |

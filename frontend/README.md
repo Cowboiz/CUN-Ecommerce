@@ -52,15 +52,20 @@ Use the token classes: `bg-surface`, `text-text-muted`, `text-h1`, `p-4`, `min-h
 
 ## Calling the backend
 
-`getJson` in [client.ts](src/shared/api/client.ts) checks the body with a function that you pass, and throws an `ApiError`:
+`getJson` in [client.ts](src/shared/api/client.ts) accepts only `application/json` and checks the body with a function that you pass, together with the HTTP status if it
+matters. Otherwise it throws an `ApiError`:
 
 | `kind` | Meaning | Tell the user |
 |---|---|---|
 | `unreachable` | No answer: network, 10 seconds without a result, connection cut, or a proxy that found no backend | Check the connection and try again |
-| `problem` | An answer in the [error format](../docs/API_CONTRACT.md#errors); decide by `code` | Text for that code |
-| `invalid` | An answer that breaks the contract, for example HTML | Something unexpected happened, with the request ID |
+| `problem` | A complete error in the [error format](../docs/API_CONTRACT.md#errors); decide by `code` | Text for that code, or a general one if the code is unknown |
+| `invalid` | An answer that breaks the contract, for example HTML, or a status that contradicts the body | Something unexpected happened, with the request ID |
 
-The error never holds the response body. Do not log bodies, and do not store tokens: the session will be an `HttpOnly` cookie.
+A `problem` needs the media type `application/problem+json`, the members of the contract, the same status in body and response, the same request ID in body and header, and
+a code in capitals (`OUT_OF_STOCK`). A new business code needs no change in the client. On a good answer, a missing or malformed request ID is only left out:
+it helps to find log lines and does not decide whether the data is right.
+
+The error holds only the status, code and request ID after these checks. Its message is fixed. Do not log bodies, and do not store tokens: the session will be an `HttpOnly` cookie.
 Requests that change data, with the CSRF header, come with the login in M2.
 
 Use it through TanStack Query, as in [health.ts](src/features/status/api/health.ts). No automated tests exist yet; they start with M1-10.

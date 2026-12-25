@@ -1,5 +1,9 @@
 const TIMEOUT_MS = 10_000;
 
+// Formats of docs/API_CONTRACT.md. New business codes need no change here.
+const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
+
 /**
  * - `unreachable`: no answer from the backend (network, timeout, or a proxy that could not reach it)
  * - `problem`: the backend refused or failed, in the error format of docs/API_CONTRACT.md
@@ -14,7 +18,10 @@ interface ApiErrorDetails {
   requestId?: string | undefined;
 }
 
-/** Never contains the response body, because error objects end up in logs and on screens. */
+/**
+ * Holds only checked values, never the body or a text of the server, because error objects end up in logs and on
+ * screens. The message is fixed for the same reason: even a well-formed code is chosen by the other side.
+ */
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly status: number | undefined;
@@ -22,7 +29,7 @@ export class ApiError extends Error {
   readonly requestId: string | undefined;
 
   constructor(kind: ApiErrorKind, { status, code, requestId }: ApiErrorDetails = {}) {
-    super(`API request failed: ${code ?? kind}`);
+    super(`API request failed: ${kind}`);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
@@ -37,8 +44,8 @@ export interface ApiResponse<T> {
 }
 
 interface GetOptions<T> {
-  /** Checks the body and returns it typed, or undefined if it has another shape. */
-  parse: (body: unknown) => T | undefined;
+  /** Checks the body, together with the status if it matters. Returns it typed, or undefined if it is not as agreed. */
+  parse: (body: unknown, status: number) => T | undefined;
   /** Statuses other than 2xx whose body is a normal answer. */
   alsoAccept?: readonly number[];
   signal?: AbortSignal;
@@ -67,21 +74,44 @@ export async function getJson<T>(
   }
 
   const { status } = response;
-  const requestId = response.headers.get('X-Request-ID') ?? undefined;
-  const body = parseJson(text);
+  const mediaType = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase();
+  const sentId = response.headers.get('X-Request-ID');
+  const requestId = sentId !== null && REQUEST_ID.test(sentId) ? sentId : undefined;
 
-  if (response.ok || alsoAccept.includes(status)) {
-    const data = parse(body);
+  if (mediaType === 'application/json' && (response.ok || alsoAccept.includes(status))) {
+    const data = parse(parseJson(text), status);
     if (data !== undefined) return { data, requestId };
   }
-  if (isRecord(body) && typeof body.code === 'string') {
-    throw new ApiError('problem', { status, code: body.code, requestId });
+  if (mediaType === 'application/problem+json') {
+    const code = readProblemCode(parseJson(text), status, requestId);
+    if (code !== undefined) throw new ApiError('problem', { status, code, requestId });
   }
   // The backend puts a request ID on every answer. A 5xx without one comes from the proxy in front of it.
-  if (status >= 500 && requestId === undefined) {
+  if (status >= 500 && sentId === null) {
     throw new ApiError('unreachable', { status });
   }
   throw new ApiError('invalid', { status, requestId });
+}
+
+/** Returns the code if the body is a complete error of the contract and agrees with the status and the header. */
+function readProblemCode(
+  body: unknown,
+  status: number,
+  requestId: string | undefined,
+): string | undefined {
+  const valid =
+    isRecord(body) &&
+    status >= 400 &&
+    body.status === status &&
+    requestId !== undefined &&
+    body.requestId === requestId &&
+    typeof body.type === 'string' &&
+    typeof body.title === 'string' &&
+    typeof body.instance === 'string' &&
+    // Absent for a status without its own code.
+    (body.detail === undefined || body.detail === null || typeof body.detail === 'string');
+  if (!valid) return undefined;
+  return typeof body.code === 'string' && ERROR_CODE.test(body.code) ? body.code : undefined;
 }
 
 function parseJson(text: string): unknown {
