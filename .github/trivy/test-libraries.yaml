@@ -1,0 +1,17 @@
+# Accepted vulnerabilities of libraries that only the backend tests use. Rules: docs/TESTING_STRATEGY.md#vulnerabilities
+# Every entry needs a reason and an end date. After that date CI fails again.
+vulnerabilities:
+  # docker-java, brought by Testcontainers, contains its own copy of Apache HttpClient. It talks only to the Docker Engine of
+  # the same computer, without TLS, and is not part of the application. No release has a fix yet (3.7.1 is the latest).
+  - id: CVE-2026-71290
+    paths: [docker-java-transport-zerodep-3.7.1.jar]
+    expired_at: 2027-03-31
+    statement: Test only. Needs a TLS connection to a false server.
+  - id: CVE-2026-54399
+    paths: [docker-java-transport-zerodep-3.7.1.jar]
+    expired_at: 2027-03-31
+    statement: Test only. Needs a hostile server.
+  - id: CVE-2026-54428
+    paths: [docker-java-transport-zerodep-3.7.1.jar]
+    expired_at: 2027-03-31
+    statement: Test only. Needs a hostile server that speaks HTTP/2.

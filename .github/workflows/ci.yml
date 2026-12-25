@@ -1,0 +1,183 @@
+# Checks every pull request. It publishes and deploys nothing. Guide: docs/DEVELOPMENT_WORKFLOW.md#ci
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Reading the code is all that any job needs. There are no repository secrets.
+permissions:
+  contents: read
+
+# A new push makes the older run of the same pull request useless. Runs of main always finish.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Named explicitly, GitHub adds "-e -o pipefail".
+    shell: bash
+
+# Actions are pinned to a commit, because a tag can be moved. Only actions of GitHub itself are used.
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Docker is available
+        run: docker version
+      - name: Build, formatting, all tests and package
+        working-directory: backend
+        run: ./mvnw -B -ntp clean verify
+      - name: No test is missing
+        run: |
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 133
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 69
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run test:run -- --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/vitest.xml"
+      - name: No test is missing
+        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/vitest.xml" -Minimum 83
+      - run: npm run build
+
+  secrets:
+    name: Secrets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The whole history: a secret that was deleted later is still public.
+          fetch-depth: 0
+      - run: bash .github/scripts/install-tool.sh gitleaks
+      - run: bash .github/scripts/scan-secrets.sh
+
+  dependencies:
+    name: Dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          # The job "Backend" downloads more and fills the cache.
+          cache-read-only: true
+      - run: bash .github/scripts/install-tool.sh trivy
+      # Maven itself decides the versions, also those of test libraries. The tree shows who brings a transitive one.
+      - name: Collect the Maven dependencies
+        working-directory: backend
+        run: ./mvnw -B -ntp dependency:tree dependency:copy-dependencies -DoutputDirectory=target/all-dependencies
+      # Both run, even when the first one finds something.
+      - name: Maven dependencies
+        run: bash .github/scripts/scan-vulnerabilities.sh rootfs backend/target/all-dependencies org.springframework.boot:spring-boot,org.postgresql:postgresql,org.testcontainers:testcontainers .github/trivy/test-libraries.yaml
+      - name: npm dependencies
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/scan-vulnerabilities.sh fs frontend/package-lock.json react,vite,vitest
+
+  database:
+    name: Database infrastructure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-read-only: true
+      - run: pwsh -File scripts/test-database.ps1
+      - run: pwsh -File scripts/test-database-failures.ps1
+
+  # The two jobs below build images. They start only after the tests of the same commit.
+  images:
+    name: Images
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/install-tool.sh trivy
+      - name: Build with the approved Compose files
+        run: |
+          # Compose reads this file. The build needs no password.
+          cp infrastructure/.env.backend.example infrastructure/.env.backend
+          docker compose -p cun-ci -f infrastructure/compose.yaml build
+          docker compose -p cun-ci -f infrastructure/compose.yaml pull db
+          echo "DATABASE_IMAGE=$(docker compose -p cun-ci -f infrastructure/compose.yaml config --format json | jq -er .services.db.image)" >> "$GITHUB_ENV"
+      - name: Backend image
+        run: bash .github/scripts/scan-vulnerabilities.sh image cun-ci-backend busybox,org.springframework.boot:spring-boot,org.postgresql:postgresql
+      - name: Frontend image
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/scan-vulnerabilities.sh image cun-ci-web busybox,nginx
+      - name: PostgreSQL image
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/scan-vulnerabilities.sh image "$DATABASE_IMAGE" busybox,stdlib .github/trivy/postgres-image.yaml
+
+  system:
+    name: Complete system
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: pwsh -File scripts/test-stack.ps1
+      - run: pwsh -File scripts/test-stack-failures.ps1
+
+  # The only check that the rules of main need to require. GitHub accepts a skipped check as passed, so the jobs above are
+  # not enough: "Images" is skipped when "Backend" fails.
+  gate:
+    name: CI gate
+    if: always()
+    needs: [backend, frontend, secrets, dependencies, database, images, system]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.value.result)  \(.key)"' <<< "$NEEDS"
+          jq -e 'length == 7 and all(.[]; .result == "success")' <<< "$NEEDS" > /dev/null
