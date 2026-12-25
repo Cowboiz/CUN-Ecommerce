@@ -1,0 +1,54 @@
+# Included by compose.yaml together with database.yaml. Do not start this file directly.
+x-application: &application
+  # As the database: does not start together with Docker Desktop. A wrong setting stops the container instead of repeating it.
+  restart: "no"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  backend:
+    <<: *application
+    build: ../backend
+    environment:
+      CUN_DB_HOST: db
+      CUN_DB_PORT: 5432
+      # Every file in this folder becomes a setting with the name of the file.
+      SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+    # Not the administrator password.
+    secrets:
+      - source: db_migration_password
+        target: CUN_DB_MIGRATION_PASSWORD
+      - source: db_app_password
+        target: CUN_DB_APP_PASSWORD
+    networks: [data, web]
+    # No "ports": only nginx can reach it.
+    depends_on:
+      db:
+        condition: service_healthy
+    # Half of it is for the Java heap (backend/Dockerfile).
+    mem_limit: 1g
+    # Spring Boot finishes running requests for up to 30 seconds.
+    stop_grace_period: 35s
+
+  web:
+    <<: *application
+    build:
+      context: ../frontend
+      additional_contexts:
+        nginx: ./nginx
+    ports:
+      # Reachable from this computer only.
+      - "127.0.0.1:${CUN_WEB_PORT:-8088}:8080"
+    # Cannot reach the database.
+    networks: [web]
+    # Only the order. The page also works while the backend is not ready.
+    depends_on: [backend]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    mem_limit: 128m
+
+networks:
+  web:

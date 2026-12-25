@@ -27,27 +27,8 @@ $results = [Collections.Generic.List[bool]]::new()
 $expectedChecks = $Part -eq 'All' ? 18 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $app = $null
+. "$PSScriptRoot/test-support.ps1"
 
-function Hide-Secret([string] $Text) {
-    foreach ($secret in $secrets) { $Text = $Text.Replace($secret, '***') }
-    $Text
-}
-function Add-Check([string] $Name, [bool] $Passed, [string] $Detail) {
-    $results.Add($Passed)
-    Write-Host "$($Passed ? 'PASS' : 'FAIL')  $Name"
-    if (-not $Passed -and $Detail) { Write-Host "      $(Hide-Secret $Detail)" }
-}
-# Runs Docker and stops the test when the command fails, so that no later check can pass by accident.
-function Invoke-Docker {
-    $output = docker @args 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "'docker $args' failed with exit code $LASTEXITCODE. $output" }
-    $output.Trim()
-}
-function Invoke-Compose { Invoke-Docker compose -p $project -f "$infrastructure/compose.yaml" @args }
-function Invoke-Sql([string] $Role, [string] $Sql, [string] $Database = 'cun') {
-    $command = "PGPASSWORD=`$(cat /run/secrets/db_$($Role)_password) psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U cun_$Role -d `"`$2`" -qAtc `"`$1`""
-    Invoke-Compose exec -T db bash -c $command _ $Sql $Database
-}
 # Content and write statements of a database, to prove later that nobody changed it. The log also shows statements that
 # failed or were undone, which the content does not.
 function Get-WriteCount { [regex]::Matches((Invoke-Compose logs db), 'LOG:  (statement|execute [^:]*): ').Count }
@@ -67,12 +48,6 @@ function Test-Unchanged($Fingerprint) {
     $null = Invoke-Sql admin "ALTER DATABASE $($Fingerprint.Database) RESET log_statement" postgres
     $same -and $logged -and (Get-WriteCount) -eq $Fingerprint.Writes + 1
 }
-# Everything that Docker knows by the label of this project, also after a failed cleanup.
-function Get-ProjectResource {
-    $label = "label=com.docker.compose.project=$project"
-    @(Invoke-Docker ps -aq --filter $label) + @(Invoke-Docker volume ls -q --filter $label) + @(Invoke-Docker network ls -q --filter $label) |
-        Where-Object { $_ }
-}
 # Identity and state of the database container and its volume. Stops when they are not exactly the expected ones.
 function Get-Database([string] $ExpectedState = 'running') {
     $ids = @((Invoke-Compose ps -aq --no-trunc db) -split '\s+' | Where-Object { $_ })
@@ -88,29 +63,11 @@ function Get-Database([string] $ExpectedState = 'running') {
         VolumeCreatedAt = Invoke-Docker volume inspect --format '{{.CreatedAt}}' $volume
     }
 }
-# An empty variable would still win over the settings files, so a variable without a value is removed.
-function Set-EnvironmentValue([string] $Name, [string] $Value) {
-    if ($Value) { Set-Item "Env:$Name" $Value } else { Remove-Item "Env:$Name" -ErrorAction Ignore }
-}
-# Outside the range from which the operating system gives ports to other programs, so nobody takes it before it is used.
-function Get-FreePort {
-    foreach ($attempt in 1..50) {
-        $port = Get-Random -Minimum 20000 -Maximum 32000
-        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $port)
-        try { $listener.Start(); return $port } catch [Net.Sockets.SocketException] { } finally { $listener.Stop() }
-    }
-    throw 'No free port found.'
-}
 function Set-AppPassword([string] $Password) {
     $file = "$infrastructure/.env.backend"
     (Get-Content $file) -replace '^CUN_DB_APP_PASSWORD=.*', "CUN_DB_APP_PASSWORD=$Password" | Set-Content -Encoding ascii $file
 }
 function Get-Health { (curl.exe -s -m 15 -w ' %{http_code}' "http://localhost:$appPort/api/actuator/health") -join '' }
-function Wait-Until([scriptblock] $Condition, [int] $Seconds = 30) {
-    $end = (Get-Date).AddSeconds($Seconds)
-    while ((Get-Date) -lt $end) { if (& $Condition) { return $true }; Start-Sleep -Milliseconds 300 }
-    $false
-}
 # Compares the reports of this run with the test classes tagged "database". Returns what is wrong, or nothing.
 function Get-TestProblem {
     $sources = @(Get-ChildItem "$root/backend/src/test/java" -Recurse -Filter *.java | Where-Object { Select-String $_ -Pattern '^@Tag\("database"\)' -Quiet })
@@ -130,8 +87,7 @@ function Get-TestProblem {
 }
 
 # Variables of this window would win over the settings files.
-$names = @('CUN_DB_ADMIN_PASSWORD', 'CUN_DB_MIGRATION_PASSWORD', 'CUN_DB_APP_PASSWORD', 'CUN_DB_PORT', 'CUN_DB_HOST', 'CUN_TEST_DATABASE_ID', 'SERVER_PORT') +
-    @((Get-ChildItem Env:).Name -like 'SPRING_*')
+$names = Get-SettingName
 $before = @{}
 foreach ($name in $names) { $before[$name] = [Environment]::GetEnvironmentVariable($name); Set-EnvironmentValue $name }
 
@@ -139,11 +95,7 @@ Write-Host "Project $project"
 try {
     $null = New-Item -ItemType Directory $infrastructure
     Copy-Item "$root/infrastructure/*.yaml", "$root/infrastructure/postgres" $infrastructure -Recurse
-    foreach ($file in '.env', '.env.backend') {
-        Get-Content "$root/infrastructure/$file.example" | ForEach-Object {
-            if ($_ -match '_PASSWORD=$') { $secrets.Add([guid]::NewGuid().ToString('N')); $_ + $secrets[-1] } else { $_ -replace '^CUN_DB_PORT=.*', "CUN_DB_PORT=$(Get-FreePort)" }
-        } | Set-Content -Encoding ascii "$infrastructure/$file"
-    }
+    New-Settings
     $admin = Get-Content -Raw "$infrastructure/.env"
     $backend = ConvertFrom-StringData ((Get-Content "$infrastructure/.env.backend" | Where-Object { $_ -notmatch '^#' }) -join "`n")
     Add-Check 'administrator password is only in the file that the backend does not read' `
@@ -153,14 +105,14 @@ try {
     Add-Check 'Compose file is valid and shows no password' ((Hide-Secret $config) -ceq $config) $config
 
     Set-AppPassword 'short'
-    $null = Invoke-Compose up -d
+    $null = Invoke-Compose up -d db
     $refused = Wait-Until { (Invoke-Compose logs db) -match 'CUN_DB_APP_PASSWORD needs at least 16' }
     $logs = Invoke-Compose logs db
     Add-Check 'weak password is refused before the volume is initialised' ($refused -and $logs -notmatch 'initdb') $logs
     Set-AppPassword $backend.CUN_DB_APP_PASSWORD
 
     # Compose does not notice that only the value of a secret changed.
-    try { $null = Invoke-Compose up -d --wait --force-recreate; $first = Get-Database }
+    try { $null = Invoke-Compose up -d --wait --force-recreate db; $first = Get-Database }
     catch { throw "$_`n$(Invoke-Compose logs db)" }
     Add-Check 'PostgreSQL starts and becomes healthy' $true
     $published = Invoke-Compose port db 5432
@@ -204,7 +156,7 @@ try {
 
     $null = Invoke-Sql migration "CREATE TABLE probe AS SELECT 'kept' AS value"
     $null = Invoke-Compose restart db
-    $null = Invoke-Compose up -d --wait
+    $null = Invoke-Compose up -d --wait db
     $restarted = Get-Database
     $value = Invoke-Sql migration 'SELECT value FROM probe'
     Add-Check 'data survives a restart of the same container' `
@@ -212,7 +164,7 @@ try {
 
     $null = Invoke-Compose down
     if (Invoke-Docker ps -aq --no-trunc --filter "id=$($first.Id)") { throw 'The old container still exists.' }
-    $null = Invoke-Compose up -d --wait
+    $null = Invoke-Compose up -d --wait db
     $recreated = Get-Database
     $value = Invoke-Sql migration 'SELECT value FROM probe'
     Add-Check 'data survives in the same volume with a new container' `
@@ -241,7 +193,7 @@ try {
 
         $secrets.Add([guid]::NewGuid().ToString('N'))
         Set-AppPassword $secrets[-1]
-        $null = Invoke-Compose up -d --force-recreate
+        $null = Invoke-Compose up -d --force-recreate db
         $detected = Wait-Until { (Invoke-Compose logs db) -match 'password authentication failed for user "cun_app"' }
         Add-Check 'password that differs from the volume is detected' $detected
 

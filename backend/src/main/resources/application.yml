@@ -53,6 +53,7 @@ management:
       # The public answer is only the status. Never add details here.
       show-details: never
       show-components: never
-      # Liveness and readiness are added when containers need them (M1-11).
+      # Compose only waits for this one answer and never restarts a container because of it. Separate liveness and
+      # readiness are needed when something does.
       probes:
         enabled: false
