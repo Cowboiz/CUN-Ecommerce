@@ -73,6 +73,7 @@ CI runs on Linux with fresh computers of GitHub, without your settings files, ca
 **When a check is red:** open the failing job, then the first failing step; its last lines name the reason. Run the same command locally. "Images" and "Complete system" are *skipped* when the tests fail: repair
 the tests first. If a download failed, "Re-run failed jobs" is right. If a test fails only sometimes, find the reason instead of repeating it.
 
+- "Dependencies" or "Images" can become red without a change of yours: a vulnerability was published or an exception ended. Follow the [policy](TESTING_STRATEGY.md#vulnerabilities).
 - Raise the minimum numbers of tests in `ci.yml` when you add tests.
 - An action needs a commit, not a tag. Prefer the own actions of GitHub, and use a script for the rest.
 - Gitleaks decides. Secretlint is **not** in CI: it needs another package tree and found nothing more so far. GitHub itself also refuses pushes with known tokens.

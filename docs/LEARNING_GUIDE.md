@@ -1472,5 +1472,7 @@ Mục này dùng file thật: [ci.yml](../.github/workflows/ci.yml), [.github/sc
 
 - **Công cụ quét cũng có thể hỏng.** Lần đầu Trivy đọc `pom.xml`, Maven Central trả lỗi 429 vì quá nhiều yêu cầu. Quét các file JAR mà Maven đã tải thì ổn định hơn, và đúng phiên bản thật.
 - **Ngoại lệ phải hẹp và có hạn.** Trivy chấp nhận ngoại lệ không có ngày hết hạn, và bỏ qua tên trường viết sai. Script của CUN tự đếm và báo lỗi trong cả hai trường hợp.
+- **Phép thử lỗi cũng phải được kiểm tra.** Để giả "không có Docker", lần đầu đặt `DOCKER_HOST` sai. Job vẫn xanh, vì Testcontainers tự tìm lại Docker mặc định và chạy đủ 69 test. Phải dừng hẳn Docker thì mới
+  chứng minh được là build đỏ.
 
 **Tự kiểm tra:** `Backend` đỏ thì `Images` hiện trạng thái gì, và vì sao chỉ bắt buộc `Images` thì PR vẫn merge được?
