@@ -67,7 +67,7 @@ try {
         if ($output -match '(?m)^Project (cun-test-[0-9a-f]{32})\s*$') {
             $null = & $using:docker compose -p $Matches[1] down --volumes 2>&1
             $removed = $LASTEXITCODE -eq 0
-            Remove-Item -Recurse -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) $Matches[1]) -ErrorAction Ignore
+            Remove-Item -Recurse -Force -LiteralPath (Join-Path ([IO.Path]::GetTempPath()) $Matches[1]) -ErrorAction Ignore
         }
         # Also after a failed test nothing may remain, unless the cleanup itself is broken.
         $cleaned = $case.MustNotPass -eq $using:cleanup -or $output.Contains("PASS  $using:cleanup")

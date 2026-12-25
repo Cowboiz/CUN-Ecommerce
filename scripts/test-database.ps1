@@ -27,6 +27,7 @@ $results = [Collections.Generic.List[bool]]::new()
 $expectedChecks = $Part -eq 'All' ? 18 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $app = $null
+$mvnw = $IsWindows ? './mvnw.cmd' : './mvnw'
 . "$PSScriptRoot/test-support.ps1"
 
 # Content and write statements of a database, to prove later that nobody changed it. The log also shows statements that
@@ -67,7 +68,7 @@ function Set-AppPassword([string] $Password) {
     $file = "$infrastructure/.env.backend"
     (Get-Content $file) -replace '^CUN_DB_APP_PASSWORD=.*', "CUN_DB_APP_PASSWORD=$Password" | Set-Content -Encoding ascii $file
 }
-function Get-Health { (curl.exe -s -m 15 -w ' %{http_code}' "http://localhost:$appPort/api/actuator/health") -join '' }
+function Get-Health { (& $curl -s -m 15 -w ' %{http_code}' "http://localhost:$appPort/api/actuator/health") -join '' }
 # Compares the reports of this run with the test classes tagged "database". Returns what is wrong, or nothing.
 function Get-TestProblem {
     $sources = @(Get-ChildItem "$root/backend/src/test/java" -Recurse -Filter *.java | Where-Object { Select-String $_ -Pattern '^@Tag\("database"\)' -Quiet })
@@ -127,7 +128,7 @@ try {
         # At this point the database is as ordinary as the development database: without a mark and not yet migrated.
         $ordinary = Get-Fingerprint cun
         Push-Location "$root/backend"
-        try { ./mvnw.cmd -B -ntp -Pdatabase verify *> "$work/direct.log"; $code = $LASTEXITCODE } finally { Pop-Location }
+        try { & $mvnw -B -ntp -Pdatabase verify *> "$work/direct.log"; $code = $LASTEXITCODE } finally { Pop-Location }
         $refused = Select-String "$reportFolder/TEST-*.DatabaseFoundationTests.xml" -Pattern 'Database test refused: CUN_TEST_DATABASE_ID is missing' -Quiet
         $unchanged = Test-Unchanged $ordinary
         Add-Check 'Maven without this script is refused and changes nothing' ($code -ne 0 -and $refused -and $unchanged) `
@@ -146,7 +147,7 @@ try {
         if (Test-Path $reportFolder) { Remove-Item "$reportFolder/TEST-*.xml" }
         $testCount = 0
         Push-Location "$root/backend"
-        try { ./mvnw.cmd -B -ntp -Pdatabase verify *> "$work/maven.log"; $code = $LASTEXITCODE } finally { Pop-Location }
+        try { & $mvnw -B -ntp -Pdatabase verify *> "$work/maven.log"; $code = $LASTEXITCODE } finally { Pop-Location }
         $problems = @(Get-TestProblem)
         if ($code -ne 0) { $problems += @("Maven: exit code $code.") + (Select-String "$work/maven.log" -Pattern '\[ERROR\]' | Select-Object -First 15 | ForEach-Object Line) }
         Add-Check "migration, privilege and Hibernate tests ($testCount run)" (-not $problems) ($problems -join "`n      ")
@@ -173,7 +174,7 @@ try {
     if ($Part -eq 'All') {
         $jar = Get-ChildItem "$root/backend/target/cun-backend-*.jar" | Select-Object -First 1
         $appPort = $env:SERVER_PORT = Get-FreePort
-        $app = Start-Process (Join-Path $env:JAVA_HOME 'bin/java.exe') -ArgumentList '-Xmx256m', '-jar', "`"$jar`"" -PassThru -NoNewWindow `
+        $app = Start-Process (Join-Path $env:JAVA_HOME ($IsWindows ? 'bin/java.exe' : 'bin/java')) -ArgumentList '-Xmx256m', '-jar', "`"$jar`"" -PassThru -NoNewWindow `
             -RedirectStandardOutput "$work/app.log" -RedirectStandardError "$work/app.err"
         # The variables would win over the files that the next steps change.
         foreach ($name in $names) { Set-EnvironmentValue $name }
@@ -211,11 +212,11 @@ finally {
     Add-Check 'cleanup removed everything this test created' (-not $problem -and -not $left) `
         "Left: $left. Remove it with: docker compose -p $project down --volumes`n      $problem"
     foreach ($name in $names) { Set-EnvironmentValue $name $before[$name] }
-    Remove-Item -Recurse -LiteralPath $infrastructure # Contains the passwords of the test.
+    Remove-Item -Recurse -Force -LiteralPath $infrastructure # Contains the passwords of the test.
 }
 
 $failed = @($results | Where-Object { -not $_ }).Count
 if (-not $failed -and $results.Count -ne $expectedChecks) { Write-Host "FAIL  expected $expectedChecks checks"; $failed = 1 }
 Write-Host "$($results.Count) checks, $failed failed.$($failed ? " Logs: $work" : '')"
-if (-not $failed) { Remove-Item -Recurse -LiteralPath $work }
+if (-not $failed) { Remove-Item -Recurse -Force -LiteralPath $work }
 exit [int]($failed -gt 0)
