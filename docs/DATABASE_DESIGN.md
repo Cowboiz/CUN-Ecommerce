@@ -199,7 +199,7 @@ Rules for migrations:
   step in the first setup.
 
 **These privileges do not separate modules.** All modules share `cun_app`, so the database cannot stop `order` from reading a table of
-`catalog`. That rule (section 3) is protected by module boundaries and review.
+`catalog`. That rule (section 3) is protected by review and by keeping repositories internal; the module check does not read SQL.
 
 The running application also knows the migration password, because it runs Flyway at startup. This protects against SQL injection and
 programming errors, which use the `cun_app` connection, but not against someone who controls the process. M9 decides whether deployment

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: direction **Accepted** by the owner on 2026-12-24. Only a backend skeleton without modules and an empty database schema exist. Items marked Proposed still need a decision.
+Status: direction **Accepted** by the owner on 2026-12-24. Only the technical modules `common` and `config` and an empty database schema exist; no business module yet. Items marked Proposed still need a decision.
 Reasons and alternatives are in [adr/](adr/README.md). Diagrams are in
 [diagrams/architecture.md](diagrams/architecture.md) and [diagrams/workflows.md](diagrams/workflows.md).
 
@@ -49,6 +49,10 @@ Base package `com.cun.ecommerce`.
 
 Every business module may use `common`. The graph has **no cycles**.
 
+These are 9 business modules and 2 technical ones. `common` is a small shared kernel for technical types; `config` connects everything and is used by
+nobody. `CunApplication` is the entry point and belongs to no module. **The build reads this table**, so changing it changes the rules:
+see [Checked by the build](#checked-by-the-build).
+
 Differences from the illustrative structure in the brief: `auth` and `user` are one module (`identity`) because they
 change together and share one table; `security` lives in `config`, with ownership checks in each module; `seller` and
 `settlement` follow from the marketplace decision. Administration is a role, not a module: admin endpoints belong to
@@ -95,6 +99,51 @@ problem. A simple module may leave out layers it does not need.
 
 Stock is requested from `inventory` by a separate endpoint, because letting `catalog` call `inventory` would create a
 cycle. "In stock only" search filtering is therefore not in MVP.
+
+### Checked by the build
+
+`mvnw verify` runs [ModuleArchitectureTests](../backend/src/test/java/com/cun/ecommerce/ModuleArchitectureTests.java) on the compiled classes, without Spring, Docker
+or a database.
+
+| | Modules |
+|---|---|
+| Designed (table above) | 11: 9 business, `common`, `config` |
+| Exist in code | 2: `common`, `config`. One dependency: `config` → `common` |
+| Rules proven in production code | Those 2. For business modules only small examples in the test sources prove that violations are found |
+
+| Refused | Found by |
+|---|---|
+| Cycle between modules | Spring Modulith |
+| Use of a class in a subpackage of another module, whatever its name | Spring Modulith |
+| Dependency that the table does not allow, also on a public API | [ModuleRules](../backend/src/test/java/com/cun/ecommerce/ModuleRules.java) |
+| Module that is not in the table, or a table that cannot be read | ModuleRules |
+| Public signature that contains an internal class, such as an entity or repository | ModuleRules |
+| Class next to `CunApplication`, which belongs to no module | ModuleArchitectureTests |
+
+Spring Modulith can also check allowed dependencies, but only with an annotation in production code. ADR-0007 keeps production free of it.
+
+**Add a module** when its first real feature starts, never empty in advance:
+
+1. Check its row in the table. A new module or arrow needs the owner's approval first; then change the table and the
+   [diagram](diagrams/architecture.md#3-backend-modules).
+2. Create `com.cun.ecommerce.<module>`. Put into it only the interface, records and events that others need; everything else goes to `internal`.
+3. Keep repositories and entities in `internal`. Another module asks the API, never the repository or the table.
+4. Run `mvnw verify` and update the second table of this section.
+
+**Read a failure**
+
+| Message | Solution |
+|---|---|
+| `Module 'a' depends on non-exposed type ... within module 'b'` | Use the public API of `b`. If something is missing there, add a method or record, do not move the internal class |
+| `Module 'a' must not depend on module 'b'` | Usually the direction is wrong: let `b` call `a`, or let `a` publish an event. Change the table only with approval |
+| `Cycle detected: Slice a -> Slice b -> Slice a` | Turn one direction into an event, or move the responsibility to the module that owns it |
+| `Public API of module 'a' exposes an internal type` | Return a public record, such as `ProductSnapshot` |
+| `Module 'x' is not in the table` | The package is misspelled, or the module is not approved |
+
+**Limits.** The check reads class files. It does not see: SQL on tables of another module, which
+[database privileges do not stop either](DATABASE_DESIGN.md#8-roles-and-privileges); reflection; a constant copied by the compiler; a public type that extends or
+implements an internal one; a repository that someone places directly in the public package. It also cannot judge whether a business rule is in the
+right module. Review covers these. Java's `public` alone means nothing here: a class in `internal` may be `public` for its own module.
 
 ### Conventions
 

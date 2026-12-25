@@ -1,6 +1,6 @@
 # Architecture Diagrams
 
-The design direction is accepted. Nothing is implemented.
+The design direction is accepted. Implemented so far: the backend skeleton with the two technical modules of section 3.
 
 ## 1. System context
 
@@ -32,7 +32,7 @@ flowchart TB
 
 ## 3. Backend modules
 
-An arrow means "depends on". `common` and `config` are left out.
+**Designed.** An arrow means "depends on". `common` and `config` are left out. No module of this diagram exists in code yet.
 
 ```mermaid
 flowchart TB
@@ -54,6 +54,13 @@ flowchart TB
     catalog --> audit
     payment --> audit
     order --> audit
+```
+
+**Implemented**, checked by the build ([how](../ARCHITECTURE.md#checked-by-the-build)):
+
+```mermaid
+flowchart LR
+    config --> common
 ```
 
 ## 4. Request lifecycle

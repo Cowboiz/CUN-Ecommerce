@@ -68,6 +68,12 @@ saw a broken connection. For large results, use pages instead of one long respon
 To log an exception yourself, use `LoggableException.of(error)`, never the exception or its message. This covers only what
 goes through it, so never put a password, token or personal data into any log statement.
 
+## Modules
+
+Each package directly under `com.cun.ecommerce` is a module. `verify` fails when one uses another in a way that
+[ARCHITECTURE.md](../docs/ARCHITECTURE.md#checked-by-the-build) does not allow; that section also explains how to add a module and read a failure.
+Check only this, in a few seconds: `.\mvnw.cmd test "-Dtest=ModuleArchitectureTests"`.
+
 ## Database settings
 
 | Variable | Default | Meaning |
@@ -117,3 +123,4 @@ Spring Boot manages the versions. Add a dependency only when code needs it.
 | `starter-flyway`, `flyway-database-postgresql` | Migrations |
 | `postgresql` | JDBC driver |
 | `starter-webmvc-test` | JUnit, AssertJ, test context and HTTP test client |
+| `spring-modulith-core` | Module boundaries, only in tests |

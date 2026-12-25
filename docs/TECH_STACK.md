@@ -16,7 +16,7 @@ version, and section "Compatibility" separates what was checked from what only a
 | Flyway | Managed by Boot (12.11) | Accepted | Versioned schema changes. Do not override with 13.x |
 | springdoc-openapi | 3.3.x | Accepted | OpenAPI and Swagger UI; 3.3.1 is built on Boot 4.2.0 |
 | Spring Mail | Managed by Boot | Proposed, for the accepted password reset | SMTP is provider-neutral; no vendor library |
-| Spring Modulith | 2.2.x, test scope | Accepted | Fails the build on cycles or access to module internals |
+| Spring Modulith | 2.2.x (2.2.0), only `spring-modulith-core`, test scope | Accepted | Fails the build on cycles or access to module internals. Not managed by Boot; one artifact needs no BOM |
 
 Do not set versions for anything Spring Boot manages. **Not adopted:** Lombok (records and explicit code are better
 for learning), MapStruct (hand-written mapping is enough at this size).
@@ -68,7 +68,7 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 |---|---|---|
 | Spring Boot 4.2 and Java 21 | Documentation: Java 17–27 | **Verified** in M1-03: compiled, tested and run on Windows; compiled and tested on Linux |
 | Spring Boot 4.2 and Maven 3.9 | Documentation: 3.6.3 or later | **Verified** in M1-03: wrapper build with Maven 3.9.16 |
-| Spring Modulith 2.2.0 and Boot 4.2 | Its published POM depends on Boot 4.2.0 and ArchUnit 1.5.1 | Verification test, including a deliberate violation |
+| Spring Modulith 2.2.0 and Boot 4.2 | Its published POM depends on Boot 4.2.0 and ArchUnit 1.5.1. The compatibility table in its reference does not list 2.2 | **Verified** in M1-06 with Boot 4.2.1: adds 3 test artifacts, changes no other version, finds deliberate violations |
 | springdoc 3.3.1 and Boot 4.2 | Its parent POM is Boot 4.2.0 | OpenAPI document is produced |
 | Security 7.2, JUnit 6 | Versions managed together by Boot 4.2.1 | **Verified** in M1-03: Security 7.2.1, JUnit 6.1.3 |
 | Hibernate 7.4, HikariCP 7.1, PostgreSQL JDBC 42.7 | Versions managed together by Boot 4.2.1 | **Verified** in M1-04 with PostgreSQL 18.7: Hibernate 7.4.18, HikariCP 7.1.0, JDBC 42.7.15 |
@@ -85,6 +85,8 @@ Docker, Docker Compose and GitHub Actions (Accepted); nginx (Proposed). Mailpit 
 | Redis | More than one backend instance, or a measured read bottleneck |
 | Object storage | Host has no persistent disk, or image volume outgrows it |
 | Message queue | Work must survive a restart and cannot use a database table |
+| `spring-modulith-docs` | Tried in M1-06: writes PlantUML and AsciiDoc, which GitHub does not display, and brings a diagram library. Reconsider when there are many modules |
+| `spring-modulith-starter-core`, event registry | An event must survive a crash. Needs a table and an ADR |
 | Search engine | PostgreSQL search misses NFR-02 or relevance needs |
 | Extra monitoring | Logs and Actuator metrics cannot answer an actual incident |
 
