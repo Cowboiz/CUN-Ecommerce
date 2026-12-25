@@ -41,7 +41,7 @@ services:
         nginx: ./nginx
     ports:
       # Reachable from this computer only.
-      - "127.0.0.1:${CUN_WEB_PORT:-8088}:8080"
+      - "0.0.0.0:${CUN_WEB_PORT:-8088}:8080"
     # Cannot reach the database.
     networks: [web]
     # Only the order. The page also works while the backend is not ready.
