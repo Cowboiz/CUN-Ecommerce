@@ -22,7 +22,7 @@ UQ = unique, FK = foreign key.
 
 | Owner | Table | Main columns and constraints |
 |---|---|---|
-| identity | `user_account` | email, password_hash, display_name, status. UQ `lower(email)` |
+| identity | `user_account` | email, password_hash, display_name, status, security_version. UQ `lower(email)` |
 | identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN |
 | identity | `address` | user_id FK, recipient, phone, address fields, is_default. Partial UQ (user_id) where is_default |
 | identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
@@ -150,7 +150,7 @@ Order and payment transactions T1–T7 are listed in
 | Suspend shop | Shop status, `shop_active` on its products, audit entry |
 | Decide on a product | Moderation status, approved revision, history, audit entry |
 | Material edit | Product row, options, values, images, `content_revision`, history if the product becomes hidden |
-| Reset password | Token use, password, deletion of the user's sessions, audit entry |
+| Reset password | Token use, password, `security_version` + 1, audit entry. Session rows are deleted after the commit, because Spring Session uses a transaction of its own ([M2_PLAN.md](M2_PLAN.md#4-sessions-and-authorization)) |
 
 ## 6. Migrations
 
@@ -165,7 +165,7 @@ Order and payment transactions T1–T7 are listed in
 
 | Decision | Current proposal | Decide by |
 |---|---|---|
-| Address format after Vietnam's 2025 administrative changes | Province, ward, street line, all as text; verify a data source | M2 |
+| Address format after Vietnam's 2025 administrative changes | Province, ward, street line, all as text, without a list of units ([proposal](M2_PLAN.md#8-delivery-address)) | M2-06 |
 | More than 2 options per product | Two is enough for fashion. A third can be added as another nullable column when a new category needs it | When such a category is approved |
 | Search relevance | Trigram matching; measure first | M3 |
 | Commission and shipping values | Set from configuration at first start, then by an admin; no default in code | Development examples in M5; real values in M9 |

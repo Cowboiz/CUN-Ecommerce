@@ -75,7 +75,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Scope | Register, login, logout, profile, password change and email reset, addresses, roles, first admin, audit recording |
 | Out of scope | Email verification, social login, real email provider |
 | Dependencies | M1; screens SF-11 to SF-16 validated |
-| Tasks | Account schema; security filter chain; session store; CSRF; reset tokens and Mailpit; `audit` module; address API; frontend auth and route guards |
+| Tasks | See [M2_PLAN.md](M2_PLAN.md) (Proposed): account schema; security filter chain; session store; CSRF; reset tokens and Mailpit; `audit` module; address API; frontend auth and route guards |
 | Deliverables | Working account area |
 | Acceptance | All FR-ID criteria; session ID changes at login; request without CSRF token returns 403 |
 | Testing | Security tests, address isolation, login and reset limits, reset token reuse and expiry |
@@ -95,7 +95,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Dependencies | M2; OQ-11; ADR-0013 decided; OQ-17 answered; screens validated |
 | Tasks | Shop state machine; category tree; product and variant model; attribute validation; moderation state machine with content revisions and change classification; protected image delivery; search; seller, admin and public pages |
 | Deliverables | Public catalog and seller product management |
-| Acceptance | All FR-SEL and FR-CAT criteria; suspending a shop hides its products and locks the seller out immediately |
+| Acceptance | All FR-SEL and FR-CAT criteria; suspending a shop hides its products and locks the seller out immediately; **the session ID changes when a user becomes SELLER**, before the first answer with seller rights, and parallel requests do not log the user out ([requirement](M2_PLAN.md#new-seller-role-requirement-for-m3)) |
 | Testing | MS-01 to MS-10 (cart and checkout parts in M4 and M5), cross-shop isolation, upload attacks, query count to detect N+1 |
 | Quality gate | `EXPLAIN` recorded for the main search |
 | Risks | R-04, R-11, R-14, R-16, complex variant form. Largest milestone: deliver it as three slices, (a) shops, (b) products and review, (c) public catalog and search |
@@ -205,10 +205,21 @@ starts by validating their detailed design with the owner. Items below are addit
 | Deliverables | URL, runbook, README with verified results |
 | Acceptance | Deploy and roll back each performed once; restore rehearsed and timed |
 | Testing | Smoke tests after deployment |
-| Quality gate | No default credentials; only ports 80, 443 and restricted SSH open; every [vulnerability exception](VULNERABILITY_EXCEPTIONS.md) assessed again |
+| Quality gate | No default credentials; only ports 80, 443 and restricted SSH open; every [vulnerability exception](VULNERABILITY_EXCEPTIONS.md) assessed again; all [gates before production](#gates-before-production) decided |
 | Risks | R-11, R-12, cost |
 | Rollback | Previous image tag |
 | Learning | Operations, observability, presenting engineering work |
+
+### Gates before production
+
+Required by the owner on 2026-12-26. The site is not opened to the public until the owner has written a decision for each gate: solved, or accepted with a reason and an end date. A public demo with invented data also needs the decisions, but may accept more.
+
+| Gate | Question | Why it is open | What the review needs |
+|---|---|---|---|
+| PG-1 | Email verification (FR-ID-07) | Anybody can register the address of somebody else (R-19) | Decision whether FR-ID-07 is built first; what an unverified account may do |
+| PG-2 | Second factor for administrators | One password, or the mailbox behind it, gives full control | Method, loss of the second factor, sessions of admins |
+| PG-3 | Recovery of administrators | No procedure if the only admin is lost or locked (R-21) | Written and rehearsed procedure with audit entry; at least two admins, or a reason against it |
+| PG-4 | Limits of the password policy | 72 bytes, no 64 characters in every script, no permanent stop after 100 failures, bcrypt instead of Argon2id | Comparison with the guidance valid then; bcrypt measured on the real host; limits compared with real traffic |
 
 ## After M9
 

@@ -1640,3 +1640,54 @@ Mục này tổng kết M1. Bằng chứng nằm trong [M1_COMPLETION_REPORT](M1
 - **Test phải chạy trên tài nguyên có thể mất.** Lần chạy đầu, test thật sự xoá mất volume của "bản kia". Đó là volume tạm, nên chỉ mất một phép thử.
 
 **Tự kiểm tra:** vì sao CUN không dùng `cun` làm tên mặc định khi `.env` chưa có `CUN_PROJECT`?
+
+## 25. Tài khoản và phiên đăng nhập (chuẩn bị M2)
+
+**Chưa có gì trong bảng này chạy thật**, trừ dòng ghi "đã có". Kế hoạch: [M2_PLAN.md](M2_PLAN.md). Nền tảng: [phần 4](#4-session-jwt-và-csrf-m2), [phần 5](#5-authentication-role-và-ownership-m2m3), [phần 12](#12-reset-mật-khẩu-an-toàn-m2).
+
+| Khái niệm | Nói ngắn gọn | Dùng ở CUN | Trạng thái |
+|---|---|---|---|
+| Authentication và authorization | Bạn là ai; bạn được làm gì | Login xác định tài khoản; role và chủ sở hữu quyết định quyền | M2-03, M2-04 |
+| Security filter chain | Chuỗi bộ lọc chạy trước controller | Từ chối mọi request chưa được liệt kê | Đã có; luật theo role ở M2-04 |
+| Session phía server | Trình duyệt chỉ giữ một mã ngẫu nhiên | Khoá tài khoản có hiệu lực ngay | M2-03 |
+| Spring Session JDBC | Lưu session trong PostgreSQL | Deploy lại không làm mất đăng nhập, không cần Redis | M2-03 |
+| Session fixation | Kẻ xấu đặt sẵn mã session cho nạn nhân | Đổi mã khi đăng nhập | M2-03 |
+| CSRF và CORS | CSRF: trang lạ mượn cookie của bạn để gửi lệnh. CORS: trang lạ có được **đọc** câu trả lời không | Token CSRF trên mọi lệnh thay đổi; CORS tắt vì cùng origin | CSRF đã có; làm mới token ở M2-03 |
+| Băm mật khẩu | Hàm chậm có chủ đích, mỗi mật khẩu một salt | bcrypt, đề xuất cost 12 (244 ms trên máy của bạn) | M2-02 |
+| RBAC | Quyền theo vai trò | CUSTOMER, SELLER, ADMIN | M2-04 |
+| Phân quyền theo đối tượng | Đúng role vẫn chưa đủ | Câu truy vấn địa chỉ luôn kèm chủ sở hữu; của người khác thì 404 | M2-06 |
+| Account enumeration | Dò xem email nào có tài khoản | Lỗi login và phản hồi reset giống nhau | M2-03, M2-05 |
+| Rate limiting | Giới hạn số lần thử | nginx theo IP, PostgreSQL theo tài khoản | M2-02, M2-03 |
+| Vòng đời token | Tạo, lưu hash, dùng một lần, hết hạn | Liên kết reset 30 phút | M2-05 |
+| Transaction khi chạy song song | Kiểm tra và thay đổi phải là một bước | Đếm lần thử, dùng token, chọn địa chỉ mặc định | M2-02 đến M2-06 |
+| Audit log | Ai đã làm gì, không sửa được | Ghi cùng transaction với hành động | M2-04 |
+| Bảo vệ dữ liệu cá nhân | Không ghi thứ không cần | Log chỉ có ID tài khoản | Một phần đã có; M2-01, M2-07 |
+| Vòng đời JPA entity | new, managed, detached, removed | Entity chỉ sống trong transaction vì `open-in-view` tắt; ra ngoài thì đổi thành DTO | M2-01 |
+
+### Bốn điều chỉ thấy khi thử thật
+
+1. **"Cùng transaction" chưa chắc đúng.** Thư viện session tự mở transaction riêng. Transaction chính bị huỷ, nhưng session vẫn đã xoá. Vì vậy CUN đề xuất một số phiên bản trên tài khoản.
+2. **Transaction lồng có thể tự làm nghẽn.** Tám yêu cầu, bốn kết nối: mỗi yêu cầu giữ một kết nối và chờ thêm một. Cả tám đều lỗi.
+3. **Dữ liệu cá nhân có thể rò ở nơi bạn không viết log.** Hibernate và chính PostgreSQL đều in email khi trùng khoá.
+4. **Hai chuỗi trông giống nhau có thể khác nhau.** Chữ "ậ" có hai cách mã hoá Unicode, nên phải chuẩn hoá mật khẩu trước khi băm.
+
+5. **Một quy tắc đúng có thể nằm sai chỗ.** `security_version` chỉ an toàn khi được đọc cùng lúc với hash mật khẩu. Nếu đọc sau khi so mật khẩu, một phiên dùng mật khẩu cũ có thể nhận phiên bản mới.
+
+### Thu hồi logic và xoá vật lý
+
+- **Thu hồi logic**: số phiên bản tăng khi transaction commit. Từ lúc đó session cũ vô giá trị. Đây là phần bảo đảm an toàn.
+- **Xoá vật lý**: dòng session được dọn sau. Nếu dọn lỗi, không ai vào được bằng dòng đó.
+
+Request đã qua bước kiểm tra trước khi commit vẫn có thể chạy nốt, và **không có giới hạn trên về thời gian**: nó có thể đang chờ khoá hoặc chờ kết nối. Vì vậy thao tác nhạy cảm phải kiểm tra lại trong chính transaction của nó, dưới khoá.
+
+**Bẫy khi giữ phiên sau đổi mật khẩu:** dùng đúng số mà `UPDATE ... RETURNING` trả về. Nếu đọc lại số hiện tại, phiên có thể nhận nhầm số của một lần khoá tài khoản vừa xảy ra, và sống sót qua lần khoá đó.
+
+### Kiểm tra rò dữ liệu bằng giá trị mồi (canary)
+
+Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong mọi log. Chỉ thấy "không có" là chưa đủ: log có thể đang tắt. Mỗi phép tìm cần thêm một dấu hiệu **phải có**, ví dụ tên ràng buộc. Khi chuẩn bị M2, một phép thử đã báo "không có" chỉ vì database chưa hề khởi động.
+
+### Ký tự và byte
+
+"ế" là một ký tự nhưng ba byte UTF-8. Mức tối thiểu đếm ký tự, vì con người nhớ ký tự. Mức tối đa đếm byte, vì bcrypt chỉ nhận 72 byte.
+
+**Tự kiểm tra:** vì sao đếm lần thử **trước** khi so mật khẩu lại an toàn hơn đếm sau?

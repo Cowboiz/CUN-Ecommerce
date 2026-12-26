@@ -97,6 +97,8 @@ body returns the existing order with 200; the same key with another body returns
 Access: Public, User (any logged-in account), Seller (own shop, which must be active: otherwise 403 `SHOP_SUSPENDED`), Admin.
 
 ### M2 — Identity
+The complete contract with types, seven error codes and the CSRF flow is proposed in [M2_PLAN.md](M2_PLAN.md#6-api).
+
 | Endpoint | Access | Requirement |
 |---|---|---|
 | `POST /auth/register` | Public | FR-ID-01 |
