@@ -99,6 +99,8 @@ jobs:
           # The job "Backend" downloads more and fills the cache.
           cache-read-only: true
       - run: bash .github/scripts/install-tool.sh trivy
+      - name: Exceptions work as documented
+        run: bash .github/scripts/test-exceptions.sh
       # Maven itself decides the versions, also those of test libraries. The tree shows who brings a transitive one.
       - name: Collect the Maven dependencies
         working-directory: backend

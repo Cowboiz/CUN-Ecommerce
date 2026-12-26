@@ -1468,6 +1468,30 @@ Mục này dùng file thật: [ci.yml](../.github/workflows/ci.yml), [.github/sc
 - **Xem:** [CI](DEVELOPMENT_WORKFLOW.md#ci)
 - **Phỏng vấn:** "Em cố tình làm hỏng từng cổng để chứng minh nó biết đỏ, rồi mới đề nghị bắt buộc."
 
+### 22.23 Phát hiện lỗ hổng khác với khai thác được
+
+- **Là gì:** Máy quét so tên và phiên bản. Khai thác được là khi chương trình thật sự chạy đoạn mã lỗi, và kẻ tấn công chạm tới được.
+- **Ở CUN:** Trivy báo 30 CVE cho `gosu`. 29 CVE nằm ở package không có trong file; CVE còn lại ở package `os`, nhưng các hàm bị lỗi không có mặt.
+- **Lỗi thường gặp:** Coi "công cụ không thấy" là "an toàn tuyệt đối". `govulncheck` chỉ biết lỗi đã công bố, và có thể bỏ sót lời gọi qua reflection.
+- **Xem:** [bằng chứng cho gosu](VULNERABILITY_EXCEPTIONS.md#gosu)
+- **Phỏng vấn:** "Em dùng ba cách độc lập và một chương trình đối chứng, vì kết quả 0 chỉ có nghĩa khi công cụ biết báo khác 0."
+
+### 22.24 Danh tính của artifact
+
+- **Là gì:** Tên và tag có thể trỏ sang nội dung khác. Checksum SHA-256 thì gắn với đúng một file.
+- **Ở CUN:** ngoại lệ của `gosu` chỉ có hiệu lực với đúng file đã phân tích. Thử thay bằng `gosu` 1.19, cũng build bằng Go 1.24.6: trước đây CI cho qua, giờ CI từ chối.
+- **Lỗi thường gặp:** CI báo checksum khác thì chép luôn checksum mới. Làm vậy là bỏ qua bước đánh giá.
+- **Xem:** [postgres-image.sha256](../.github/trivy/postgres-image.sha256), [scan-vulnerabilities.sh](../.github/scripts/scan-vulnerabilities.sh)
+- **Phỏng vấn:** "Kết quả phân tích thuộc về một file cụ thể, không thuộc về cái tên của nó."
+
+### 22.25 Chấp nhận rủi ro có thời hạn
+
+- **Là gì:** Quyết định có chủ, có lý do và có ngày hết hạn, rằng tạm thời chưa sửa.
+- **Ở CUN:** 34 ngoại lệ. Thư viện gốc đã có bản sửa, nhưng `gosu`, image PostgreSQL và `docker-java` chưa phát hành bản chứa bản sửa đó. Tất cả phải đánh giá lại trước M9.
+- **Lỗi thường gặp:** Nói "chưa có bản sửa" khi thực ra chỉ là chưa có artifact chứa bản sửa. Hoặc cứ dời ngày hết hạn.
+- **Xem:** [VULNERABILITY_EXCEPTIONS](VULNERABILITY_EXCEPTIONS.md)
+- **Phỏng vấn:** "Thư viện chỉ dùng khi test có rủi ro khác thư viện chạy trên server, nhưng em vẫn ghi lại và đặt hạn."
+
 ### Bài học từ lần làm này
 
 - **Công cụ quét cũng có thể hỏng.** Lần đầu Trivy đọc `pom.xml`, Maven Central trả lỗi 429 vì quá nhiều yêu cầu. Quét các file JAR mà Maven đã tải thì ổn định hơn, và đúng phiên bản thật.

@@ -120,14 +120,18 @@ Trivy scans the libraries of Maven, also those of tests, the packages of npm, al
 When it fails: read the table (package, installed and fixed version). `dependency:tree` in the log, or the tree below an npm result, shows whether CUN names the package itself or another one brings it.
 Update the direct dependency. Do not force the version of a transitive one without testing.
 
-**Exceptions** are in [.github/trivy](../.github/trivy), one file for each scanned target. An entry names one vulnerability in one package or file, a reason and an end date. After that date CI fails
-again, which is intended: decide again, do not simply move the date. Only the owner accepts one, by reviewing the pull request. Active now:
+**Found is not the same as exploitable.** Trivy compares names and versions. Whether CUN runs the affected code is a separate question, answered for every exception in [VULNERABILITY_EXCEPTIONS.md](VULNERABILITY_EXCEPTIONS.md).
 
-| Where | What | Until | Reason |
-|---|---|---|---|
-| PostgreSQL image | `gosu`, 30 entries for the Go standard library | 2027-03-31 | `gosu` calls none of the affected code: checked on 2026-12-25 with `govulncheck -mode=binary`, which knows all 30 |
-| PostgreSQL image | BusyBox, CVE-2026-124747 | 2027-01-31 | The error is in `wget` with FTP, which the database never runs. The official image is not rebuilt yet |
-| Libraries of tests | HttpClient inside `docker-java`, 3 entries | 2027-03-31 | Only Testcontainers uses it, for the local Docker Engine. No fixed release exists |
+**Exceptions** are in [.github/trivy](../.github/trivy), one file for each scanned target. Now there are 34: 31 for the PostgreSQL image and 3 for libraries of tests. The rules, enforced by `scan-vulnerabilities.sh`:
+
+- An entry names one CVE, the package **with its version**, a reason and an end date. After that date CI fails again. Decide again, do not simply move the date.
+- An entry for one file is valid only for the reviewed file. Its SHA-256 is in the `.sha256` file next to the list. Another file, even with the same name and version, stops CI until it is assessed.
+- An exception never applies to another target, because each scan gets only its own list.
+- Only the owner accepts one, by merging the pull request. It is temporary and for development and CI, not for production: all are assessed again before M9.
+
+`test-exceptions.sh` shows in every CI run, with a made-up project, that invalid, ended and foreign exceptions, a changed file and a broken scanner are refused.
+
+A green check means: no *known* critical or high vulnerability with a fix, apart from the list. It does not mean zero vulnerabilities.
 
 Not covered: Maven plugins, the build stages of the images, the scanners themselves, and mistakes that nobody has reported.
 
@@ -186,7 +190,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Timeout, cancelling or cut connections are not handled | `test/transport` |
 | nginx logs the query string, passes on forged headers, answers missing files with the page; backend has a port, runs as root or gets the administrator password (M1-11) | `test-stack.ps1` |
 | `.dockerignore` allows folders; one file or folder is writable; the read-only file system is off | `test-stack-failures.ps1`, which repeats this automatically |
-| CI does not run a test, a scanner is missing or an exception has expired (M1-08) | `check-tests.ps1`, the scan scripts in `.github/scripts` |
+| CI does not run a test, a scanner is missing or an exception has expired (M1-08) | `check-tests.ps1`, the scan scripts in `.github/scripts`; `test-exceptions.sh` repeats 16 cases automatically |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

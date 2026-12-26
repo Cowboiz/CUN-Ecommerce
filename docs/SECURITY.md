@@ -81,6 +81,7 @@ command using environment variables, never by a default password in code.
 | Scraping and abuse | nginx rate limits, maximum page size, request size limits |
 | Clickjacking, sniffing, downgrade | `frame-ancestors 'none'`, `nosniff`, HSTS once HTTPS is stable |
 | Vulnerable dependencies | Dependabot and Trivy in CI ([policy](TESTING_STRATEGY.md#vulnerabilities)) |
+| Accepted vulnerabilities that stay forever, or cover a changed file | 34 temporary [exceptions](VULNERABILITY_EXCEPTIONS.md) with an end date, bound to package version and file checksum. For development only: all are assessed again before M9 |
 | Changed CI tools or actions | Actions pinned to a commit, scanners to a checksum; the job token can only read the code; no repository secrets; no `pull_request_target` |
 
 ## 4. Secrets and sensitive data

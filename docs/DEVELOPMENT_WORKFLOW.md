@@ -74,6 +74,8 @@ CI runs on Linux with fresh computers of GitHub, without your settings files, ca
 the tests first. If a download failed, "Re-run failed jobs" is right. If a test fails only sometimes, find the reason instead of repeating it.
 
 - "Dependencies" or "Images" can become red without a change of yours: a vulnerability was published or an exception ended. Follow the [policy](TESTING_STRATEGY.md#vulnerabilities).
+- "A file is not the one that was reviewed" means that an image or library changed under an exception. Do not just copy the new checksum: [assess it again](VULNERABILITY_EXCEPTIONS.md#when-ci-refuses-an-exception).
+- Look at the [exceptions](VULNERABILITY_EXCEPTIONS.md#review) once a month, because no scheduled run does it.
 - Raise the minimum numbers of tests in `ci.yml` when you add tests.
 - An action needs a commit, not a tag. Prefer the own actions of GitHub, and use a script for the rest.
 - Gitleaks decides. Secretlint is **not** in CI: it needs another package tree and found nothing more so far. GitHub itself also refuses pushes with known tokens.

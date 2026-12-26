@@ -1,5 +1,6 @@
-# Accepted vulnerabilities of the PostgreSQL image, and of nothing else. Rules: docs/TESTING_STRATEGY.md#vulnerabilities
-# Every entry needs a reason and an end date. After that date CI fails again.
+# Accepted vulnerabilities of the PostgreSQL image, and of nothing else. Evidence: docs/VULNERABILITY_EXCEPTIONS.md
+# Every entry needs a package with its version, a reason and an end date. After that date CI fails again.
+# An entry with a path is valid only for the reviewed file: its checksum is in postgres-image.sha256.
 vulnerabilities:
   # wget in BusyBox, only when it continues an FTP download. Remove when the official image is rebuilt.
   - id: CVE-2026-124747
@@ -8,128 +9,157 @@ vulnerabilities:
       - pkg:apk/alpine/busybox-binsh@1.38.0-r9
       - pkg:apk/alpine/ssl_client@1.38.0-r9
     expired_at: 2027-01-31
-    statement: The database never runs wget. No fixed official image yet.
+    statement: Nothing in the database container runs wget.
 
-  # gosu only changes the user when the container starts, and accepts no input from the network. It contains the standard
-  # library of Go 1.24.6. The project rebuilds it only when gosu really uses the affected code. Checked on 2026-12-25 with
-  # "govulncheck -mode=binary" of the Go project: it knows all of these and gosu calls none of them.
+  # gosu only changes the user when the container starts, and accepts no input from the network. Release 1.20, the latest,
+  # contains the standard library of Go 1.24.6.
   - id: CVE-2025-61726
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/url is not part of gosu.
   - id: CVE-2025-61729
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/x509 is not part of gosu.
   - id: CVE-2025-68121
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/tls is not part of gosu.
   - id: CVE-2026-111943
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/x509 is not part of gosu.
   - id: CVE-2026-25679
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/url is not part of gosu.
   - id: CVE-2026-27145
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/x509 is not part of gosu.
   - id: CVE-2026-32280
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/x509 is not part of gosu.
   - id: CVE-2026-32281
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/x509 is not part of gosu.
   - id: CVE-2026-32283
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/tls is not part of gosu.
   - id: CVE-2026-33811
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net is not part of gosu.
   - id: CVE-2026-33814
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/http is not part of gosu.
   - id: CVE-2026-33818
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: encoding/asn1 is not part of gosu.
   - id: CVE-2026-39820
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/mail is not part of gosu.
   - id: CVE-2026-39821
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/http is not part of gosu.
   - id: CVE-2026-39822
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: os is part of gosu, but not the affected functions of os.Root.
   - id: CVE-2026-39836
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net is not part of gosu.
   - id: CVE-2026-42499
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/mail is not part of gosu.
   - id: CVE-2026-42504
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: mime is not part of gosu.
   - id: CVE-2026-56853
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/http is not part of gosu.
   - id: CVE-2026-56858
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: html/template is not part of gosu.
   - id: CVE-2026-56859
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: encoding/xml is not part of gosu.
   - id: CVE-2026-56860
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/url is not part of gosu.
   - id: CVE-2026-56862
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/tls is not part of gosu.
   - id: CVE-2026-78667
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/http is not part of gosu.
   - id: CVE-2026-78669
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/http is not part of gosu.
   - id: CVE-2026-97031
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: crypto/tls is not part of gosu.
   - id: CVE-2026-97044
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/http is not part of gosu.
   - id: CVE-2026-97048
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: mime/multipart and net/http and net/http/httputil are not part of gosu.
   - id: CVE-2026-97049
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: mime/multipart is not part of gosu.
   - id: CVE-2026-97053
     paths: [usr/local/bin/gosu]
+    purls: ["pkg:golang/stdlib@v1.24.6"]
     expired_at: 2027-03-31
-    statement: Not used by gosu.
+    statement: net/http is not part of gosu.
