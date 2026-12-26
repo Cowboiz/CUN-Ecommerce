@@ -167,6 +167,11 @@ tests need Docker and the module test needs `docs/`. In CI, the jobs that build 
 - It reads image and settings from `database.yaml` and uses the same `start.sh` and `create-roles.sh`. There is no second description of the roles.
 - Passwords, port and the identifier of the run are new each time. No container is reused. Testcontainers removes it a few seconds after the end, even if the build is killed.
 - The [guard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) does not know Testcontainers. It has no exception for it: the container gets the mark, and every connection is asked for it.
+- [AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java) sends one wrong row for each constraint, removes that constraint in a transaction that is undone, and sends the row again. It must pass then, otherwise the row was wrong for
+  another reason. The list of all rights of `cun_app` is in the same class: **a new table must be added there.**
+- [StaleAccountTests](../backend/src/test/java/com/cun/ecommerce/identity/StaleAccountTests.java) proves an order of two transactions without waiting: the second one runs on its own connection (`REQUIRES_NEW`) and commits between two lines of the first. Each test also checks that the harmless change was
+  written; otherwise "nothing was overwritten" could mean "nothing was saved".
+- Searching a log for a made-up value proves something only if the error itself is found there, and if the search fails without the protection. `PersonalDataInLogsTests` does all three.
 - Next to it lies the database `control` without a mark and with too many rights. After each class, the server log must show no write to it.
 
 ### Forgotten files and file rights
@@ -195,6 +200,8 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | `.dockerignore` allows folders; one file or folder is writable; the read-only file system is off | `test-stack-failures.ps1`, which repeats this automatically |
 | CI does not run a test, a scanner is missing or an exception has expired (M1-08) | `check-tests.ps1`, the scan scripts in `.github/scripts`; `test-exceptions.sh` repeats 16 cases automatically |
 | Compose accepts a project without identity file, a default name returns, the reset ignores the typed name or a container of another folder (M1-09) | `test-workspaces.ps1` |
+| Either log setting is missing; the application may delete or not change accounts; the email rule is weaker; `security_version` is written back; `toString()` shows an address (M2-01) | `PersonalDataInLogsTests`, `AccountSchemaTests`, `UserAccountRepositoryTests`, `UserAccountTests` |
+| Hash, status or `security_version` may be updated by Hibernate; the roles are not immutable; `insert()` merges (M2-01.1) | `StaleAccountTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

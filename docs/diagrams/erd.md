@@ -1,6 +1,6 @@
 # Entity Relationship Diagram
 
-Logical model; not implemented. Only key columns are shown; full constraints are in
+Logical model. In the database since M2-01: `user_account` and `user_role`. Everything else is not implemented. Only key columns are shown; full constraints are in
 [DATABASE_DESIGN.md](../DATABASE_DESIGN.md#2-tables).
 
 ```mermaid
@@ -42,7 +42,16 @@ erDiagram
         uuid id PK
         text email UK
         text password_hash
+        text display_name
         text status
+        integer security_version
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    user_role {
+        uuid user_id PK, FK
+        text role PK
+        timestamptz created_at
     }
     password_reset_token {
         uuid id PK

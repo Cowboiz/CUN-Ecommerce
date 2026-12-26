@@ -108,8 +108,8 @@ or a database.
 | | Modules |
 |---|---|
 | Designed (table above) | 11: 9 business, `common`, `config` |
-| Exist in code | 2: `common`, `config`. One dependency: `config` → `common` |
-| Rules proven in production code | Those 2. For business modules only small examples in the test sources prove that violations are found |
+| Exist in code | 3: `common`, `config`, and since M2-01 `identity`, which has only `internal` types and no public API yet. One dependency: `config` → `common` |
+| Rules proven in production code | Those 3. Nothing uses `identity` yet; for calls between business modules only small examples in the test sources prove that violations are found |
 
 | Refused | Found by |
 |---|---|

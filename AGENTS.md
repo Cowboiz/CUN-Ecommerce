@@ -13,7 +13,7 @@ Rules for people and AI agents working on CUN. This is the only copy; `CLAUDE.md
 ## Approval gates
 
 - **Do not start a milestone until the owner has approved the previous one.** M0 is
-  closed, M1 too. M2 is being designed ([docs/M2_PLAN.md](docs/M2_PLAN.md)): start each of its tasks only when the owner asks.
+  closed, M1 too. M2 is designed ([docs/M2_PLAN.md](docs/M2_PLAN.md)): start each of its tasks only when the owner asks.
 - Ask before: changing approved requirements, adding a dependency or paid service, changing an Accepted ADR,
   committing, pushing, or creating remote resources.
 - `Proposed` means not approved. `Accepted` means approved, not implemented. `Verified` needs evidence and must say how it

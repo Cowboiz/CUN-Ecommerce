@@ -105,6 +105,14 @@ class DatabaseFoundationTests {
         }
     }
 
+    /** Also with the Compose setup, where the server log itself cannot be read (see PersonalDataInLogsTests). */
+    @Test
+    void errorsInTheServerLogHaveNoDetails() throws SQLException {
+        try (var app = application.getConnection()) {
+            assertThat(query(app, "SHOW log_error_verbosity")).containsExactly("terse");
+        }
+    }
+
     @Test
     void everythingInTheSchemaBelongsToTheMigrationRole() throws SQLException {
         try (var app = application.getConnection()) {

@@ -59,7 +59,7 @@ flowchart LR
 
 | Check | Same on your computer |
 |---|---|
-| Backend | `mvnw clean verify`; at least 133 fast and 69 PostgreSQL tests, none skipped |
+| Backend | `mvnw clean verify`; at least 136 fast and 142 PostgreSQL tests, none skipped |
 | Frontend | `npm ci`, `typecheck`, `lint`, `format:check`, `test:run` (at least 83 tests), `build` |
 | Secrets | `gitleaks git .` and `gitleaks dir .` |
 | Dependencies | Trivy on all Maven and npm packages |

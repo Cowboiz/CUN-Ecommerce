@@ -9,6 +9,10 @@ spring:
     hikari:
       # Fail after 5 seconds instead of 30 when the database is unreachable. Also limits the health check.
       connection-timeout: 5000
+      data-source-properties:
+        # The driver leaves the values out of its error messages, such as the email address of a duplicate. The constraint
+        # and the SQLState stay. A wrong type is still quoted: check input before it reaches SQL.
+        logServerErrorDetail: false
   flyway:
     # Same database, but the role that owns the schema.
     user: cun_migration

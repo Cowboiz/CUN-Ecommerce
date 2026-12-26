@@ -1,13 +1,14 @@
 # Database Design
 
 Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
-milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), but no business tables. ERD: [diagrams/erd.md](diagrams/erd.md).
+milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), and since M2-01 the tables `user_account` and `user_role`
+([details](#user_account-and-user_role)). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
 ## 1. Conventions
 
 | Topic | Rule | Reason |
 |---|---|---|
-| Primary key | `uuid`, version 7 | Cannot be guessed by counting, and time-ordered, so index inserts stay local |
+| Primary key | `uuid`, version 7 | Cannot be guessed by counting, and time-ordered, so index inserts stay local. It shows when the row was created, so it is not a secret. Hibernate creates it before the insert (`@UuidGenerator`, `VERSION_7`) |
 | Money | `bigint`, whole VND, column suffix `_vnd` | VND has no commonly used minor unit; integers are exact. Never `float` or `double` |
 | Rates | `integer` basis points (1% = 100) | Exact |
 | Time | `timestamptz`, UTC | One unambiguous instant |
@@ -22,7 +23,7 @@ UQ = unique, FK = foreign key.
 
 | Owner | Table | Main columns and constraints |
 |---|---|---|
-| identity | `user_account` | email, password_hash, display_name, status, security_version. UQ `lower(email)` |
+| identity | `user_account` | email, password_hash, display_name, status, security_version. UQ (email), stored in normal form |
 | identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN |
 | identity | `address` | user_id FK, recipient, phone, address fields, is_default. Partial UQ (user_id) where is_default |
 | identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
@@ -49,7 +50,34 @@ UQ = unique, FK = foreign key.
 | payment | `refund` | payment_attempt_id FK, seller_order_id FK nullable, amount_vnd > 0, reason, status (REQUIRED, COMPLETED), completed_by, completed_at. UQ NULLS NOT DISTINCT (payment_attempt_id, seller_order_id) |
 | audit | `audit_log` | actor_id, action, target_type, target_id, details jsonb, request_id, created_at. Append-only: the application's database user may only insert and read |
 
-Notes
+### `user_account` and `user_role`
+
+Implemented by [V2](../backend/src/main/resources/db/migration/V2__create_user_accounts.sql). Every rule below is a named constraint, because the name is what logs and errors still show.
+
+| Column | Rule in the database | Default |
+|---|---|---|
+| `id` | Version 7 | None; the application sends it |
+| `email` | Unique; printable ASCII without spaces, lower case, 1 to 254 characters | None |
+| `password_hash` | Has the form `{name}value`; `{noop}` is refused. **Format only**, see below | None |
+| `display_name` | 1 to 100 characters | None |
+| `status` | ACTIVE, LOCKED | ACTIVE |
+| `security_version` | Not negative | 0 |
+| `created_at`, `updated_at` | Not null | Now |
+| `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN; FK to the account | `created_at`: now |
+
+- **Email: one rule instead of two.** Until M2-01 this document said UQ `lower(email)`, while [M2_PLAN.md](M2_PLAN.md#3-data) said "stored in lower case, plain UNIQUE". The plan won. With an index on `lower(email)`, two spellings of an address
+  could be stored, and every query would have to repeat `lower()`. Now a value that is not normalised is refused, so forgetting it in Java is an error and not a second account. The price: the database does not correct anything;
+  the application must normalise before it searches or stores (M2-02).
+- **Not checked by the database:** whether an address is valid or exists, whether an account has a role, and whether `security_version` only rises. The last one is protected by using
+  only `security_version + 1` in SQL; the entity never writes the column.
+- **`password_hash` is not proof of a hash.** The check refuses ordinary text without a prefix and `{noop}`. It accepts `{anything}text`: it knows neither the encoders, nor their parameters, nor whether the value is a correct or strong hash. M2-02 is responsible for that ([M2_PLAN.md](M2_PLAN.md#12-state)).
+- **Written once by Hibernate, changed only by SQL:** `password_hash`, `status`, `security_version` and the rows of `user_role`. Hibernate writes all updatable columns when any of them changed, with the values that it read earlier. Until this was
+  excluded, saving a display name brought back an old password hash or unlocked an account. Such SQL also sets `updated_at`.
+- The owner accepted the checks for ASCII email, UUID version 7 and the hash format on 2026-12-26.
+- `updated_at` is set by Hibernate. A plain SQL `UPDATE` must set it itself.
+- No `DELETE` for the application: accounts are locked, not deleted. Removing a role (M3 or later) needs a new grant.
+
+### Notes on the other tables
 
 - A missing `inventory_item` row means zero stock. The first adjustment creates it.
 - `product_variant.shop_id` and `product.shop_active` are deliberate copies: the first makes the SKU rule enforceable;

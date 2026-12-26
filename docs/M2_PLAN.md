@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1, D2 and D3 Accepted; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Nothing in this file is implemented.
+Status: **D1, D2 and D3 Accepted; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Implemented and in review: M2-01 (tables, grants, log settings). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -446,16 +446,22 @@ Registration uses `ON CONFLICT`, so the usual duplicate causes no error at all. 
 | Slow-query log (`log_min_duration_statement`) | Default verbosity: **parameters in the log**. With `terse` or `log_parameter_max_length = 0`: absent | Off by default. Whoever switches it on also sets `log_parameter_max_length = 0`, so that it does not depend on `terse` |
 | `log_parameter_max_length_on_error` | 0 by default, no parameters | Stays 0 |
 
-In the backend, these loggers can print bound values by design. This is from the documentation and source of the libraries, not tried yet; M2-01 checks it:
+In effect in the server and checked by a test: `log_parameter_max_length = -1` (the default: complete parameters, but **only** in lines of statement or slow-query logging, which are both off) and `log_parameter_max_length_on_error = 0` (never with an error). So today neither writes a parameter. The first one stays at its default
+on purpose; it becomes important only when somebody switches one of the two logs on.
 
-| Logger | When | Rule |
-|---|---|---|
-| `org.hibernate.orm.jdbc.bind`, `org.hibernate.orm.jdbc.extract` | TRACE | Never outside a developer's computer with invented data |
-| `org.springframework.jdbc.core` | TRACE | Same |
-| `org.postgresql` | DEBUG, TRACE | Same |
-| `org.springframework.web`, `org.springframework.security`, mail debugging | DEBUG, TRACE | Same |
-| `org.hibernate.SQL`, `show_sql` | DEBUG | Shows `?`, not values; still off, because it floods the log |
-| Failed batches of the driver | Error text can contain the statement | A batch is one of the canary cases |
+In the backend, these loggers can print bound values by design. Tried in M2-01, one logger at a time, with the canaries of the tables. The normal levels are INFO, and a test checks them:
+
+| Logger | Level | Found | Rule |
+|---|---|---|---|
+| `org.hibernate.orm.jdbc.bind` | TRACE | **Bound values** | Never outside a developer's computer with invented data |
+| `org.springframework.jdbc.core` | TRACE; nothing at DEBUG | **Bound values** | Same |
+| `org.postgresql` | TRACE; nothing at DEBUG | **Bound values** | Same |
+| `org.springframework.web` | DEBUG and TRACE | **Bodies of requests** | Same |
+| `org.hibernate.orm.jdbc.extract` | TRACE | Nothing, but the test reads no account; by design it prints results | Same |
+| `org.springframework.security`, mail debugging | DEBUG, TRACE | Nothing yet; there is no login and no mail. Try again in M2-03 and M2-05 | Same |
+| `org.hibernate.SQL`, `show_sql` | DEBUG | `?` instead of values | Off, because it floods the log |
+
+A failed batch: the driver puts the statement with its values into its error text. With `logServerErrorDetail=false` they are absent, and a canary test keeps it so.
 
 **Canary tests.** A canary is an invented value that exists nowhere else, such as `canary-<random>@example.test`, with another one for name, phone, street, password and token. Each task sends them through its flows; M2-07 repeats all together.
 
@@ -603,6 +609,29 @@ Sources for passwords and limits: [NIST SP 800-63B-4](https://pages.nist.gov/800
 [forgotten passwords](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) and [password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html);
 [Spring Security: CSRF for single-page applications](https://docs.spring.io/spring-security/reference/7.2/servlet/exploits/csrf.html).
 
-## 12. Ready for M2-01?
+## 12. State
 
-D1, D2 and D3 are accepted. Still needed: the final review and merge of this plan, and the owner's request to start M2-01. The other decisions can wait until the task named in section 1.
+M2-01 is in review. What it added to the plan. The three checks in the database are **Accepted** (owner, 2026-12-26):
+
+| Addition | Reason |
+|---|---|
+| Email must be printable ASCII without spaces, not only lower case | Section 3 asks for this form; only the check makes it true for every writer |
+| ID must be version 7 | Keeps documents, code and data the same, also for scripts |
+| `password_hash` must have the form `{name}value`, not `{noop}` | Stops ordinary plain text. A check of the format only: it does not know the encoder, its parameters, or whether the hash is correct or strong |
+| Hibernate never updates hash, status, version and roles; the repository has `insert()` instead of `save()` | Found in review: saving another field from an older copy brought back an old hash, an ACTIVE status or, after its set of roles was changed or copied, a removed role |
+
+**What M2-02 must ensure for passwords**, because the database cannot:
+
+- `PasswordEncoder` produces every stored value; no other code writes the column.
+- An unknown or damaged encoding fails safely: the login is refused, with no 500 and no hint.
+- A plain password never reaches the repository.
+- The hash never appears in an answer or a log.
+
+**What every later change of an account must follow:**
+
+- Password, status, version and roles change through one SQL statement made for that purpose, with `security_version + 1` where V2 asks for it, and `updated_at`. Setting a field of the entity has no effect, and Hibernate reports no error.
+- Objects that are already loaded do not notice such SQL. Do it before reading the account, or clear the persistence context afterwards (`@Modifying(flushAutomatically = true, clearAutomatically = true)`).
+
+Test scenario ID-30 is done **for the tables only**, with test endpoints. Each later task repeats it for its own endpoints. No other ID scenario is started; ID-01 needs the registration, although the database already refuses a second account.
+
+M2-02 needs the merge of M2-01, decisions D5, D6 and the error codes of D11 for registration, and the owner's request.

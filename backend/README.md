@@ -1,6 +1,6 @@
 # CUN Backend
 
-Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check and denies everything else.
+Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check and denies everything else. The tables for accounts exist, but nobody can register yet.
 
 ## Commands
 
@@ -57,6 +57,8 @@ class ProductRepositoryTests {
 }
 ```
 
+A test that reads the log of the server or changes its settings also gets `@Tag("container")`. `test-database.ps1` leaves it out, because there the server belongs to Compose.
+
 All classes share the database, so a test removes what it creates. The class name must end in `Tests`. A test without the tag that needs a database is refused.
 
 [TestDatabaseGuard](src/test/java/com/cun/fixture/TestDatabaseGuard.java) refuses every database without the random mark of the current run, before Flyway or any
@@ -95,6 +97,9 @@ kind of database error. If that is not enough, reproduce the error in a test, wh
 If an error line has the same request ID as a request line with status 200, the error came after a part of the response was sent. The client
 saw a broken connection. For large results, use pages instead of one long response.
 
+In an error of the database, Hibernate's own line names the constraint: `violates unique constraint "user_account_email_key"`. The values are left out on purpose, here and in the log of PostgreSQL. Never pass input to SQL as another type
+(`CAST(? AS uuid)`): PostgreSQL quotes it in the log. Convert it in Java first.
+
 To log an exception yourself, use `LoggableException.of(error)`, never the exception or its message. This covers only what
 goes through it, so never put a password, token or personal data into any log statement.
 
@@ -103,6 +108,18 @@ goes through it, so never put a password, token or personal data into any log st
 Each package directly under `com.cun.ecommerce` is a module. `verify` fails when one uses another in a way that
 [ARCHITECTURE.md](../docs/ARCHITECTURE.md#checked-by-the-build) does not allow; that section also explains how to add a module and read a failure.
 Check only this, in a few seconds: `.\mvnw.cmd test "-Dtest=ModuleArchitectureTests"`.
+
+## Changing an account
+
+`UserAccountRepository` has `insert()` for new accounts and no `save()`. To change the display name, load the account and change it inside one transaction; Hibernate writes it at the end.
+
+Password hash, status, `security_version` and roles are different: Hibernate writes them once and then never again. **A new value in the Java object is ignored without an error**; a changed set of roles fails with `Immutable collection`. Change them with an SQL statement of their own
+([rules](../docs/M2_PLAN.md#12-state)). The reason is in [LEARNING_GUIDE.md](../docs/LEARNING_GUIDE.md), section 26.
+
+## Going back to an earlier version
+
+Tried on 2026-12-26 with a disposable database: the version of M1 starts on a database with V2, reports health 200 and leaves tables and data as they are; afterwards the new version starts again without a migration. Flyway only warns that the schema is newer.
+This holds because V2 only adds tables. Try it again for each migration that changes existing ones.
 
 ## Database settings
 
@@ -151,7 +168,7 @@ Spring Boot manages the versions. Add a dependency only when code needs it.
 | `starter-security` | Denying requests by default |
 | `starter-actuator` | Health check |
 | `starter-validation` | Rules on input, reported by the error format |
-| `starter-data-jpa` | Connection pool and Hibernate, which compares entities with the tables. Entities start in M2 |
+| `starter-data-jpa` | Connection pool and Hibernate, which compares entities with the tables. First entity: `UserAccount` |
 | `starter-flyway`, `flyway-database-postgresql` | Migrations |
 | `postgresql` | JDBC driver |
 | `starter-webmvc-test` | JUnit, AssertJ, test context and HTTP test client |

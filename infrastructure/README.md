@@ -175,5 +175,6 @@ A new major version of PostgreSQL cannot read the old files. It needs a dump and
 | The image build does not find a file, or a setting is missing in the container | `.dockerignore` allows files by name. Add the new file there; `test-stack.ps1 -Part Images` names it |
 | The page shows old code | Images contain the code of the last build. Add `--build` |
 | `.env.backend` cannot be found | Run `pwsh -File scripts/init-workspace.ps1` |
+| `SHOW log_error_verbosity` says `default`, or the log of the database has `DETAIL:` lines | The container is from before M2-01, and its log can contain email addresses. Replace it once: `docker compose -f infrastructure/compose.yaml up -d --wait --force-recreate db`. The data stays |
 | Container is unhealthy or stops at the first start | Read the log. After a failed first start the volume can be half prepared: [reset it](#empty-the-database) |
 | Cannot connect to the Docker daemon | Start Docker Desktop |

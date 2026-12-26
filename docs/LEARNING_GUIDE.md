@@ -1691,3 +1691,183 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 "ế" là một ký tự nhưng ba byte UTF-8. Mức tối thiểu đếm ký tự, vì con người nhớ ký tự. Mức tối đa đếm byte, vì bcrypt chỉ nhận 72 byte.
 
 **Tự kiểm tra:** vì sao đếm lần thử **trước** khi so mật khẩu lại an toàn hơn đếm sau?
+
+## 26. Bảng tài khoản và log an toàn (M2-01)
+
+**Đã chạy thật:** hai bảng, quyền, entity, repository, hai cấu hình log và test. **Chưa có:** đăng ký, băm mật khẩu, đăng nhập, phiên. Mỗi mục có câu hỏi phỏng vấn kèm câu trả lời; hãy thử tự trả lời trước.
+
+### 26.1 Identity and Access Management (IAM)
+
+- **Là gì:** quản lý ai có tài khoản, họ chứng minh mình là ai, và được làm gì.
+- **Vì sao CUN dùng:** một người có thể vừa mua vừa bán, nên tài khoản và vai trò nằm ở hai bảng.
+- **Đánh đổi:** tự làm thì hiểu rõ và ít phụ thuộc, nhưng tự chịu trách nhiệm về bảo mật. Dịch vụ như Keycloak làm sẵn nhiều thứ, đổi lại phải vận hành thêm một hệ thống.
+- **Hỏi:** "Authentication khác authorization thế nào?" **Đáp:** "Một bên xác định bạn là ai, một bên quyết định bạn được làm gì. Ở CUN, `user_account` phục vụ bên đầu, `user_role` phục vụ bên sau. Hiện mới có dữ liệu, chưa có luồng nào."
+
+### 26.2 Ràng buộc database và kiểm tra trong ứng dụng
+
+- **Là gì:** ứng dụng kiểm tra để báo lỗi dễ hiểu. Database kiểm tra để dữ liệu sai không bao giờ tồn tại.
+- **Vì sao CUN dùng cả hai:** hai request chạy cùng lúc đều có thể thấy "email chưa có". Chỉ `UNIQUE` mới chặn được một trong hai.
+- **Đánh đổi:** quy tắc nằm ở hai nơi, đổi thì phải đổi cả hai và cần migration. Vì vậy database chỉ giữ quy tắc luôn đúng.
+- **Hỏi:** "Đã validate ở Java, sao còn cần CHECK?" **Đáp:** "Java chỉ bảo vệ đường đi qua Java. Script, migration hay một lỗi lập trình đều đi vòng qua được. Xem [V2](../backend/src/main/resources/db/migration/V2__create_user_accounts.sql)."
+
+### 26.3 Email duy nhất sau khi chuẩn hoá
+
+- **Là gì:** đưa mọi cách viết về một dạng rồi mới so sánh: `An@Example.test` và `an@example.test` là một.
+- **Vì sao CUN dùng:** cột chỉ nhận chữ thường, ASCII, không khoảng trắng, nên một `UNIQUE` thường là đủ.
+- **Đánh đổi:** index trên `lower(email)` giữ được cách viết gốc, nhưng mọi truy vấn phải nhớ gọi `lower()`. Cách của CUN báo lỗi ngay khi quên chuẩn hoá, và không nhận email có dấu.
+- **Hỏi:** "Làm sao chống trùng email không phân biệt hoa thường?" **Đáp:** "Em lưu dạng chuẩn, để `CHECK` từ chối dạng khác, rồi dùng `UNIQUE`. Quên chuẩn hoá thì thành lỗi, không thành tài khoản thứ hai."
+
+### 26.4 UUID v4 và v7
+
+- **Là gì:** v4 gần như ngẫu nhiên hoàn toàn. v7 bắt đầu bằng thời gian, phần còn lại ngẫu nhiên.
+- **Vì sao CUN dùng v7:** dòng mới nằm gần nhau trong index, nên ghi nhanh hơn khi bảng lớn.
+- **Đánh đổi:** v7 để lộ thời điểm tạo. Vì vậy ID không phải bí mật; token reset mật khẩu phải là chuỗi ngẫu nhiên riêng.
+- **Hỏi:** "Dùng UUID thì có cần kiểm tra chủ sở hữu không?" **Đáp:** "Có. ID khó đoán không phải là phân quyền; nó vẫn có thể lộ qua link hoặc log."
+
+### 26.5 Vòng đời JPA entity
+
+- **Là gì:** *new* (vừa `new`), *managed* (Hibernate theo dõi), *detached* (transaction đã xong), *removed*.
+- **Vì sao CUN quan tâm:** entity đang managed thì mọi thay đổi tự được ghi khi commit, không cần gọi `save`.
+- **Đánh đổi:** tiện, nhưng Hibernate ghi lại **mọi cột được phép sửa**, kể cả giá trị cũ đã đọc từ trước. Xem 26.19 đến 26.24.
+- **Hỏi:** "Vì sao `hashCode` của entity trả về hằng số?" **Đáp:** "ID chỉ xuất hiện lúc lưu. Nếu tính hash theo ID, một entity đã nằm trong `HashSet` sẽ không tìm lại được. Test `accountsAreEqualByIdOnly` kiểm tra điều đó."
+
+### 26.6 Repository pattern
+
+- **Là gì:** một interface để lấy và lưu entity, che đi SQL.
+- **Vì sao CUN dùng:** [UserAccountRepository](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/UserAccountRepository.java) chỉ có ba phương thức, và dùng `insert()` thay cho `save()`. Nó kế thừa `Repository`, không phải `JpaRepository`.
+- **Đánh đổi:** cần thêm phương thức thì phải viết ra. Đổi lại, không ai vô tình gọi `deleteAll()` hoặc `findAll()`.
+- **Hỏi:** "Sao không dùng `JpaRepository` cho nhanh?" **Đáp:** "Nó mang theo hơn hai mươi phương thức, có cả xoá. Database của em không cho xoá tài khoản, nên interface cũng không nên hứa điều đó."
+
+### 26.7 Quan hệ giữa các entity
+
+- **Là gì:** cách ánh xạ khoá ngoại sang Java: `@OneToMany`, `@ManyToOne`, hoặc `@ElementCollection` cho giá trị đơn giản.
+- **Vì sao CUN dùng `@ElementCollection`:** vai trò chỉ là một giá trị thuộc về tài khoản, không có ID riêng.
+- **Đánh đổi:** ít code hơn, nhưng không ánh xạ được `created_at` của `user_role`. Khi cần đọc cột đó thì phải đổi thành entity.
+- **Hỏi:** "N+1 là gì và em tránh ở đây ra sao?" **Đáp:** "Một câu lấy danh sách, rồi thêm một câu cho mỗi dòng. Vai trò được nạp lười, và `@EntityGraph` nạp chúng trong cùng một câu khi tìm tài khoản."
+
+### 26.8 Lưu enum
+
+- **Là gì:** lưu theo tên (`STRING`) hoặc theo số thứ tự (`ORDINAL`).
+- **Vì sao CUN lưu tên trong cột `text` kèm `CHECK`:** đọc được bằng mắt, và chèn giá trị mới vào giữa enum không làm hỏng dữ liệu cũ.
+- **Đánh đổi:** thêm giá trị phải sửa cả Java lẫn migration. Kiểu enum của PostgreSQL gọn hơn nhưng khó bỏ một giá trị.
+- **Hỏi:** "`ORDINAL` nguy hiểm ở đâu?" **Đáp:** "Đổi thứ tự trong Java là đổi nghĩa của mọi dòng đã lưu, mà không có lỗi nào báo."
+
+### 26.9 Flyway migration
+
+- **Là gì:** mỗi thay đổi schema là một file SQL có số, chạy đúng một lần theo thứ tự.
+- **Vì sao CUN dùng:** máy của bạn, CI và production có cùng schema. Test nâng cấp từ V1 lên V2 rồi chạy lại để chắc rằng lần hai không làm gì.
+- **Đánh đổi:** không sửa được file đã merge; sai thì viết file mới. Không có nút quay lui tự động.
+- **Hỏi:** "Phát hiện lỗi trong V2 sau khi merge thì làm gì?" **Đáp:** "Viết V3. Sửa V2 sẽ làm sai checksum trên mọi database đã chạy nó."
+
+### 26.10 Hibernate kiểm tra schema
+
+- **Là gì:** `ddl-auto=validate` so entity với bảng lúc khởi động và dừng nếu lệch.
+- **Vì sao CUN dùng:** Flyway là nơi duy nhất thay đổi schema. Hibernate chỉ kiểm tra.
+- **Đánh đổi:** nó thấy thiếu cột và sai kiểu, nhưng **không** thấy thiếu `CHECK`, `UNIQUE` hay quyền. Vì vậy cần [AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java).
+- **Hỏi:** "Sao không để `update` cho tiện?" **Đáp:** "Nó đoán thay đổi, không biết đổi tên cột, và cần quyền tạo bảng mà ứng dụng không nên có."
+
+### 26.11 Quyền tối thiểu
+
+- **Là gì:** mỗi role chỉ có đúng quyền cần dùng.
+- **Vì sao CUN dùng:** `cun_app` được `INSERT`, `UPDATE` trên tài khoản, chỉ `INSERT` trên vai trò, và không được `DELETE`.
+- **Đánh đổi:** mỗi bảng mới phải nhớ cấp quyền. Quên thì lỗi ngay, còn cấp thừa thì im lặng, nên test so **toàn bộ** danh sách quyền.
+- **Hỏi:** "SQL injection vào ứng dụng thì mất gì?" **Đáp:** "Kẻ tấn công vẫn đọc được bảng và tự thêm vai trò ADMIN, vì ứng dụng có quyền đó. Nhưng không xoá được tài khoản hay bảng. Quyền tối thiểu giảm thiệt hại, không thay cho tham số hoá SQL."
+
+### 26.12 Security version
+
+- **Là gì:** một số trên tài khoản. Phiên nhớ số lúc đăng nhập; số thay đổi thì phiên cũ hết giá trị.
+- **Vì sao CUN dùng:** đổi mật khẩu có thể kết thúc mọi phiên ngay trong cùng transaction.
+- **Đánh đổi:** mỗi request phải đọc tài khoản. **Hiện chỉ có cột**; việc so sánh nằm ở M2-03.
+- **Hỏi:** "Nó khác `@Version` của JPA thế nào?" **Đáp:** "`@Version` tăng mỗi lần lưu để phát hiện hai người cùng sửa. `security_version` chỉ tăng khi cần thu hồi phiên. Dùng chung thì đổi tên hiển thị cũng làm người dùng bị đăng xuất."
+
+### 26.13 Chi tiết lỗi trong JDBC
+
+- **Là gì:** lỗi của PostgreSQL có câu chính và phần chi tiết. Phần chi tiết chứa dữ liệu: `Key (email)=(...)`.
+- **Vì sao CUN tắt bằng `logServerErrorDetail=false`:** Hibernate tự ghi lỗi trước khi code của CUN kịp xử lý.
+- **Đánh đổi:** khó gỡ lỗi hơn một chút, vì không thấy giá trị nào bị trùng. Tên ràng buộc, SQLState và mã request vẫn còn.
+- **Hỏi:** "Sao không lọc email trong log bằng regex?" **Đáp:** "Regex chỉ thấy dạng em đã nghĩ ra. Không ghi ngay từ đầu thì không cần đoán."
+
+### 26.14 Log của PostgreSQL
+
+- **Là gì:** server có log riêng, độc lập với log của ứng dụng.
+- **Vì sao CUN đặt `log_error_verbosity=terse`:** sửa phía Java không ảnh hưởng tới log này.
+- **Đánh đổi:** mất cả `HINT` và `CONTEXT`. Và nó **không** che được sai kiểu: `CAST('abc' AS uuid)` in giá trị ngay trong câu chính.
+- **Hỏi:** "Bật hai cấu hình là hết rò dữ liệu?" **Đáp:** "Không. Em có một test chứng minh giới hạn đó, và quy tắc đi kèm là đổi kiểu trong Java trước khi gọi SQL."
+
+### 26.15 Canary test
+
+- **Là gì:** gửi một giá trị giả, duy nhất, rồi tìm nó ở mọi nơi nó không được xuất hiện.
+- **Vì sao CUN dùng:** [PersonalDataInLogsTests](../backend/src/test/java/com/cun/ecommerce/identity/PersonalDataInLogsTests.java) tìm trong câu trả lời, log ứng dụng và log PostgreSQL.
+- **Đánh đổi:** chậm, vì phải khởi động ứng dụng ở tiến trình riêng, và chỉ chứng minh cho những đường đã thử.
+- **Hỏi:** "Không tìm thấy giá trị, làm sao biết test có tác dụng?" **Đáp:** "Em bắt buộc phải thấy tên ràng buộc và mã request trong cùng log đó, rồi bỏ từng cấu hình để thấy giá trị xuất hiện lại."
+
+### 26.16 Negative test
+
+- **Là gì:** chứng minh điều sai bị từ chối, và chứng minh test biết báo lỗi khi lớp bảo vệ mất.
+- **Vì sao CUN dùng:** mỗi ràng buộc được thử với một dòng sai. Sau đó test bỏ đúng ràng buộc đó và gửi lại: lần này phải được nhận.
+- **Đánh đổi:** nhiều test hơn. Đổi lại, một dòng bị từ chối vì lý do khác không còn được tính là đạt.
+- **Hỏi:** "Coverage 100% đã đủ chưa?" **Đáp:** "Chưa. Coverage nói dòng code đã chạy, không nói test sẽ đỏ khi dòng đó sai."
+
+### 26.17 Ranh giới trong modular monolith
+
+- **Là gì:** một ứng dụng, nhiều module, mỗi module giấu phần bên trong.
+- **Vì sao CUN dùng:** mọi thứ của `identity` nằm trong `internal`. Module khác chạm vào là build đỏ.
+- **Đánh đổi:** `identity` chưa có API công khai, vì chưa ai cần. Tạo sẵn thì phải đoán, mà đoán sai thì phải sửa ở nhiều nơi.
+- **Hỏi:** "Hai class đều `public`, sao module khác không dùng được?" **Đáp:** "`public` của Java không biết module. Spring Modulith đọc class đã biên dịch và kiểm tra package. Nó không đọc SQL, nên phần đó vẫn cần review."
+
+### 26.18 Bảo vệ hash mật khẩu và dữ liệu cá nhân
+
+- **Là gì:** hash vẫn là dữ liệu nhạy cảm, vì có thể đoán thử ngoại tuyến.
+- **Vì sao CUN làm vậy:** `toString()` của [UserAccount](../backend/src/main/java/com/cun/ecommerce/identity/internal/domain/UserAccount.java) chỉ có ID, entity không ra khỏi module, và database từ chối giá trị không có dạng `{tên}giá-trị`.
+- **Đánh đổi:** log ít thông tin hơn; phải tra theo ID. `CHECK` chỉ xem định dạng: `{bcrypt}matkhau` vẫn lọt qua. Băm đúng là việc của M2-02.
+- **Hỏi:** "Lombok `@Data` trên entity có vấn đề gì?" **Đáp:** "Nó sinh `toString()` in mọi trường, gồm cả hash, và `equals` theo mọi trường. Một dòng log vô ý là đủ để rò."
+
+### 26.19 Dirty checking của Hibernate
+
+- **Là gì:** lúc đọc, Hibernate giữ một bản chụp. Lúc commit, nó so object với bản chụp; có khác biệt thì sinh `UPDATE`.
+- **Ở CUN:** chỉ đổi tên hiển thị, nhưng câu lệnh thật từng là `update user_account set display_name=?, password_hash=?, status=?, ...`. Mọi cột được phép sửa đều bị ghi lại.
+- **Đánh đổi:** một câu SQL dùng chung cho mọi thay đổi thì đơn giản và dễ cache. `@DynamicUpdate` chỉ ghi cột đã đổi, nhưng không cứu được trường hợp merge ở mục sau.
+- **Hỏi:** "Không gọi `save` thì có ghi xuống database không?" **Đáp:** "Có, nếu entity đang managed và transaction commit."
+
+### 26.20 Managed và detached entity
+
+- **Là gì:** managed thì Hibernate đang theo dõi. Detached là object còn lại sau khi transaction kết thúc.
+- **Ở CUN:** `findByEmail` ngoài transaction trả về object detached. `save()` của Spring Data gọi `merge`: đọc dòng mới nhất, rồi **chép mọi giá trị của object cũ đè lên**. Vì vậy repository không có `save()`.
+- **Đánh đổi:** muốn sửa thì phải đọc và sửa trong cùng transaction. Đổi lại, không ai gửi được một bản cũ vào database.
+- **Hỏi:** "`@DynamicUpdate` có chặn được lỗi này không?" **Đáp:** "Không. Sau khi merge chép đè, Hibernate thấy hash cũ khác hash mới và coi đó là thay đổi thật."
+
+### 26.21 Lost update
+
+- **Là gì:** hai người cùng đọc, cùng ghi; người ghi sau xoá mất thay đổi của người trước mà không biết.
+- **Ở CUN:** A đọc tài khoản. B khoá tài khoản. A lưu tên mới, và tài khoản **tự mở khoá**. [StaleAccountTests](../backend/src/test/java/com/cun/ecommerce/identity/StaleAccountTests.java) dựng lại đúng thứ tự đó.
+- **Đánh đổi:** tên hiển thị vẫn có thể bị ghi đè như vậy. CUN chấp nhận, vì hậu quả chỉ là một cái tên.
+- **Hỏi:** "Làm sao test lỗi này mà không dùng `sleep`?" **Đáp:** "Em cho transaction thứ hai chạy trọn vẹn, trên kết nối riêng, nằm giữa hai dòng lệnh của transaction đầu."
+
+### 26.22 Vì sao `updatable = false` bảo vệ được
+
+- **Là gì:** cột đó có mặt trong `INSERT` nhưng không bao giờ có trong `UPDATE` do Hibernate sinh ra.
+- **Ở CUN:** `password_hash`, `status`, `security_version` trong [UserAccount](../backend/src/main/java/com/cun/ecommerce/identity/internal/domain/UserAccount.java). Tập vai trò dùng `@Immutable`, vì nó nằm ở bảng khác.
+- **Đánh đổi:** gán giá trị mới trong Java sẽ bị **bỏ qua mà không báo lỗi**. Vì vậy các trường này không có setter.
+- **Hỏi:** "Object cũ trong bộ nhớ có tự cập nhật không?" **Đáp:** "Không. Database an toàn, nhưng object vẫn giữ giá trị cũ. Thao tác nhạy cảm phải đọc lại dưới khoá."
+
+### 26.23 `security_version` không phải optimistic locking
+
+- **Là gì:** optimistic locking (`@Version`) làm lần ghi sau **thất bại** nếu dòng đã đổi. `security_version` làm **phiên đăng nhập cũ** hết giá trị.
+- **Ở CUN:** dùng chung thì hoặc đổi tên cũng đăng xuất người dùng, hoặc Hibernate tự tăng số và phá quy tắc V1 trong [M2_PLAN](M2_PLAN.md#4-sessions-and-authorization).
+- **Đánh đổi:** CUN chưa có optimistic locking cho tài khoản, nên hai lần sửa tên cùng lúc thì lần sau thắng.
+- **Hỏi:** "Vậy khi nào cần `@Version`?" **Đáp:** "Khi hai người sửa cùng một dữ liệu và người sau phải biết. Sản phẩm của shop ở M3 là ví dụ."
+
+### 26.24 Câu SQL riêng cho trạng thái nhạy cảm
+
+- **Là gì:** một câu `UPDATE` chỉ chạm đúng cột cần đổi, kèm điều kiện.
+- **Ở CUN:** `UPDATE user_account SET password_hash = ?, security_version = security_version + 1 WHERE id = ? AND status = 'ACTIVE'`. Phép cộng chạy trong database, nên hai lần đổi song song vẫn ra hai số khác nhau. **Chưa có trong code chính**; các test dùng câu tương tự, còn chức năng thật nằm ở M2-05 và M2-06.
+- **Đánh đổi:** Hibernate không biết câu này đã chạy, nên object đã nạp bị cũ, và phải tự đặt `updated_at`.
+- **Hỏi:** "Sao không đọc lên, cộng một rồi lưu?" **Đáp:** "Hai request cùng đọc số 3 sẽ cùng ghi số 4. Một lần thu hồi biến mất."
+
+### Bài học từ lần làm này
+
+- **Test đạt chưa chắc đã hỏi đủ.** Test cũ kiểm tra `security_version` không bị ghi đè, nhưng không nhìn hash và trạng thái ngay bên cạnh. Review tìm ra điều đó.
+- **Database là lớp cuối, không phải lớp duy nhất.** Nó từ chối đúng, nhưng thông báo của nó không dành cho người dùng.
+- **Hai tài liệu nói khác nhau là một lỗi.** Một file ghi `lower(email)`, file kia ghi `UNIQUE` thường. Phải chọn một và ghi lý do.
+
+**Tự kiểm tra:** nếu bỏ `updatable = false` ở `security_version`, tình huống nào làm một phiên đã bị thu hồi dùng lại được?

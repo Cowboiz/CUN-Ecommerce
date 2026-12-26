@@ -187,6 +187,14 @@
               <skipTests>true</skipTests>
             </configuration>
           </plugin>
+          <plugin>
+            <!-- These need the log and the administrator of their own container. "mvnw verify" runs them. -->
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-failsafe-plugin</artifactId>
+            <configuration>
+              <excludedGroups>container</excludedGroups>
+            </configuration>
+          </plugin>
         </plugins>
       </build>
     </profile>

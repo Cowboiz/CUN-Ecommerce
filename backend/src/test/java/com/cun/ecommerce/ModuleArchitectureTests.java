@@ -28,7 +28,7 @@ class ModuleArchitectureTests {
         assertThat(RULES.violations(modules)).isEmpty();
         // Not vacuous: the modules and the dependency that exist are really seen.
         assertThat(modules.stream().map(ApplicationModule::getIdentifier).map(Object::toString))
-                .contains("common", "config");
+                .contains("common", "config", "identity");
         assertThat(modules.getModuleByName("config")
                         .orElseThrow()
                         .getDirectDependencies(modules)
