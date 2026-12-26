@@ -83,13 +83,11 @@ the tests first. If a download failed, "Re-run failed jobs" is right. If a test 
 
 ### Required check
 
-The rules of `main` should require exactly one check, `CI gate`, from the source *GitHub Actions*. GitHub counts a skipped check as passed, so requiring "Images" would not protect anything.
-**Not active yet; only the owner changes it**, in this order:
+Since 2026-12-26 the ruleset *main protection* requires exactly one check, `CI gate`, from the source *GitHub Actions*. GitHub counts a skipped check as passed, so requiring "Images" would not protect anything.
+Tried with a temporary pull request: with one failing test GitHub reported `BLOCKED`, after the correction the block was gone ([evidence](M1_COMPLETION_REPORT.md#10-github-actions-and-branch-protection)).
 
-1. Merge the pull request of M1-08 while its `CI gate` is green, and wait for the run on `main`.
-2. *Settings → Rules → Rulesets → main protection → Require status checks to pass*: add `CI gate`, source GitHub Actions. Keep all other rules and the number of approvals (0).
-3. Leave "Require branches to be up to date" off for a single developer. CI already tests the merge result, but only as of the last push.
-4. Open a small pull request and see that merging waits for the check.
+- Only the owner changes the ruleset: *Settings → Rules → Rulesets → main protection*. The other rules stay: pull request needed, no force-push, no deletion of `main`; 0 approvals, because one person works here.
+- "Require branches to be up to date" is off for a single developer. CI tests the merge result, but only as of the last push.
 
 Never require `pre-commit.ci`: CUN does not use it.
 

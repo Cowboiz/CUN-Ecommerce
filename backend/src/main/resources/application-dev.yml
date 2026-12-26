@@ -3,6 +3,9 @@
 spring:
   config:
     import: optional:file:../infrastructure/.env.backend[.properties]
+# Only this computer can connect. In a container the backend must listen on all addresses, so this is not in application.yml.
+server:
+  address: localhost
 logging:
   structured:
     format:

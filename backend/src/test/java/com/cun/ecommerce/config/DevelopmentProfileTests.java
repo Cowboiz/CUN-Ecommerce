@@ -17,7 +17,7 @@ import org.springframework.core.env.EnumerablePropertySource;
 class DevelopmentProfileTests {
 
     @Test
-    void readsTheBackendPasswordsButNotTheAdministratorPassword(@TempDir Path root) throws Exception {
+    void readsTheBackendPasswordsOnlyAndListensOnThisComputerOnly(@TempDir Path root) throws Exception {
         var infrastructure = Files.createDirectory(root.resolve("infrastructure"));
         Files.writeString(infrastructure.resolve(".env"), "CUN_DB_ADMIN_PASSWORD=inventedAdmin\n");
         Files.writeString(infrastructure.resolve(".env.backend"), """
@@ -32,7 +32,8 @@ class DevelopmentProfileTests {
                         "SETTING CUN_DB_APP_PASSWORD",
                         "SETTING CUN_DB_PORT",
                         "DATASOURCE inventedApp",
-                        "FLYWAY inventedMigration")
+                        "FLYWAY inventedMigration",
+                        "ADDRESS localhost")
                 .doesNotContain("CUN_DB_ADMIN_PASSWORD", "inventedAdmin");
     }
 
@@ -55,6 +56,7 @@ class DevelopmentProfileTests {
                         .forEach(name -> System.out.println("SETTING " + name));
                 System.out.println("DATASOURCE " + environment.getProperty("spring.datasource.password"));
                 System.out.println("FLYWAY " + environment.getProperty("spring.flyway.password"));
+                System.out.println("ADDRESS " + environment.getProperty("server.address"));
             }
         }
     }

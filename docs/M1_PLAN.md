@@ -4,7 +4,7 @@ Status: M1 was approved by the owner on 2026-12-24; each task still starts only 
 [ROADMAP.md](ROADMAP.md#m1--environment-and-foundation); progress is recorded only in [TASKS.md](TASKS.md).
 
 M1 contains no business feature. Commands are for PowerShell from the repository root, in a window activated as described in
-[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). Except for M1-01 to M1-06, they describe the intended result and **have not been run**.
+[DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md). All were run; the results are in the [M1 report](M1_COMPLETION_REPORT.md).
 
 ## Order
 

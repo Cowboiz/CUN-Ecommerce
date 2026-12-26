@@ -76,8 +76,8 @@ Nothing starts together with Docker Desktop.
 | Service | Memory limit | Measured without load | Image |
 |---|---|---|---|
 | `db` | 512 MB | about 55 MB | 316 MB |
-| `backend` | 1 GB, half of it for the Java heap | about 225 MB | 275 MB |
-| `web` | 128 MB | about 4 MB | 19 MB |
+| `backend` | 1 GB, half of it for the Java heap | about 225 MB | 286 MB |
+| `web` | 128 MB | about 4 MB | 21 MB |
 
 ## nginx
 
@@ -114,6 +114,19 @@ The exact privileges and the reasons are in [DATABASE_DESIGN.md](../docs/DATABAS
 
 The data is in the Docker volume `cun_db-data`. It survives stopping, restarting and removing the container.
 
+### A second copy of the repository
+
+The project is called `cun` in every copy on this computer, so all copies share containers and this volume. A second copy with its own new passwords cannot log in, and
+`down --volumes` there deletes the data of the first copy. Give the second copy its own name **before the first Compose command, in every window**:
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'cun-second'
+```
+
+Its volume is then `cun-second_db-data`. To run both copies at the same time, also change `CUN_DB_PORT` and `CUN_WEB_PORT` in its `.env.backend`. The test scripts always use names of their own.
+
+### Empty the database
+
 To start again with an empty database, use the command below. **It deletes all local CUN data and cannot be undone.** Use it only in development.
 
 ```powershell
@@ -129,11 +142,11 @@ A new major version of PostgreSQL cannot read the old files. It needs a dump and
 | Message | Cause and solution |
 |---|---|
 | `CUN database was not started: ...` in the log | The password named in the message is missing, too short or repeated. Correct it, then run `up -d --wait --force-recreate`: Compose does not notice that only a password changed |
-| `password authentication failed for user "cun_app"` | A password was changed after the database was created. Restore the old password or, if the data is not needed, delete the volume |
+| `password authentication failed for user "cun_app"` | A password was changed after the database was created, or this is a [second copy](#a-second-copy-of-the-repository) of the repository. Restore the old password or, if the data is not needed, delete the volume |
 | `Bind for 127.0.0.1:5432 failed` or `port is already allocated` | Another PostgreSQL uses the port. Set another `CUN_DB_PORT` in `.env.backend` |
 | `Bind for 127.0.0.1:8088 failed` | Another program uses the port. Set `CUN_WEB_PORT` in `.env.backend` |
 | `dependency failed to start` or `container ... exited` | Read the log of the named service. It does not restart by itself, so the first error stays visible |
-| The page says "Backend chưa sẵn sàng" | The backend runs, the database does not: `up -d --wait db`. The backend recovers by itself |
+| The page says "Backend chưa sẵn sàng" | The backend runs, the database does not: `up -d --wait db`. The backend recovers by itself. Rarely the first check after that still fails; it needed up to 7 seconds. Press the button again |
 | The page says "Không kết nối được backend" | `ps` and `logs backend` |
 | The image build does not find a file, or a setting is missing in the container | `.dockerignore` allows files by name. Add the new file there; `test-stack.ps1 -Part Images` names it |
 | The page shows old code | Images contain the code of the last build. Add `--build` |

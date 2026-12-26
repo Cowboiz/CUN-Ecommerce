@@ -43,8 +43,8 @@ described as processing real money.
 | Data, API, security | [DATABASE_DESIGN.md](DATABASE_DESIGN.md), [API_CONTRACT.md](API_CONTRACT.md), [SECURITY.md](SECURITY.md) |
 | How do I set up my computer? | [DEVELOPMENT_ENVIRONMENT.md](DEVELOPMENT_ENVIRONMENT.md) |
 | How do I run the local database, the backend, the frontend? | [infrastructure/README.md](../infrastructure/README.md), [backend/README.md](../backend/README.md), [frontend/README.md](../frontend/README.md) |
-| How do I build and run the backend? | [backend/README.md](../backend/README.md) |
 | How do we work and test? | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [TESTING_STRATEGY.md](TESTING_STRATEGY.md) |
 | Which vulnerabilities are accepted for now? | [VULNERABILITY_EXCEPTIONS.md](VULNERABILITY_EXCEPTIONS.md) |
-| What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M1_PLAN.md](M1_PLAN.md) (next milestone) |
+| What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M1_PLAN.md](M1_PLAN.md) (current milestone) |
+| What was checked at the end of M1? | [M1_COMPLETION_REPORT.md](M1_COMPLETION_REPORT.md) |
 | What is uncertain? | [RISK_REGISTER.md](RISK_REGISTER.md) |

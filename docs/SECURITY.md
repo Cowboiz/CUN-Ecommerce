@@ -142,7 +142,7 @@ Since M1-05, for errors and logs:
 
 Since M1-04, for the database:
 
-- The development database listens only on this computer. Every connection needs a password, also inside the container.
+- The development database listens only on this computer; since M1-09 so does the backend started with `spring-boot:run` (profile `dev`). Before, it listened on all network addresses. Every connection needs a password, also inside the container.
 - The administrator password is in its own file, which only Compose reads. It never enters the Spring environment by default; a test checks
   this. This limits what the application can leak. It does not protect the file from other programs of the same user.
 - The application does not start when a password is missing or wrong. It never tries another role.
