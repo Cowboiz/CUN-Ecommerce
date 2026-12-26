@@ -5,6 +5,7 @@ import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.DelegatingPasswordEncoder;
@@ -56,7 +57,7 @@ public class PasswordHasher {
     }
 
     private static PasswordEncoder bcrypt() {
-        var encoder = new DelegatingPasswordEncoder("bcrypt", Map.of("bcrypt", new BCryptPasswordEncoder(COST)));
+        var encoder = new DelegatingPasswordEncoder("bcrypt", Map.of("bcrypt", new CheckedBcrypt()));
         // Without this, an unknown name in the stored value would be an exception instead of a wrong password.
         encoder.setDefaultPasswordEncoderForMatches(new NothingMatches());
         return encoder;
@@ -75,6 +76,22 @@ public class PasswordHasher {
             return calculation.get();
         } finally {
             calculations.release();
+        }
+    }
+
+    /** Checks the stored value first. Spring throws an exception for a wrong cost, and would calculate for a day with cost 31. */
+    private static class CheckedBcrypt extends BCryptPasswordEncoder {
+
+        /** Cost 4 is the least that bcrypt allows, 14 takes about a second. A higher COST above needs a higher number here. */
+        private static final Pattern STORED = Pattern.compile("\\$2[aby]\\$(0[4-9]|1[0-4])\\$[./0-9A-Za-z]{53}");
+
+        CheckedBcrypt() {
+            super(COST);
+        }
+
+        @Override
+        protected boolean matchesNonNull(String password, String storedHash) {
+            return STORED.matcher(storedHash).matches() && super.matchesNonNull(password, storedHash);
         }
     }
 

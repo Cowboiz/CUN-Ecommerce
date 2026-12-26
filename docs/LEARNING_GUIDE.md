@@ -2032,6 +2032,34 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 - **Đánh đổi:** chỉ chứng minh cho những luồng đã chạy, không phải cho mọi luồng.
 - **Hỏi:** "Không tìm thấy thì chắc chắn an toàn?" **Đáp:** "Chưa. Phải chứng minh log có ghi sự kiện đó, và khi bỏ lớp bảo vệ thì tìm thấy."
 
+### 27.23 HTTP 201 và Location
+
+- **Là gì:** 201 báo đã tạo xong. `Location` chỉ địa chỉ của **đúng thứ vừa tạo**.
+- **CUN áp dụng:** đăng ký trả 201 không có `Location`. Trước đó header trỏ tới `/auth/me`, nhưng địa chỉ ấy là "người đang đăng nhập", không phải tài khoản mới.
+- **Đánh đổi:** client không có link để đi tiếp. Nó đã có `User` trong body, và bước sau là đăng nhập.
+- **Hỏi:** "201 có bắt buộc kèm `Location` không?" **Đáp:** "Không. Header sai còn tệ hơn không có. Địa chỉ giao hàng ở M2-06 có địa chỉ riêng, nên sẽ có `Location`."
+
+### 27.24 Giới hạn kích thước ở proxy và ở ứng dụng
+
+- **Là gì:** nginx chặn trước khi backend tốn gì; backend chặn khi request không đi qua nginx.
+- **CUN áp dụng:** cả hai cùng 64 KiB: [nginx.conf](../infrastructure/nginx/nginx.conf) và [RequestBodyLimit](../backend/src/main/java/com/cun/ecommerce/common/RequestBodyLimit.java). Có `Content-Length` thì nginx biết ngay; gửi theo chunk thì phải đếm dần, nên bị giới hạn tần suất trước.
+- **Đánh đổi:** một con số ở hai nơi. Test ranh giới ở cả hai giữ chúng khớp nhau. Upload sau này cần giới hạn riêng.
+- **Hỏi:** "Có nginx rồi, sao còn chặn ở backend?" **Đáp:** "Chạy dev không có nginx, và cấu hình proxy có thể bị sửa nhầm. Ngược lại `RequestBodyAdvice` chỉ bảo vệ `@RequestBody`, không phải mọi loại request."
+
+### 27.25 HTTP 413 và Problem Details
+
+- **Là gì:** 413 nghĩa là body quá lớn. Problem Details (RFC 9457) là một định dạng JSON chung cho lỗi.
+- **CUN áp dụng:** nginx tự viết 413 giống hệt backend, kể cả `requestId`. Mặc định nó trả trang HTML, và frontend không đọc được.
+- **Đánh đổi:** nội dung lỗi bị chép vào cấu hình nginx. Test so nguyên văn để hai bên không lệch.
+- **Hỏi:** "Gửi lại request bị 413 có ích không?" **Đáp:** "Không, nếu body vẫn vậy. Khác với 429, chờ rồi gửi lại là được."
+
+### 27.26 Jackson tự đổi kiểu
+
+- **Là gì:** mặc định Jackson đổi `12345` thành `"12345"` khi trường Java là `String`.
+- **CUN áp dụng:** [JsonConfiguration](../backend/src/main/java/com/cun/ecommerce/config/JsonConfiguration.java) tắt việc đó. Hợp đồng nói chuỗi thì phải là chuỗi; sai kiểu là 400, trước khi đếm và băm.
+- **Đánh đổi:** client viết ẩu sẽ gặp lỗi. Đó là điều nên thấy sớm.
+- **Hỏi:** "Đổi kiểu tự động có hại gì?" **Đáp:** "`1e20` và `100000000000000000000` là cùng một số nhưng thành hai chuỗi khác nhau. Người dùng có mật khẩu mà không ai từng gõ."
+
 ### Bài học từ lần làm này
 
 - **Hai constructor, một lỗi lúc khởi động.** `PasswordHasher` có thêm constructor cho test, và Spring không biết chọn cái nào. Mọi unit test vẫn xanh; chỉ test khởi động ứng dụng thật mới đỏ.

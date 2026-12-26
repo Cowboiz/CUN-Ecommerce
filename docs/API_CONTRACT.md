@@ -19,13 +19,13 @@ For implemented endpoints the generated document [openapi.json](openapi.json) is
 
 | Code | Use |
 |---|---|
-| 200 / 201 / 204 | Success / created with `Location` / no body |
+| 200 / 201 / 204 | Success / created, with `Location` if the new resource has its own address / no body |
 | 400 | Malformed or invalid input |
 | 401 / 403 | Not logged in / wrong role or CSRF failure |
 | 404 | Missing, **or owned by someone else**, so existence is not revealed |
 | 405 / 406 | Method not supported here, with `Allow` / no response format that the client accepts |
 | 409 | Conflicts with current state: stock, price, transition, duplicate |
-| 413 / 415 / 429 | Upload too large / wrong type / too many requests |
+| 413 / 415 / 429 | Body too large / wrong type / too many requests |
 | 500 | Unexpected; no internal details |
 
 ### Errors
@@ -56,14 +56,14 @@ Codes that any endpoint can return. Codes with a business meaning come with thei
 
 | Code | Status | Cause |
 |---|---|---|
-| `MALFORMED_REQUEST` | 400 | Unreadable JSON, URL or parameter encoding |
-| `VALIDATION_FAILED` | 400 | Missing value, wrong type or broken rule; with `errors` |
+| `MALFORMED_REQUEST` | 400 | Unreadable JSON, text after the JSON, or another JSON type than the contract names; unreadable URL or parameter encoding |
+| `VALIDATION_FAILED` | 400 | Missing value (also `null`), broken rule, or a parameter of the wrong type; with `errors` |
 | `UNAUTHENTICATED` | 401 | Not logged in |
 | `ACCESS_DENIED` | 403 | Logged in without the needed role |
 | `CSRF_TOKEN_INVALID` | 403 | CSRF token missing or outdated. Checked before the login; the client can get a new token and repeat |
 | `NOT_FOUND` | 404 | Nothing here. Without access the answer is 401 or 403, so unknown addresses are not revealed |
 | `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` | 405, 406, 415 | See the status codes |
-| `CONTENT_TOO_LARGE` | 413 | JSON body over 64 KiB, with or without `Content-Length` |
+| `CONTENT_TOO_LARGE` | 413 | Body over the [limit](#request-body), from nginx or the backend |
 | `RATE_LIMITED` | 429 | Too many requests, from nginx or the backend; with `Retry-After` in seconds |
 | `INTERNAL_ERROR` | 500 | Unexpected. The cause is only in the log, under the same request ID |
 
@@ -85,6 +85,13 @@ test, review the difference, and copy `backend/target/openapi.json` over the fil
 - The running application publishes no document and no Swagger UI. The library is not in the JAR.
 - The document contains only what exists. Common parts (error type, CSRF header, request ID) are added in the test, not repeated at each endpoint.
 - **Later (M2-08):** the frontend generates its types from this file with a pinned generator, commits them, and CI checks that generating again gives no difference. Not implemented.
+
+### Request body
+
+- **JSON bodies have at most 64 KiB (65,536 bytes)**, accepted by the owner on 2026-12-26. Counted is everything that is sent, also spaces after the JSON.
+- The backend applies this to every parameter with `@RequestBody`. It does **not** cover uploads (multipart), forms, or a controller that reads the stream itself. Such an endpoint gets its own limit when it is designed, in nginx and in the backend.
+- nginx applies it to registration only. Other addresses have nginx's own limit of 1 MiB, whose answer does not have the error format; an endpoint with a body gets its rule together with its limits.
+- A text in the contract must be a JSON string. Numbers and `true` or `false` are not converted. Unknown fields of any type are ignored.
 
 ### Lists
 
@@ -109,7 +116,7 @@ Access: Public, User (any logged-in account), Seller (own shop, which must be ac
 ### M2 — Identity
 The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented for registration, with `EMAIL_TAKEN` (409) and `RATE_LIMITED` (429); the rest is Proposed.
 
-Registration answers with `Location: /api/v1/auth/me`, as designed. **Until M2-03 that address answers 401**, and also afterwards it needs a login first, because registration creates no session.
+Registration answers with 201 and the `User`, **without `Location`** (revised by the owner on 2026-12-26): `/auth/me` belongs to whoever is logged in and does not name the new account, and there is no public address for one account. It creates no session.
 
 | Endpoint | Access | Requirement |
 |---|---|---|

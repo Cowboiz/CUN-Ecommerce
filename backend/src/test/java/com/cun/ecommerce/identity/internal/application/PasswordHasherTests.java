@@ -4,13 +4,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 class PasswordHasherTests {
@@ -43,6 +48,8 @@ class PasswordHasherTests {
         assertThat(bcrypt.matches(start + "!", hash)).isTrue();
         assertThat(bcrypt.matches(start + "?", hash)).isFalse();
         assertThatThrownBy(() -> bcrypt.hash(start + "!!")).isInstanceOf(IllegalArgumentException.class);
+        // Known: when comparing, bcrypt ignores the rest. Login must refuse such a password before (docs/M2_PLAN.md).
+        assertThat(bcrypt.matches(start + "!!", hash)).isTrue();
     }
 
     /** Also no plain text: a stored password without a hash never matches. */
@@ -61,6 +68,61 @@ class PasswordHasherTests {
             })
     void damagedOrUnknownHashIsAWrongPassword(String stored) {
         assertThat(bcrypt.matches(PASSWORD, stored)).isFalse();
+    }
+
+    /**
+     * Each differs from a correct hash of this password in one place. Cost 4, the fastest. A wrong cost must be refused before
+     * the calculation: 31 would keep a processor busy for more than a day, so a mistake here ends at the time limit.
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "'$2a$04$', '$2a$03$'",
+        "'$2a$04$', '$2a$00$'",
+        "'$2a$04$', '$2a$15$'",
+        "'$2a$04$', '$2a$31$'",
+        "'$2a$04$', '$2a$32$'",
+        "'$2a$04$', '$2a$99$'",
+        "'$2a$04$', '$2a$4$'",
+        "'$2a$04$', '$2a$004$'",
+        "'$2a$04$', '$2a$-4$'",
+        "'$2a$04$', '$2a$aa$'",
+        "'$2a$04$', '$2a$$'",
+        "'$2a$04$', '$2$04$'",
+        "'$2a$04$', '$2c$04$'",
+        "'$2a$04$', '$2x$04$'",
+        "'$2a$04$', '$3a$04$'",
+        "'$2a$04$', '2a$04$'",
+        "'$2a$04$', ' $2a$04$'",
+        "'$2a$04$', '{bcrypt}$2a$04$'"
+    })
+    @Timeout(value = 20, threadMode = ThreadMode.SEPARATE_THREAD)
+    void wrongParametersAreAWrongPassword(String right, String wrong) {
+        var hash = "{bcrypt}" + new BCryptPasswordEncoder(4).encode(PASSWORD);
+        assertThat(bcrypt.matches(PASSWORD, hash)).isTrue();
+
+        assertThat(bcrypt.matches(PASSWORD, hash.replace(right, wrong))).isFalse();
+    }
+
+    @Test
+    void damagedSaltOrChecksumIsAWrongPassword() {
+        var hash = "{bcrypt}" + new BCryptPasswordEncoder(4).encode(PASSWORD);
+        int salt = "{bcrypt}$2a$04$".length();
+        int checksum = salt + 22;
+
+        for (int place : new int[] {salt, checksum - 1, checksum, hash.length() - 1}) {
+            for (var character : List.of("!", " ", "$", "\n", "\u0000", "é", "😀", "")) {
+                var damaged = hash.substring(0, place) + character + hash.substring(place + 1);
+                assertThat(bcrypt.matches(PASSWORD, damaged)).as(damaged).isFalse();
+            }
+        }
+        for (var damaged : List.of(
+                hash.substring(0, checksum),
+                hash.substring(0, salt),
+                hash + "x",
+                hash + "\n",
+                hash + hash.substring(salt))) {
+            assertThat(bcrypt.matches(PASSWORD, damaged)).as(damaged).isFalse();
+        }
     }
 
     @Test

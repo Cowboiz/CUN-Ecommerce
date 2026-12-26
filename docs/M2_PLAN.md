@@ -120,7 +120,7 @@ sequenceDiagram
     participant S as RegistrationService
     participant D as PostgreSQL
     C->>N: POST /auth/register
-    N-->>C: 429 when over RL-4a
+    N-->>C: 413 over 64 KiB, 429 when over RL-4a
     N->>W: with the real address of the client
     W-->>C: 403 without CSRF token, 413, 400 for wrong values
     W->>S: normal form of email, password, name
@@ -131,6 +131,20 @@ sequenceDiagram
     S-->>C: 201 User, or 409 EMAIL_TAKEN
 ```
 
+- **Which refusal comes first** (tested):
+
+  | # | Where | Check | Answer |
+  |---|---|---|---|
+  | 1 | nginx | `Content-Length` over 64 KiB. Does not count for RL-4a, because nothing is read or passed on | 413 |
+  | 2 | nginx | RL-4a | 429 |
+  | 3 | nginx | Body in chunks, counted while it arrives; the backend is not asked before the end | 413 |
+  | 4 | Backend | CSRF token, before the first byte of the body is read | 403 |
+  | 5 | Backend | Media types; then size again, while reading | 415, 406, 413 |
+  | 6 | Backend | JSON to its end, and types | 400 `MALFORMED_REQUEST` |
+  | 7 | Backend | Values | 400 `VALIDATION_FAILED` |
+  | 8 | Backend | RL-4b, RL-9, then bcrypt | 429 |
+
+  Text after the JSON that is wrong ends the reading at once, so a large body of this kind can get 400 from the backend instead of 413. Neither costs a count or a calculation.
 - The counter commits first and by itself. A taken email, an error or a crash afterwards does not give the attempt back.
 - A taken email costs one bcrypt calculation too. The code does not look first whether the address exists: two requests could both get "no", so only the unique constraint decides.
 - Settings: `cun.identity.registrations-per-address` and `cun.identity.password-hashing` in [application.yml](../backend/src/main/resources/application.yml). Cost 12 is a constant, because a setting could lower it unnoticed.
@@ -344,7 +358,7 @@ Base `/api/v1`, JSON. This is the complete design for M2, accepted for registrat
 
 | Endpoint | Access | Request | Success | Own errors |
 |---|---|---|---|---|
-| `POST /auth/register` | Public | `RegisterRequest` | 201 `User`, `Location: /api/v1/auth/me` | 409 `EMAIL_TAKEN`, 429 |
+| `POST /auth/register` | Public | `RegisterRequest` | 201 `User`, no `Location` | 409 `EMAIL_TAKEN`, 429 |
 | `POST /auth/login` | Public | `LoginRequest` | 200 `User`, session cookie | 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_LOCKED`, 429 |
 | `POST /auth/logout` | User | — | 204, session cookie removed | 401: the client treats it as done |
 | `GET /auth/me` | Public | — | 200 `User` | 401 `UNAUTHENTICATED`. Both answers set `XSRF-TOKEN` |
@@ -683,11 +697,19 @@ Additions to the plan, for the review:
 
 | Addition | Reason |
 |---|---|
-| JSON bodies over 64 KiB get 413, for all endpoints | Tomcat limits only forms; a large text would be read into memory before validation |
+| JSON bodies over 64 KiB get 413 (accepted) | Tomcat limits only forms; a large text would be read into memory before validation |
+| Numbers and booleans are not accepted as text | Jackson converts them by default: `"password": 123456789012345.5` became a password |
 | Only A to Z become lower case; other letters are refused | Java turns the Kelvin sign into "k": another address would pass as this one |
 | The count of a refused attempt stops at limit + 1 | It cannot grow without end or overflow |
 | `insert()` and `insertIfEmailIsFree()` refuse an account that already has an ID | `persist()` accepts a loaded account without a word and saves its changed fields |
 
-**Known conflict in the contract:** `Location` points to `/auth/me`, which answers 401 until M2-03 and, by design, also later until the user logs in. The accepted header is unchanged.
+**Decided by the owner on 2026-12-26 (M2-02.1):** the 64 KiB limit for JSON bodies with its [scope](API_CONTRACT.md#request-body), and registration without `Location`.
+
+**What M2-03 must do before login uses `PasswordHasher.matches`:**
+
+- Refuse a password over 72 bytes **before** it, after NFC. When comparing, bcrypt ignores the rest: the correct password with something added at byte 73 matches. A test records this behaviour.
+- A damaged stored value answers "wrong password" at once, without a calculation. Then the answer is faster than usual and shows that something is different. Spend one calculation with a made-up hash, as for an unknown address (ID-04).
+- Log a damaged value with the account ID and never with the value; `matches` itself reports nothing.
+- `matches` accepts bcrypt with cost 4 to 14. Whoever raises the cost of new hashes above 14 must raise this border too.
 
 M2-03 needs the merge of M2-02, decisions D7, D8, the limits RL-1 to RL-3, the session library of D4, the login part of D11, and the owner's request.

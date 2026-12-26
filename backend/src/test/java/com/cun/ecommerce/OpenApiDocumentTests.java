@@ -166,7 +166,7 @@ class OpenApiDocumentTests {
                 .containsExactlyInAnyOrder("201", "400", "403", "406", "409", "413", "415", "429", "500");
         assertThat(register.at("/parameters/0/name").asString()).isEqualTo("X-XSRF-TOKEN");
         assertThat(register.at("/parameters/0/required").asBoolean()).isTrue();
-        assertThat(register.at("/responses/201/headers").propertyNames()).contains("Location");
+        assertThat(register.at("/responses/201/headers").propertyNames()).containsExactly("X-Request-ID");
         assertThat(register.at("/responses/429/headers").propertyNames()).contains("Retry-After");
 
         var schemas = document.at("/components/schemas");

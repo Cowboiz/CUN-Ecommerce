@@ -143,16 +143,8 @@
                 }
               }
             },
-            "description" : "The account exists.",
+            "description" : "The account exists. The client is not logged in.",
             "headers" : {
-              "Location" : {
-                "description" : "The address of the current user.",
-                "schema" : {
-                  "format" : "uri-reference",
-                  "type" : "string"
-                },
-                "style" : "simple"
-              },
               "X-Request-ID" : {
                 "description" : "The same as `requestId` in an error.",
                 "schema" : {

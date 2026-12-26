@@ -157,10 +157,10 @@ Since M2-01, for values in database errors:
 
 Since M2-02, for registration ([flow and limits](M2_PLAN.md#registration)):
 
-- **Order of protection:** nginx limit, CSRF, body size, form of the values, counter in PostgreSQL, processor limit, bcrypt, storing. Each step is cheaper than the next. Only the last two are expensive.
+- **Order of protection:** body size and flood limit in nginx, CSRF, body size again, JSON and its types, values, counter in PostgreSQL, processor limit, bcrypt, storing ([exact order](M2_PLAN.md#registration)). Only the last two are expensive.
 - **Public does not mean without CSRF token.** A guest gets the cookie `XSRF-TOKEN` with the answer to any `GET`, also with a 401. Only the exact address and method are open. No session is created.
 - **The client chooses nothing about its rights.** The request type has no field for role, status, ID or version. CUSTOMER is set in [RegistrationService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/RegistrationService.java).
-- **Password:** checked and hashed in its NFC form, never trimmed or cut. [PasswordHasher](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordHasher.java) is the only way to bcrypt (cost 12). A damaged or unknown stored value never matches and gives no error. Validation messages never quote a value.
+- **Password:** checked and hashed in its NFC form, never trimmed or cut. [PasswordHasher](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordHasher.java) is the only way to bcrypt (cost 12). A damaged or unknown stored value, also with an impossible or excessive cost, never matches and gives no error. Validation messages never quote a value.
 - **Address of the client.** Without a proxy (`spring-boot:run`) the backend ignores `X-Forwarded-For`. In the container setup it takes the address from nginx, which replaces the header. This is safe only while nothing else can reach the backend. One more proxy, such as a CDN, must be configured first; otherwise all visitors share one counter.
 - **Without PostgreSQL there is no registration**, never one without counting.
 - **Tested with made-up values** in the logs of backend, Hibernate, PostgreSQL and nginx: email, name, password and hash are in none of them.

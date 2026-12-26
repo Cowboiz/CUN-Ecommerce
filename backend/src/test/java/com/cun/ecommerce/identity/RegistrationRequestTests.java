@@ -23,6 +23,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.context.ActiveProfiles;
 import tools.jackson.core.json.JsonWriteFeature;
@@ -44,6 +45,8 @@ class RegistrationRequestTests {
     /** Half characters arrive only in this form. Written as UTF-8, they would already be a "?". */
     private static final JsonMapper JSON =
             JsonMapper.builder().enable(JsonWriteFeature.ESCAPE_NON_ASCII).build();
+
+    private static final int LIMIT = 64 * 1024;
 
     @LocalServerPort
     int port;
@@ -164,35 +167,87 @@ class RegistrationRequestTests {
                 .isEqualTo(406);
     }
 
-    /** Once with the length in advance, once in chunks, where it is unknown until the end. */
+    static Stream<Arguments> bodies() {
+        return Stream.of("Content-Length", "Transfer-Encoding")
+                .flatMap(form -> Stream.of(
+                        Arguments.of(form, "just below", filled(LIMIT - 1), 500, "INTERNAL_ERROR"),
+                        Arguments.of(form, "exactly", filled(LIMIT), 500, "INTERNAL_ERROR"),
+                        Arguments.of(form, "exactly, with spaces", spaced(LIMIT), 500, "INTERNAL_ERROR"),
+                        Arguments.of(form, "one more", filled(LIMIT + 1), 413, "CONTENT_TOO_LARGE"),
+                        Arguments.of(form, "one more space", spaced(LIMIT + 1), 413, "CONTENT_TOO_LARGE"),
+                        Arguments.of(form, "over 1 MiB", filled(1_100_000), 413, "CONTENT_TOO_LARGE"),
+                        Arguments.of(form, "over 1 MiB of spaces", spaced(1_100_000), 413, "CONTENT_TOO_LARGE"),
+                        Arguments.of(form, "second object", spaced(1_000) + "{}", 400, "MALFORMED_REQUEST"),
+                        Arguments.of(form, "text at the end", spaced(1_000) + "x", 400, "MALFORMED_REQUEST"),
+                        Arguments.of(form, "last byte is wrong", spaced(LIMIT - 1) + "x", 400, "MALFORMED_REQUEST")));
+    }
+
+    /** 500 means: accepted, and stopped by the missing database. */
+    @ParameterizedTest(name = "{0}: {1}")
+    @MethodSource("bodies")
+    void bodyIsReadToItsEndButNotFurtherThanTheLimit(String form, String name, String body, int status, String code)
+            throws Exception {
+        var answer = form.equals("Content-Length")
+                ? check(api.post(PATH, body, "Content-Type", "application/json"))
+                : inChunks(body);
+
+        assertThat(answer.status()).isEqualTo(status);
+        assertThat(answer.json()).containsEntry("code", code);
+        assertThat(answer.body()).doesNotContain(PASSWORD);
+        if (status == 413) {
+            // nginx answers with the same text (test-stack.ps1).
+            assertThat(answer.json())
+                    .containsOnlyKeys("type", "title", "status", "detail", "instance", "code", "requestId")
+                    .containsEntry("title", "Content Too Large")
+                    .containsEntry("detail", "The request body is too large.")
+                    .containsEntry("instance", PATH)
+                    .containsEntry("requestId", answer.requestId());
+        }
+    }
+
+    /** The token is checked before the first byte of the body is read. */
     @Test
-    void largeBodyIsRefused() throws Exception {
+    void largeBodyWithoutCsrfTokenIsForbidden() {
+        var answer = api.send(HttpMethod.POST, PATH, filled(LIMIT + 1), "Content-Type", "application/json");
+
+        assertThat(answer.status()).isEqualTo(403);
+    }
+
+    static Stream<Arguments> otherTypes() {
+        return Stream.of("email", "password", "displayName")
+                .flatMap(field -> Stream.of(
+                                "123456789012345678",
+                                "123456789012345.5",
+                                "1e20",
+                                "true",
+                                "false",
+                                "[]",
+                                "[\"" + PASSWORD + "\"]",
+                                "{}",
+                                "{\"value\":\"" + PASSWORD + "\"}")
+                        .map(value -> Arguments.of(field, value)));
+    }
+
+    /** Null is a missing value and has its own message, see above. */
+    @ParameterizedTest
+    @MethodSource
+    void otherTypes(String field, String value) {
         var fields = valid();
-        fields.put("note", "x".repeat(65 * 1024));
-        var body = JSON.writeValueAsString(fields);
+        fields.put(field, "@@");
+        var answer = check(api.post(
+                PATH, JSON.writeValueAsString(fields).replace("\"@@\"", value), "Content-Type", "application/json"));
 
-        var answer = send(fields);
-        var chunked = HttpClient.newHttpClient()
-                .send(
-                        HttpRequest.newBuilder(URI.create("http://localhost:" + port + PATH))
-                                .headers(
-                                        "Content-Type",
-                                        "application/json",
-                                        "Cookie",
-                                        "XSRF-TOKEN=t",
-                                        "X-XSRF-TOKEN",
-                                        "t")
-                                .POST(HttpRequest.BodyPublishers.ofInputStream(
-                                        () -> new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))))
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString());
+        assertThat(answer.status()).isEqualTo(400);
+        assertThat(answer.json()).containsEntry("code", "MALFORMED_REQUEST");
+        assertThat(answer.body()).doesNotContain(PASSWORD, "123456789012345");
+    }
 
-        assertThat(answer.status()).isEqualTo(413);
-        assertThat(answer.json()).containsEntry("code", "CONTENT_TOO_LARGE");
-        assertThat(chunked.statusCode()).isEqualTo(413);
-        assertThat(chunked.body()).contains("\"code\":\"CONTENT_TOO_LARGE\"");
-        // Just below the limit it is read, and the unknown field is ignored.
-        fields.put("note", "x".repeat(63 * 1024));
+    @Test
+    void unknownFieldsOfAnyTypeAreIgnored() {
+        var fields = valid();
+        fields.putAll(
+                Map.of("role", "ADMIN", "roles", List.of("ADMIN"), "status", 1, "id", true, "x", Map.of("y", 1.5)));
+
         assertThat(send(fields).status()).isEqualTo(500);
     }
 
@@ -231,6 +286,39 @@ class RegistrationRequestTests {
         // The generator of the document is on the test classpath only, and denied even there.
         assertThat(api.get("/v3/api-docs").status()).isEqualTo(401);
         assertThat(api.get("/swagger-ui/index.html").status()).isEqualTo(401);
+    }
+
+    /** Complete JSON with this many bytes: a long unknown field, or spaces at the end. */
+    private static String filled(int bytes) {
+        var fields = valid();
+        fields.put("note", "");
+        var empty = JSON.writeValueAsString(fields);
+        return empty.replace("\"note\":\"", "\"note\":\"" + "x".repeat(bytes - empty.length()));
+    }
+
+    private static String spaced(int bytes) {
+        var json = JSON.writeValueAsString(valid());
+        return json + " ".repeat(bytes - json.length());
+    }
+
+    private Answer inChunks(String body) throws Exception {
+        var answer = HttpClient.newHttpClient()
+                .send(
+                        HttpRequest.newBuilder(URI.create("http://localhost:" + port + PATH))
+                                .headers(
+                                        "Content-Type",
+                                        "application/json",
+                                        "Cookie",
+                                        "XSRF-TOKEN=t",
+                                        "X-XSRF-TOKEN",
+                                        "t")
+                                .POST(HttpRequest.BodyPublishers.ofInputStream(
+                                        () -> new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofString());
+        var headers = new HttpHeaders();
+        answer.headers().map().forEach(headers::addAll);
+        return check(new Answer(answer.statusCode(), headers, answer.body()));
     }
 
     private static Map<String, Object> valid() {

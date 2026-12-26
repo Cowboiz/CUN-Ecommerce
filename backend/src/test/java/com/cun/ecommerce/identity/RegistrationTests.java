@@ -110,7 +110,8 @@ class RegistrationTests {
         var answer = register("  An.Nguyen+shop@Example.TEST ", PASSWORD, " Ẩn Nguyễn ");
 
         assertThat(answer.status()).isEqualTo(201);
-        assertThat(answer.headers().getFirst(HttpHeaders.LOCATION)).isEqualTo("/api/v1/auth/me");
+        assertThat(answer.headers().containsHeader(HttpHeaders.LOCATION)).isFalse();
+        assertThat(answer.headers().containsHeader(HttpHeaders.SET_COOKIE)).isFalse();
         assertThat(answer.headers().getFirst(HttpHeaders.CACHE_CONTROL)).contains("no-store");
         var stored = sql.queryForMap("SELECT * FROM user_account");
         assertThat(answer.json())
@@ -290,6 +291,21 @@ class RegistrationTests {
     void invalidRequestIsNotCounted() {
         assertThat(register("an@example.test", "too short", "An").status()).isEqualTo(400);
 
+        assertThat(attempts()).isEmpty();
+        verify(passwords, never()).hash(anyString());
+    }
+
+    @Test
+    void oversizedOrWronglyTypedRequestCostsNothing() {
+        var json = new String[] {"Content-Type", "application/json"};
+        var body = JsonMapper.shared().writeValueAsString(fields("an@example.test", PASSWORD, "An"));
+
+        assertThat(post(body + " ".repeat(64 * 1024), json).status()).isEqualTo(413);
+        assertThat(post(body.replace("\"" + PASSWORD + "\"", "123456789012345.5"), json)
+                        .status())
+                .isEqualTo(400);
+
+        assertThat(count("user_account")).isZero();
         assertThat(attempts()).isEmpty();
         verify(passwords, never()).hash(anyString());
     }
@@ -482,7 +498,10 @@ class RegistrationTests {
     private Answer send(Map<String, Object> fields, String... headers) {
         var all = Stream.concat(Stream.of("Content-Type", "application/json"), Stream.of(headers))
                 .toArray(String[]::new);
-        return OpenApiContract.check(
-                HttpMethod.POST, PATH, api.post(PATH, JsonMapper.shared().writeValueAsString(fields), all));
+        return post(JsonMapper.shared().writeValueAsString(fields), all);
+    }
+
+    private Answer post(String body, String... headers) {
+        return OpenApiContract.check(HttpMethod.POST, PATH, api.post(PATH, body, headers));
     }
 }
