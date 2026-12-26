@@ -86,6 +86,12 @@ $cases = @(
     @{ Name = 'keeps other MAVEN_ARGS and works from another folder'
         Run = '$env:MAVEN_ARGS = "-B -Dmaven.repo.local=X:\old"; Set-Location $env:SystemRoot; . $main; Show-Tools; "ARGS $env:MAVEN_ARGS"'
         Expect = $active, "(?m)^ARGS $([regex]::Escape($expectedArgs))\s*$" }
+    @{ Name = 'removes Compose project names from the window'
+        Run = '$env:COMPOSE_PROJECT_NAME = "cun-other"; $env:CUN_PROJECT = "cun-other"; . $main; "NAMES [$env:COMPOSE_PROJECT_NAME$env:CUN_PROJECT]"; Show-Tools'
+        Expect = 'NAMES \[\]', $active }
+    @{ Name = 'failed activation keeps Compose project names'
+        Run = '$env:COMPOSE_PROJECT_NAME = "cun-other"; $env:CUN_MAVEN_CACHE = "$temp\cache"; Invoke-Activation; "NAMES [$env:COMPOSE_PROJECT_NAME]"'
+        Expect = 'ERROR ', 'NAMES \[cun-other\]' }
     @{ Name = 'wrong Java version is refused, then retry works'
         Run = '$s = Get-State; Use-LocalSettings; Invoke-Activation "$temp\java\scripts\activate-dev.ps1"; Test-Restored $s; ' + $retry
         Expect = 'ERROR .*needs Java 99, but', 'RESTORED True', $active }

@@ -256,7 +256,7 @@ Một truy vấn đi qua các lớp: **JPA/Hibernate → DataSource (pool) → J
 
 ### Docker named volume
 
-Container có thể bị xóa bất cứ lúc nào; volume `cun_db-data` thì ở lại. `down` giữ dữ liệu, `down --volumes` **xóa hết**.
+Container có thể bị xóa bất cứ lúc nào; volume `<project>_db-data` thì ở lại. `down` giữ dữ liệu, `down --volumes` **xóa hết**, nên CUN dùng [script reset có xác nhận](../infrastructure/README.md#empty-the-database).
 
 ### Bẫy đã gặp thật
 
@@ -1540,9 +1540,9 @@ Mục này tổng kết M1. Bằng chứng nằm trong [M1_COMPLETION_REPORT](M1
 ### 23.5 Phụ thuộc ẩn vào máy
 
 - **Là gì:** Thứ có sẵn trên máy mình mà tài liệu không nhắc tới.
-- **Ở CUN:** mọi bản sao đều dùng tên project Compose `cun`, nên bản thứ hai dùng chung volume với bản đầu và bị sai mật khẩu.
+- **Ở CUN:** mọi bản sao từng dùng tên project Compose `cun`, nên bản thứ hai dùng chung volume với bản đầu và bị sai mật khẩu. Đã sửa, xem [mục 24](#24-danh-tính-của-workspace-m1-091).
 - **Lỗi thường gặp:** Thấy "máy em chạy được" là đủ.
-- **Xem:** [A second copy](../infrastructure/README.md#a-second-copy-of-the-repository)
+- **Xem:** [Which copy owns which data](../infrastructure/README.md#which-copy-owns-which-data)
 - **Phỏng vấn:** "CI không thấy lỗi này, vì máy CI không bao giờ có bản sao thứ nhất."
 
 ### 23.6 Nghiệm thu tích hợp
@@ -1590,4 +1590,53 @@ Mục này tổng kết M1. Bằng chứng nằm trong [M1_COMPLETION_REPORT](M1
 - **Test đỏ một lần cũng phải tìm hiểu.** Sau khi database chạy lại, trang vẫn báo lỗi ở một lần thử. Chạy lại nhiều lần cho thấy lần bấm đầu tiên đôi khi vẫn lỗi, và script chỉ bấm một lần rồi chờ. Nguyên nhân sâu trong connection pool chưa được chứng minh, nên báo cáo ghi đúng như vậy.
 - **Cổng mở ra đâu cũng quan trọng.** Khi chạy `spring-boot:run`, backend từng nghe trên mọi địa chỉ mạng. Giờ profile `dev` chỉ nghe trên máy này, và có test giữ điều đó.
 
-**Tự kiểm tra:** vì sao bản clone thứ hai có thể làm mất dữ liệu của bản đầu, dù hai thư mục hoàn toàn khác nhau?
+**Tự kiểm tra:** vì sao trước đây bản clone thứ hai có thể làm mất dữ liệu của bản đầu, dù hai thư mục hoàn toàn khác nhau?
+
+## 24. Danh tính của workspace (M1-09.1)
+
+### 24.1 Tên project Compose
+
+- **Là gì:** Compose nhận ra container, network và volume qua tên project, không qua thư mục.
+- **Ở CUN:** trước đây file ghi cứng `name: cun`. Hai bản clone cùng tên nên dùng chung mọi thứ.
+- **Lỗi thường gặp:** Nghĩ rằng hai thư mục khác nhau thì database cũng khác nhau.
+- **Xem:** [compose.yaml](../infrastructure/compose.yaml)
+- **Phỏng vấn:** "Thư mục tách code, còn tên project mới tách dữ liệu."
+
+### 24.2 Danh tính lưu trong file, không trong biến môi trường
+
+- **Là gì:** Biến của terminal mất khi đóng cửa sổ. File thì còn.
+- **Ở CUN:** `init-workspace.ps1` ghi tên ngẫu nhiên vào `.env` và tạo file danh tính. Git bỏ qua cả hai, nên bản clone mới chưa có danh tính.
+- **Lỗi thường gặp:** Ghi "nhớ đặt biến này" trong tài liệu rồi coi là đã sửa xong.
+- **Xem:** [Which copy owns which data](../infrastructure/README.md#which-copy-owns-which-data)
+- **Phỏng vấn:** "Em không dựa vào trí nhớ của người dùng để bảo vệ dữ liệu."
+
+### 24.3 Fail safe
+
+- **Là gì:** Thiếu thông tin thì dừng, không đoán.
+- **Ở CUN:** `${CUN_PROJECT:?...}` làm Compose dừng khi chưa có danh tính. Không có giá trị mặc định, vì giá trị mặc định chính là lỗi cũ.
+- **Lỗi thường gặp:** Dùng `${CUN_PROJECT:-cun}` cho tiện.
+- **Xem:** [test-workspaces.ps1](../scripts/test-workspaces.ps1)
+- **Phỏng vấn:** "Với thao tác có thể mất dữ liệu, em chọn báo lỗi thay vì đoán."
+
+### 24.4 Thứ tự ưu tiên của cấu hình
+
+- **Là gì:** Compose lấy tên theo thứ tự: `-p`, biến `COMPOSE_PROJECT_NAME`, rồi mới tới `name:` trong file.
+- **Ở CUN:** Compose phải tìm thấy file `.env.workspace-<tên>`. Tên lạ thì không có file, nên bị từ chối.
+- **Lỗi thường gặp:** Chỉ kiểm tra bằng `config`. Lệnh đó báo lỗi đúng, nhưng `down` với `COMPOSE_PROJECT_NAME` lại bỏ qua lỗi và xoá thật.
+- **Xem:** [SECURITY §6](SECURITY.md#6-implemented-baseline)
+- **Phỏng vấn:** "Em thử lệnh nguy hiểm thật trên tài nguyên tạm, và nhờ vậy thấy một lỗ hổng mà lệnh chỉ đọc không cho thấy."
+
+### 24.5 Quyền sở hữu volume và reset an toàn
+
+- **Là gì:** Trước khi xoá phải biết chính xác xoá cái gì và nó thuộc về ai.
+- **Ở CUN:** `reset-database.ps1` so nhãn của volume, thư mục của container và danh tính, rồi bắt gõ tên project.
+- **Lỗi thường gặp:** Thấy `password authentication failed` thì xoá volume. Có thể đó là dữ liệu của bản khác.
+- **Xem:** [Empty the database](../infrastructure/README.md#empty-the-database)
+- **Phỏng vấn:** "Script của em ngăn nhầm lẫn, không ngăn người cố ý xoá. Em nói rõ giới hạn đó."
+
+### Bài học từ lần làm này
+
+- **Tài liệu không phải là lớp bảo vệ.** M1-09 chỉ hướng dẫn đặt biến môi trường. Mở terminal mới là quay lại lỗi cũ.
+- **Test phải chạy trên tài nguyên có thể mất.** Lần chạy đầu, test thật sự xoá mất volume của "bản kia". Đó là volume tạm, nên chỉ mất một phép thử.
+
+**Tự kiểm tra:** vì sao CUN không dùng `cun` làm tên mặc định khi `.env` chưa có `CUN_PROJECT`?

@@ -10,11 +10,13 @@ Browser -> 127.0.0.1:8088 -> web (nginx) -> backend (Spring Boot) -> db (Postgre
 
 ## First start
 
-From the repository root, in PowerShell, with Docker Desktop running. This creates the two settings files with random passwords, if they do not exist:
+From the repository root, in PowerShell 7. This gives your copy of the repository its own Compose project and random passwords. It changes nothing when they exist:
 
 ```powershell
-foreach ($file in '.env', '.env.backend') { if (-not (Test-Path infrastructure/$file)) { Get-Content infrastructure/$file.example | ForEach-Object { if ($_ -match '_PASSWORD=$') { $_ + [guid]::NewGuid().ToString('N') } else { $_ } } | Set-Content -Encoding ascii infrastructure/$file } }
+pwsh -File scripts/init-workspace.ps1
 ```
+
+Did you already use CUN before M1-09 was merged? Then do [this once](#a-copy-from-before-this-change) to keep your database. Now start Docker Desktop and choose:
 
 **Complete system.** Builds the images from the current files and opens <http://localhost:8088>. The first build takes some minutes:
 
@@ -37,17 +39,17 @@ The image build runs no tests. Before you hand out an image, run `mvnw clean ver
 
 | File | Contains | Read by |
 |---|---|---|
-| `.env` | Password of `cun_admin` | Compose only |
+| `.env` | Project of this copy (`CUN_PROJECT`), password of `cun_admin` | Compose and the scripts only |
 | `.env.backend` | Passwords of `cun_migration` and `cun_app`, ports `CUN_DB_PORT` and `CUN_WEB_PORT` | Compose and the backend (profile `dev`) |
 
-Git ignores both. Keep the administrator password out of `.env.backend` and out of the variables of the window that starts the backend.
+Git ignores both, and the empty-looking `.env.workspace-...` next to them ([why](#which-copy-owns-which-data)). Keep the administrator password out of `.env.backend` and out of the variables of the window that starts the backend.
 The separation keeps it out of the configuration of the application. It is **not** protection by the operating system: any program that runs
 under your Windows account can still read both files.
 
 Nothing in this folder marks a database as a test database, and nothing should. Only `mvnw verify` and `scripts/test-database.ps1` do that, each inside its own
 temporary container. Database tests refuse every database without the mark of the current run, including this one.
 
-`compose.yaml` is the file to start. It includes `database.yaml` and `app.yaml` together with `.env.backend`.
+`compose.yaml` is the file to start. It includes `database.yaml` and `app.yaml` together with `.env.backend` and the identity file.
 
 In containers, Compose gives each password as a file in `/run/secrets`. The backend container gets two of them, and Spring reads every file there as a setting
 (`SPRING_CONFIG_IMPORT=configtree:/run/secrets/`). So `docker inspect` shows no password. The frontend image gets none.
@@ -65,6 +67,8 @@ In containers, Compose gives each password as a file in `/run/secrets`. The back
 | Open SQL as the application role | `docker compose -f infrastructure/compose.yaml exec db bash -c 'PGPASSWORD=$(cat /run/secrets/db_app_password) psql -h 127.0.0.1 -U cun_app cun'` |
 | Test the complete system in a temporary copy | `pwsh -File scripts/test-stack.ps1` |
 | Test that this test notices mistakes | `pwsh -File scripts/test-stack-failures.ps1` |
+| Empty the database of this copy, with a confirmation | `pwsh -File scripts/reset-database.ps1` |
+| Test that copies never share data, with temporary copies | `pwsh -File scripts/test-workspaces.ps1` |
 | Test the database setup on a temporary database | `pwsh -File scripts/test-database.ps1`, in an activated window |
 | Test that this test notices failing Docker commands | `pwsh -File scripts/test-database-failures.ps1` |
 
@@ -112,26 +116,44 @@ The exact privileges and the reasons are in [DATABASE_DESIGN.md](../docs/DATABAS
 
 ## Data
 
-The data is in the Docker volume `cun_db-data`. It survives stopping, restarting and removing the container.
+The data is in the Docker volume `<project>_db-data`, for example `cun-1a2b3c4d5e6f_db-data`. It survives stopping, restarting and removing the container. `docker compose down` keeps it.
 
-### A second copy of the repository
+### Which copy owns which data
 
-The project is called `cun` in every copy on this computer, so all copies share containers and this volume. A second copy with its own new passwords cannot log in, and
-`down --volumes` there deletes the data of the first copy. Give the second copy its own name **before the first Compose command, in every window**:
+| Term | Meaning here |
+|---|---|
+| Compose project | Name in front of all containers, networks and the volume. Same name means same containers and same data, whatever the folder |
+| Identity of this copy | `CUN_PROJECT` in `.env`, and the file `.env.workspace-<project>` with the path of the folder. Git ignores both, so a new clone has none |
+| Ownership of a volume | Docker stores the project name on it, not the folder. The scripts compare both |
+
+Both parts are files, so every new window finds the same project. There is no default: Compose refuses a copy without identity, and a name for which this copy has no identity file.
+
+- **A second copy:** clone it and run `init-workspace.ps1` there. To run both at the same time, change `CUN_DB_PORT` and `CUN_WEB_PORT` in its `.env.backend`.
+- **Never copy** the `.env*` files to another copy. For a copied or moved folder, `init-workspace.ps1` explains what to do. Stop CUN before you move a folder.
+- **Never set `COMPOSE_PROJECT_NAME`.** With this variable `up` is refused, but `ps`, `stop` and `down` of Compose ignore the refusal and act on the project of that name; `down --volumes` would delete its
+  data. No file of CUN can prevent this. `activate-dev.ps1` therefore removes the variable from its window, and `init-workspace.ps1` warns about it.
+
+### A copy from before this change
+
+Until M1-09 every copy used the project `cun`. Compose now refuses to start such a copy until you decide. In the **one** copy whose passwords belong to that database:
 
 ```powershell
-$env:COMPOSE_PROJECT_NAME = 'cun-second'
+pwsh -File scripts/init-workspace.ps1 -ExistingProject cun
 ```
 
-Its volume is then `cun-second_db-data`. To run both copies at the same time, also change `CUN_DB_PORT` and `CUN_WEB_PORT` in its `.env.backend`. The test scripts always use names of their own.
+It adds one line to `.env` and creates the identity file. Passwords, the volume `cun_db-data` and its content stay; nothing is renamed or copied. For any other old copy, delete its `.env` and `.env.backend` and run the script
+without the parameter: it gets a new, empty database.
 
 ### Empty the database
 
-To start again with an empty database, use the command below. **It deletes all local CUN data and cannot be undone.** Use it only in development.
+**This deletes all data of this copy and cannot be undone.** Use it only in development:
 
 ```powershell
-docker compose -f infrastructure/compose.yaml down --volumes
+pwsh -File scripts/reset-database.ps1
 ```
+
+It shows folder, project, volume and its age, and deletes only after you type the name of the project. It refuses when the volume or a container on it belongs to another folder, or when a variable of the window names another project.
+Do not use `docker compose down --volumes` instead: it asks nothing. The scripts prevent mistakes. They cannot stop somebody who gives Docker the command to delete a volume.
 
 To remove only the images of CUN: `docker compose -f infrastructure/compose.yaml down --rmi local`. The data stays.
 
@@ -142,7 +164,9 @@ A new major version of PostgreSQL cannot read the old files. It needs a dump and
 | Message | Cause and solution |
 |---|---|
 | `CUN database was not started: ...` in the log | The password named in the message is missing, too short or repeated. Correct it, then run `up -d --wait --force-recreate`: Compose does not notice that only a password changed |
-| `password authentication failed for user "cun_app"` | A password was changed after the database was created, or this is a [second copy](#a-second-copy-of-the-repository) of the repository. Restore the old password or, if the data is not needed, delete the volume |
+| `this copy of the repository has no identity yet` | Run `pwsh -File scripts/init-workspace.ps1`. It never guesses which old database is yours |
+| `.env.workspace-...: The system cannot find the file` or `not found` | The name of the project does not belong to this copy. Look for `COMPOSE_PROJECT_NAME` or `CUN_PROJECT` in the window (`Remove-Item Env:COMPOSE_PROJECT_NAME`) and for `-p` in the command |
+| `password authentication failed for user "cun_app"` | The passwords of this copy do not belong to this database. **Do not delete the volume yet:** first find out whose it is. `docker volume inspect <project>_db-data` shows project and age; look for another copy of the repository with the same project. Restore the right settings files. Only if the data is yours and not needed: [reset it](#empty-the-database) |
 | `Bind for 127.0.0.1:5432 failed` or `port is already allocated` | Another PostgreSQL uses the port. Set another `CUN_DB_PORT` in `.env.backend` |
 | `Bind for 127.0.0.1:8088 failed` | Another program uses the port. Set `CUN_WEB_PORT` in `.env.backend` |
 | `dependency failed to start` or `container ... exited` | Read the log of the named service. It does not restart by itself, so the first error stays visible |
@@ -150,6 +174,6 @@ A new major version of PostgreSQL cannot read the old files. It needs a dump and
 | The page says "Không kết nối được backend" | `ps` and `logs backend` |
 | The image build does not find a file, or a setting is missing in the container | `.dockerignore` allows files by name. Add the new file there; `test-stack.ps1 -Part Images` names it |
 | The page shows old code | Images contain the code of the last build. Add `--build` |
-| `.env.backend` cannot be found | Create the settings files as shown above |
-| Container is unhealthy or stops at the first start | Read the log. After a failed first start the volume can be half prepared: delete it as shown above |
+| `.env.backend` cannot be found | Run `pwsh -File scripts/init-workspace.ps1` |
+| Container is unhealthy or stops at the first start | Read the log. After a failed first start the volume can be half prepared: [reset it](#empty-the-database) |
 | Cannot connect to the Docker daemon | Start Docker Desktop |

@@ -63,7 +63,7 @@ flowchart LR
 | Frontend | `npm ci`, `typecheck`, `lint`, `format:check`, `test:run` (at least 83 tests), `build` |
 | Secrets | `gitleaks git .` and `gitleaks dir .` |
 | Dependencies | Trivy on all Maven and npm packages |
-| Database infrastructure | `scripts/test-database.ps1`, `scripts/test-database-failures.ps1` |
+| Database infrastructure | `scripts/test-database.ps1`, `scripts/test-database-failures.ps1`, `scripts/test-workspaces.ps1` |
 | Images | Compose build, then Trivy on the backend, frontend and PostgreSQL image |
 | Complete system | `scripts/test-stack.ps1`, `scripts/test-stack-failures.ps1` |
 | **CI gate** | Fails unless all seven succeeded |

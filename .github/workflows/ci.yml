@@ -128,6 +128,7 @@ jobs:
           cache-read-only: true
       - run: pwsh -File scripts/test-database.ps1
       - run: pwsh -File scripts/test-database-failures.ps1
+      - run: pwsh -File scripts/test-workspaces.ps1
 
   # The two jobs below build images. They start only after the tests of the same commit.
   images:
@@ -142,11 +143,13 @@ jobs:
       - run: bash .github/scripts/install-tool.sh trivy
       - name: Build with the approved Compose files
         run: |
-          # Compose reads this file. The build needs no password.
+          # Compose reads these files. The build needs no password.
           cp infrastructure/.env.backend.example infrastructure/.env.backend
-          docker compose -p cun-ci -f infrastructure/compose.yaml build
-          docker compose -p cun-ci -f infrastructure/compose.yaml pull db
-          echo "DATABASE_IMAGE=$(docker compose -p cun-ci -f infrastructure/compose.yaml config --format json | jq -er .services.db.image)" >> "$GITHUB_ENV"
+          echo CUN_PROJECT=cun-ci > infrastructure/.env
+          touch infrastructure/.env.workspace-cun-ci
+          docker compose -f infrastructure/compose.yaml build
+          docker compose -f infrastructure/compose.yaml pull db
+          echo "DATABASE_IMAGE=$(docker compose -f infrastructure/compose.yaml config --format json | jq -er .services.db.image)" >> "$GITHUB_ENV"
       - name: Backend image
         run: bash .github/scripts/scan-vulnerabilities.sh image cun-ci-backend busybox,org.springframework.boot:spring-boot,org.postgresql:postgresql
       - name: Frontend image

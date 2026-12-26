@@ -8,7 +8,7 @@ Words used here: **Verified** means that it was run and seen. **Design** means d
 
 - **Verified:** a new clone from GitHub, with empty Maven, npm and Node.js folders, was set up, built, tested and started by following the documents. All tests and checks passed.
 - **Verified:** `main` cannot receive a pull request while `CI gate` is red.
-- Two defects were found and corrected in the pull request of M1-09: two copies of the repository shared one database volume, and the backend in development listened on all network addresses.
+- Two defects were found and corrected in the pull request of M1-09: two copies of the repository shared one database volume (fixed in M1-09.1 after the review found that instructions alone were not enough), and the backend in development listened on all network addresses.
 - M1 contains no business feature. It is a base for development, **not** for production.
 - Recommendation: close M1 when the pull request of M1-09 has a green `CI gate`, is reviewed and merged.
 
@@ -103,7 +103,7 @@ This was a fresh **repository**, not a fresh **operating system**. Installing th
 
 | # | Found | Correction | Checked again |
 |---|---|---|---|
-| 1 | Every copy of the repository uses the Compose project `cun`. A second copy with new passwords gets `password authentication failed`, and `down --volumes` there would delete the data of the first | [Instructions for a second copy](../infrastructure/README.md#a-second-copy-of-the-repository) | Failure repeated with a disposable project; a copy with its own name starts and has its own volume |
+| 1 | Every copy of the repository used the Compose project `cun`. A second copy replaced the container of the first and got `password authentication failed`; `down --volumes` there deleted the data of the first | Fixed in M1-09.1: [each copy has its own persistent identity](../infrastructure/README.md#which-copy-owns-which-data), Compose refuses without it, and the reset checks ownership and asks | Problem repeated with a disposable project, including the loss. Then `test-workspaces.ps1`: 21 checks passed; four copies with one protection removed each failed |
 | 2 | `spring-boot:run` listened on all network addresses, although only the public health answer existed | `server.address: localhost` in the profile `dev`, checked by `DevelopmentProfileTests` | Test fails without the setting; port is on `127.0.0.1` only; Vite still reaches it |
 | 3 | Outdated statements: required check "not active", image sizes, status of M1 and of the exceptions, one duplicate row | Corrected in the owning documents | Compared with GitHub and Docker |
 
@@ -127,6 +127,7 @@ The browser checks were a temporary script. Automatic end-to-end tests are plann
 | `test-database-failures.ps1` | 10 cases passed |
 | `test-stack.ps1` | 36 checks passed |
 | `test-stack-failures.ps1` | 13 cases passed |
+| `test-workspaces.ps1`, added by M1-09.1 | 21 checks passed, run in the repository, not in the clone of section 7 |
 
 Seen by hand on the running clone: health 200 with a request ID; unknown API address 401; change without CSRF token 403; `env`, `beans` and `metrics` 401; missing asset 404;
 `cun_app` may neither read the migration history nor create a table; only 8088 and 5432 are open, both on `127.0.0.1`; no main process runs as root.
@@ -161,6 +162,9 @@ The first end date is 2027-01-31. All must be assessed again before M9.
 
 - No HTTPS, backup, monitoring, Content Security Policy or rate limits. Do not open the system to a network.
 - After a database outage the first check can still fail. It happened in 3 of 34 outages; the longest measured recovery was 7 seconds. In two of the three the page was checked only once, so their recovery time is unknown. The backend was not restarted in any of them. The exact cause inside the connection pool was not proven.
+- With the variable `COMPOSE_PROJECT_NAME`, `docker compose stop` and `down` act on the project of that name without reading the files of CUN. Nothing in CUN sets it, activation removes it, and the reset script refuses. A direct Docker command can still delete any volume.
+- A folder copied together with its ignored `.env*` files has the identity of the original. The scripts refuse there, but plain Compose commands cannot see it.
+- Copies share the default ports. To run two at once, change the ports of one.
 - `CI gate` does not demand that a branch contains the newest `main`.
 - Not checked: a fresh operating system, macOS, ARM, a real screen reader, browsers other than Chrome, load.
 
@@ -205,6 +209,7 @@ Decisions the owner must make. The proposals are not accepted requirements:
 
 ## 17. Lessons learned
 
+- Instructions do not protect data. The first correction asked people to set a variable in every window; the second made a missing identity an error.
 - A clone beside the original finds what CI cannot: CI never has a first copy whose data could be damaged.
 - A check that fails once is information. Repeating it showed a rare delay after a database outage, and also that the first script had pressed the button only once.
 - A skipped job counts as passed for GitHub, so one gate must judge all others.

@@ -76,6 +76,12 @@ A case passes only if its process ends in time with exit code 0, no error output
 pwsh -File scripts/test-activate-dev.ps1
 ```
 
+## Several copies of the repository
+
+Each copy needs its own `dev-env.local.psd1` and, once, `pwsh -File scripts/init-workspace.ps1`. That gives it a Compose project, passwords and a database of its own, stored in files that Git ignores.
+Variables of a window end with the window, so they are not used for this. Activation removes `COMPOSE_PROJECT_NAME` and `CUN_PROJECT` from the window, because they would win over the files.
+Details, old copies and the safe reset: [infrastructure](../infrastructure/README.md#which-copy-owns-which-data).
+
 ## Caches
 
 - **npm:** the script does not touch it; your existing configuration applies. The global package folder may be shared with other

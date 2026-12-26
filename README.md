@@ -27,8 +27,8 @@ These are design goals, not finished features.
 
 [![CI](https://github.com/Cowboiz/CUN-Ecommerce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cowboiz/CUN-Ecommerce/actions/workflows/ci.yml)
 
-To only **try** CUN you need Docker: [create the settings files and start the complete system](infrastructure/README.md#first-start), then open <http://localhost:8088>.
+To only **try** CUN you need Docker: PowerShell 7: [initialise your copy and start the complete system](infrastructure/README.md#first-start), then open <http://localhost:8088>.
 
-To work on it, follow [Development environment](docs/DEVELOPMENT_ENVIRONMENT.md); then [start the database](infrastructure/README.md) and
+To work on it, follow [Development environment](docs/DEVELOPMENT_ENVIRONMENT.md); then [initialise your copy and start the database](infrastructure/README.md#first-start) and
 [build and run the backend](backend/README.md) and the [frontend](frontend/README.md). Contributors and AI agents follow
 [AGENTS.md](AGENTS.md).

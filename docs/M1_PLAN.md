@@ -82,7 +82,7 @@ Rollback for every code task: revert its pull request. Only differences are list
 | Accept when | Migration works on an empty database and does nothing the second time; the application user cannot create a table |
 | Verify | `pwsh -File scripts/test-database.ps1`, which does all of this on a temporary database. `scripts/test-database-failures.ps1` shows that it notices failures. `mvnw -Pdatabase verify` alone must be refused |
 | Risk | Flyway 12.11 with PostgreSQL 18 was unconfirmed; it works, see TECH_STACK |
-| Rollback | Local data may be recreated with `docker compose down -v`. This **deletes the local database**; use it only in development |
+| Rollback | Local data may be recreated with [`scripts/reset-database.ps1`](../infrastructure/README.md#empty-the-database). This **deletes the local database** of this copy |
 
 ## Module boundary verification
 

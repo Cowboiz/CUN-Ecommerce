@@ -148,6 +148,7 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 | Complete system | `scripts/test-stack.ps1` | What reaches the builds and images, file rights, nginx, networks, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend | Yes |
 | Test of that script | `scripts/test-stack-failures.ps1` | The script notices each of 12 weakened build inputs and file rights, and only that one | Yes |
 | Test of the database script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
+| Copies of the repository | `scripts/test-workspaces.ps1` | Two copies have their own containers and data; missing or foreign identity and wrong resets are refused; an old copy keeps its database. 21 checks with disposable projects, never `cun` | Yes |
 | Frontend | `npm run test:run` | Contract of the API client, components, routes; broken connections with a real local server | No |
 
 Run these scripts after a change in `infrastructure/`, a Dockerfile, a migration, a role or the scripts.
@@ -191,6 +192,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | nginx logs the query string, passes on forged headers, answers missing files with the page; backend has a port, runs as root or gets the administrator password (M1-11) | `test-stack.ps1` |
 | `.dockerignore` allows folders; one file or folder is writable; the read-only file system is off | `test-stack-failures.ps1`, which repeats this automatically |
 | CI does not run a test, a scanner is missing or an exception has expired (M1-08) | `check-tests.ps1`, the scan scripts in `.github/scripts`; `test-exceptions.sh` repeats 16 cases automatically |
+| Compose accepts a project without identity file, a default name returns, the reset ignores the typed name or a container of another folder (M1-09) | `test-workspaces.ps1` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

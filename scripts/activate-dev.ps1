@@ -23,7 +23,7 @@ param()
     # On failure every variable is restored, so the window is never left half activated.
     $names = 'Path', 'JAVA_HOME', 'MAVEN_USER_HOME', 'MAVEN_ARGS', 'FNM_DIR', 'FNM_MULTISHELL_PATH',
         'FNM_VERSION_FILE_STRATEGY', 'FNM_LOGLEVEL', 'FNM_NODE_DIST_MIRROR', 'FNM_COREPACK_ENABLED',
-        'FNM_RESOLVE_ENGINES', 'FNM_ARCH', 'CUN_FNM_LINK'
+        'FNM_RESOLVE_ENGINES', 'FNM_ARCH', 'CUN_FNM_LINK', 'COMPOSE_PROJECT_NAME', 'CUN_PROJECT'
     $previousNode = $null
     $before = @{}
     foreach ($name in $names) { $before[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -136,10 +136,16 @@ param()
             throw "npm $npmVersion is used instead of npm $bundledNpm, which belongs to Node.js $nodeVersion. Is another npm installed globally? $help"
         }
 
+        # 6. The project of this copy comes only from infrastructure/.env. With COMPOSE_PROJECT_NAME, "docker compose down" would
+        # even ignore a refused configuration and stop or delete the project of that name.
+        $removed = @('COMPOSE_PROJECT_NAME', 'CUN_PROJECT' | Where-Object { Test-Path "Env:$_" })
+        foreach ($name in $removed) { Remove-Item "Env:$name" }
+
         Write-Host 'CUN development environment is active in this window.' -ForegroundColor Green
         Write-Host "  Java    $javaVersion  ($javaHome)"
         Write-Host "  Node.js $nodeVersion, npm $npmVersion"
         if ($mavenCache) { Write-Host "  Maven   cache in $mavenCache" }
+        if ($removed) { Write-Host "  Removed from this window: $($removed -join ', ') (see infrastructure/README.md)" }
     }
     catch {
         # Remove, not "set to nothing": PowerShell would store an empty value, which fnm rejects next time.
