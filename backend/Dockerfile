@@ -12,6 +12,8 @@ RUN java -Djarmode=tools -jar target/cun-backend-*.jar extract --layers --destin
  && mv layers/application/cun-backend-*.jar layers/application/cun-backend.jar
 
 FROM eclipse-temurin:21.0.13.1_2-jre-alpine-3.24
+# Fixes that Alpine published after the base image was built. CI scans the result.
+RUN apk upgrade --no-cache
 RUN addgroup -S -g 10001 cun && adduser -S -D -H -u 10001 -G cun cun
 WORKDIR /app
 # The files belong to root, so the application cannot change itself.

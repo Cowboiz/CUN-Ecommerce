@@ -142,9 +142,9 @@ The status page checks the technical path only. It is not a design for a real sc
 | | |
 |---|---|
 | Prerequisites | M1-06, M1-11; GitHub repository approved and pushed |
-| Work | Parallel backend, frontend, secret (with `.gitleaks.toml`), dependency and image jobs; the image job starts only after the tests of the same commit; read-only token by default; actions pinned to a commit; Dependabot |
+| Work | Parallel backend, frontend, secret (with `.gitleaks.toml`), dependency, database, image and system jobs; the jobs that build images start only after the tests of the same commit; read-only token by default; actions pinned to a commit; Dependabot |
 | Accept when | All gates marked M1 in [TESTING_STRATEGY.md](TESTING_STRATEGY.md#3-quality-gates) run; a deliberate failing test blocks a pull request |
-| Verify | `gh pr checks` |
+| Verify | `gh pr checks`. How CI works: [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md#ci) |
 | Rollback | Revert the workflow. Do not disable a gate to merge |
 
 ## Final integration and quality gates

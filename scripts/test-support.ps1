@@ -1,5 +1,7 @@
 # Shared by test-database.ps1 and test-stack.ps1, which load it with ". file". They define $root, $project, $infrastructure,
-# $results and $secrets first.
+# $results and $secrets first. They run on Windows and Linux.
+
+$curl = (Get-Command curl -CommandType Application)[0].Source
 
 function Hide-Secret([string] $Text) {
     foreach ($secret in $secrets) { $Text = $Text.Replace($secret, '***') }

@@ -205,7 +205,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Deliverables | URL, runbook, README with verified results |
 | Acceptance | Deploy and roll back each performed once; restore rehearsed and timed |
 | Testing | Smoke tests after deployment |
-| Quality gate | No default credentials; only ports 80, 443 and restricted SSH open |
+| Quality gate | No default credentials; only ports 80, 443 and restricted SSH open; every [vulnerability exception](VULNERABILITY_EXCEPTIONS.md) assessed again |
 | Risks | R-11, R-12, cost |
 | Rollback | Previous image tag |
 | Learning | Operations, observability, presenting engineering work |

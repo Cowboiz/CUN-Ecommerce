@@ -25,6 +25,8 @@ These are design goals, not finished features.
 5. [UI/UX direction](docs/UI_UX_GUIDELINES.md) and [design system](docs/DESIGN_SYSTEM.md)
 6. [Roadmap](docs/ROADMAP.md), [task status](docs/TASKS.md) and [M1 plan](docs/M1_PLAN.md)
 
+[![CI](https://github.com/Cowboiz/CUN-Ecommerce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cowboiz/CUN-Ecommerce/actions/workflows/ci.yml)
+
 To only **try** CUN you need Docker: [create the settings files and start the complete system](infrastructure/README.md#first-start), then open <http://localhost:8088>.
 
 To work on it, follow [Development environment](docs/DEVELOPMENT_ENVIRONMENT.md); then [start the database](infrastructure/README.md) and

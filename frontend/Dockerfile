@@ -12,6 +12,8 @@ COPY . .
 RUN npm run build
 
 FROM nginx:1.30.9-alpine3.24-slim
+# Fixes that Alpine published after the base image was built. CI scans the result.
+RUN apk upgrade --no-cache
 COPY --from=nginx nginx.conf /etc/nginx/nginx.conf
 # Not the default folder, which contains pages of nginx.
 COPY --from=build /build/dist /srv/cun

@@ -38,6 +38,75 @@ rule or kind of value. Test it with made-up secrets outside the repository.
 5. CI passes and the owner reviews. A solo developer reviews later with fresh eyes, not immediately after writing.
 6. Merge and update the task status.
 
+### CI
+
+[ci.yml](../.github/workflows/ci.yml) runs for every pull request, on the result of merging it into `main`, and again after the merge. It publishes and deploys nothing.
+
+```mermaid
+flowchart LR
+    backend[Backend] --> images[Images]
+    frontend[Frontend] --> images
+    backend --> system[Complete system]
+    frontend --> system
+    secrets[Secrets] --> gate[CI gate]
+    dependencies[Dependencies] --> gate
+    database[Database infrastructure] --> gate
+    images --> gate
+    system --> gate
+    backend --> gate
+    frontend --> gate
+```
+
+| Check | Same on your computer |
+|---|---|
+| Backend | `mvnw clean verify`; at least 133 fast and 69 PostgreSQL tests, none skipped |
+| Frontend | `npm ci`, `typecheck`, `lint`, `format:check`, `test:run` (at least 83 tests), `build` |
+| Secrets | `gitleaks git .` and `gitleaks dir .` |
+| Dependencies | Trivy on all Maven and npm packages |
+| Database infrastructure | `scripts/test-database.ps1`, `scripts/test-database-failures.ps1` |
+| Images | Compose build, then Trivy on the backend, frontend and PostgreSQL image |
+| Complete system | `scripts/test-stack.ps1`, `scripts/test-stack-failures.ps1` |
+| **CI gate** | Fails unless all seven succeeded |
+
+CI runs on Linux with fresh computers of GitHub, without your settings files, caches of Docker or development database.
+
+**When a check is red:** open the failing job, then the first failing step; its last lines name the reason. Run the same command locally. "Images" and "Complete system" are *skipped* when the tests fail: repair
+the tests first. If a download failed, "Re-run failed jobs" is right. If a test fails only sometimes, find the reason instead of repeating it.
+
+- "Dependencies" or "Images" can become red without a change of yours: a vulnerability was published or an exception ended. Follow the [policy](TESTING_STRATEGY.md#vulnerabilities).
+- "A file is not the one that was reviewed" means that an image or library changed under an exception. Do not just copy the new checksum: [assess it again](VULNERABILITY_EXCEPTIONS.md#when-ci-refuses-an-exception).
+- Look at the [exceptions](VULNERABILITY_EXCEPTIONS.md#review) once a month, because no scheduled run does it.
+- Raise the minimum numbers of tests in `ci.yml` when you add tests.
+- An action needs a commit, not a tag. Prefer the own actions of GitHub, and use a script for the rest.
+- Gitleaks decides. Secretlint is **not** in CI: it needs another package tree and found nothing more so far. GitHub itself also refuses pushes with known tokens.
+- Rollback: revert the pull request that changed the workflow. If `CI gate` is already required, remove that rule first, otherwise no pull request can be merged.
+
+### Required check
+
+The rules of `main` should require exactly one check, `CI gate`, from the source *GitHub Actions*. GitHub counts a skipped check as passed, so requiring "Images" would not protect anything.
+**Not active yet; only the owner changes it**, in this order:
+
+1. Merge the pull request of M1-08 while its `CI gate` is green, and wait for the run on `main`.
+2. *Settings → Rules → Rulesets → main protection → Require status checks to pass*: add `CI gate`, source GitHub Actions. Keep all other rules and the number of approvals (0).
+3. Leave "Require branches to be up to date" off for a single developer. CI already tests the merge result, but only as of the last push.
+4. Open a small pull request and see that merging waits for the check.
+
+Never require `pre-commit.ci`: CUN does not use it.
+
+### Dependabot
+
+[dependabot.yml](../.github/dependabot.yml) proposes small updates of Maven, npm, actions and base images each Monday, at most two pull requests for each kind. Nothing is merged automatically. It does not find:
+
+| What | Where to update by hand |
+|---|---|
+| PostgreSQL image | `infrastructure/database.yaml`: Dependabot reads only files named like `compose.yaml` |
+| Trivy, Gitleaks | `.github/scripts/install-tool.sh`, version and checksum together |
+| Node.js of the development environment | `.node-version`, together with `frontend/Dockerfile` |
+| Image used by the stack test | `scripts/test-stack.ps1` |
+| Major versions | A task of its own |
+
+Security updates and alerts of Dependabot are separate settings of the repository and are off.
+
 ### Definition of Ready
 - Linked to an **approved** requirement with acceptance criteria.
 - Blocking questions answered; dependencies finished; detailed screen design validated by the owner if it has UI.

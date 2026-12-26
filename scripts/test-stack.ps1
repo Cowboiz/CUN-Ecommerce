@@ -21,7 +21,6 @@ $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
 $expectedChecks = $Part -eq 'All' ? 36 : 8
 $secrets = [Collections.Generic.List[string]]::new()
-$curl = (Get-Command curl -CommandType Application)[0].Source
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
 

@@ -45,5 +45,6 @@ described as processing real money.
 | How do I run the local database, the backend, the frontend? | [infrastructure/README.md](../infrastructure/README.md), [backend/README.md](../backend/README.md), [frontend/README.md](../frontend/README.md) |
 | How do I build and run the backend? | [backend/README.md](../backend/README.md) |
 | How do we work and test? | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [TESTING_STRATEGY.md](TESTING_STRATEGY.md) |
+| Which vulnerabilities are accepted for now? | [VULNERABILITY_EXCEPTIONS.md](VULNERABILITY_EXCEPTIONS.md) |
 | What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M1_PLAN.md](M1_PLAN.md) (next milestone) |
 | What is uncertain? | [RISK_REGISTER.md](RISK_REGISTER.md) |

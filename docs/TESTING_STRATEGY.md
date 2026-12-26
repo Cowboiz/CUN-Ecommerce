@@ -96,13 +96,44 @@ A pull request is merged only when all active gates pass.
 | Migrations | Apply to an empty database; Hibernate validation passes | M1 |
 | Module boundaries | Modulith verification passes | M1 |
 | Secrets | Gitleaks finds nothing | M1 |
-| Dependencies | No known critical or high vulnerability with a fix available, or a documented exception with an end date | M1 |
+| Dependencies and images | No known critical or high vulnerability with a fix available, or a documented [exception](#vulnerabilities) with an end date | M1 |
 | API contract | No unexplained difference | M2 |
 | Required scenarios | Those of the milestone pass | Each milestone |
 | End to end | Journeys pass | M5 onwards |
 | Performance and accessibility | NFR-02 and NFR-04 measured | M8 |
 | Documentation | Changed behaviour is documented | Every PR |
 | Defects | No open critical defect | Every milestone |
+
+CI runs the gates marked M1 on every pull request: [jobs and check names](DEVELOPMENT_WORKFLOW.md#ci).
+
+### Vulnerabilities
+
+Trivy scans the libraries of Maven, also those of tests, the packages of npm, also development ones, and the three images. The policy:
+
+| Finding | Result |
+|---|---|
+| Critical or high, a fix exists | CI fails |
+| Critical or high, no fix yet | Shown in the log, does not fail |
+| Medium or low | Counted in the log, does not fail |
+| The scan stops, does not list packages that must be there, or does not find an old vulnerable sample | CI fails with "Scan ... is not valid". That is not a finding, but also not a clean result |
+
+When it fails: read the table (package, installed and fixed version). `dependency:tree` in the log, or the tree below an npm result, shows whether CUN names the package itself or another one brings it.
+Update the direct dependency. Do not force the version of a transitive one without testing.
+
+**Found is not the same as exploitable.** Trivy compares names and versions. Whether CUN runs the affected code is a separate question, answered for every exception in [VULNERABILITY_EXCEPTIONS.md](VULNERABILITY_EXCEPTIONS.md).
+
+**Exceptions** are in [.github/trivy](../.github/trivy), one file for each scanned target. Now there are 34: 31 for the PostgreSQL image and 3 for libraries of tests. The rules, enforced by `scan-vulnerabilities.sh`:
+
+- An entry names one CVE, the package **with its version**, a reason and an end date. After that date CI fails again. Decide again, do not simply move the date.
+- An entry for one file is valid only for the reviewed file. Its SHA-256 is in the `.sha256` file next to the list. Another file, even with the same name and version, stops CI until it is assessed.
+- An exception never applies to another target, because each scan gets only its own list.
+- Only the owner accepts one, by merging the pull request. It is temporary and for development and CI, not for production: all are assessed again before M9.
+
+`test-exceptions.sh` shows in every CI run, with a made-up project, that invalid, ended and foreign exceptions, a changed file and a broken scanner are refused.
+
+A green check means: no *known* critical or high vulnerability with a fix, apart from the list. It does not mean zero vulnerabilities.
+
+Not covered: Maven plugins, the build stages of the images, the scanners themselves, and mistakes that nobody has reported.
 
 Coverage is not a gate, and is not measured before M8. Line coverage shows which lines ran, branch coverage which decisions went both ways. Neither shows whether
 the result was checked, or whether the forbidden case was tried. For that, CUN lists required scenarios and breaks the code on purpose (section 4).
@@ -122,7 +153,7 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 Run these scripts after a change in `infrastructure/`, a Dockerfile, a migration, a role or the scripts.
 
 **Order for an image:** `mvnw clean verify` and the frontend checks first, then the image build from the same commit, then `test-stack.ps1`. The Dockerfiles run no tests, because PostgreSQL
-tests need Docker and the module test needs `docs/`. CI (M1-08) must make the image job depend on the test jobs.
+tests need Docker and the module test needs `docs/`. In CI, the jobs that build images need the test jobs.
 
  Maven Surefire runs the tests without the tag `database`, Maven Failsafe those with it.
 
@@ -159,6 +190,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Timeout, cancelling or cut connections are not handled | `test/transport` |
 | nginx logs the query string, passes on forged headers, answers missing files with the page; backend has a port, runs as root or gets the administrator password (M1-11) | `test-stack.ps1` |
 | `.dockerignore` allows folders; one file or folder is writable; the read-only file system is off | `test-stack-failures.ps1`, which repeats this automatically |
+| CI does not run a test, a scanner is missing or an exception has expired (M1-08) | `check-tests.ps1`, the scan scripts in `.github/scripts`; `test-exceptions.sh` repeats 16 cases automatically |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

@@ -30,7 +30,7 @@ On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`, or
 ## Container image
 
 [Dockerfile](Dockerfile) builds the JAR with the Maven Wrapper and packs it with a Java runtime, without tests: PostgreSQL tests need Docker, and the module test reads
-`docs/`. **Run `.\mvnw.cmd clean verify` on the same commit first**; CI will do both in this order (M1-08). `clean` matters: `target/` keeps files that you have deleted.
+`docs/`. **Run `.\mvnw.cmd clean verify` on the same commit first**; CI does both in this order. `clean` matters: `target/` keeps files that you have deleted.
 
 The [complete system](../infrastructure/README.md) uses the image. The container has the same settings as below, but reads the passwords from files. It runs without
 root, logs JSON, and on `docker stop` finishes running requests for up to 30 seconds. Exit code 143 is then normal.
