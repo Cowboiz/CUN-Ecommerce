@@ -1,5 +1,8 @@
 # For tests that do not concern the database. It switches the database off instead of replacing it with another one.
 spring:
+  main:
+    # Beans that need the database are created only when a test uses them.
+    lazy-initialization: true
   # Never used, but the application refuses to start without them.
   datasource:
     password: unused

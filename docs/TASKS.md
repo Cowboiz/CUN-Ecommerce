@@ -45,13 +45,13 @@ M1-09 as `23896a3` (pull request 15). **M1 is complete**; CI on `main` passed fo
 
 ## M2 — Identity (in progress)
 
-Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D1 to D3 are accepted (2026-12-26); D4 to D12 are Proposed.
+Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D1 to D3 are accepted (2026-12-26), and D4, D5, D6 and D11 for registration only. The rest is Proposed.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
 | M2-00 | Design and plan | DONE. Merged as `1b2462e` ([PR 16](https://github.com/Cowboiz/CUN-Ecommerce/pull/16)) | M1 |
-| M2-01 | Account schema, safe database logs | IN REVIEW | M2-00 merged |
-| M2-02 | Registration and password rules | TODO | M2-01 |
+| M2-01 | Account schema, safe database logs | DONE. Merged as `8334710` ([PR 17](https://github.com/Cowboiz/CUN-Ecommerce/pull/17)) | M2-00 merged |
+| M2-02 | Registration, password rules, limits, OpenAPI document | IN REVIEW | M2-01 |
 | M2-03 | Login and session | TODO | M2-02 |
 | M2-04 | Roles, audit | TODO | M2-03 |
 | M2-05 | Password recovery, first admin | TODO | M2-04 |

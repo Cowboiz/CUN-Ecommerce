@@ -99,14 +99,14 @@ A pull request is merged only when all active gates pass.
 | Module boundaries | Modulith verification passes | M1 |
 | Secrets | Gitleaks finds nothing | M1 |
 | Dependencies and images | No known critical or high vulnerability with a fix available, or a documented [exception](#vulnerabilities) with an end date | M1 |
-| API contract | No unexplained difference | M2 |
+| API contract | [openapi.json](openapi.json) equals the document generated from the code; real answers match it. Part of the backend tests | M2, active since M2-02 |
 | Required scenarios | Those of the milestone pass | Each milestone |
 | End to end | Journeys pass | M5 onwards |
 | Performance and accessibility | NFR-02 and NFR-04 measured | M8 |
 | Documentation | Changed behaviour is documented | Every PR |
 | Defects | No open critical defect | Every milestone |
 
-CI runs the gates marked M1 on every pull request: [jobs and check names](DEVELOPMENT_WORKFLOW.md#ci).
+CI runs the gates marked M1 and the API contract on every pull request: [jobs and check names](DEVELOPMENT_WORKFLOW.md#ci).
 
 ### Vulnerabilities
 
@@ -147,7 +147,7 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 | Fast backend tests | `mvnw test` | Rules, error format, logs, security baseline, module boundaries, and that the guard refuses | No |
 | Full backend build | `mvnw verify` | All of the above, then migrations, roles, privileges and Hibernate on PostgreSQL, formatting, the JAR | Yes; fails without it |
 | Compose setup | `scripts/test-database.ps1` | What Testcontainers cannot show: Compose files, passwords, port, restart, volume, recovery of the packaged JAR, cleanup. Runs the PostgreSQL tests once on that database | Yes |
-| Complete system | `scripts/test-stack.ps1` | What reaches the builds and images, file rights, nginx, networks, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend | Yes |
+| Complete system | `scripts/test-stack.ps1` | What reaches the builds and images, file rights, nginx, networks, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend. Registration through nginx: real and forged addresses, flood, size of the body, private values in all logs | Yes |
 | Test of that script | `scripts/test-stack-failures.ps1` | The script notices each of 12 weakened build inputs and file rights, and only that one | Yes |
 | Test of the database script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
 | Copies of the repository | `scripts/test-workspaces.ps1` | Two copies have their own containers and data; missing or foreign identity and wrong resets are refused; an old copy keeps its database. 21 checks with disposable projects, never `cun` | Yes |
@@ -165,6 +165,8 @@ tests need Docker and the module test needs `docs/`. In CI, the jobs that build 
 - [TestDatabase](../backend/src/test/java/com/cun/fixture/TestDatabase.java) starts **one** container for the run. One per class would repeat the start for no additional
   proof. The price: tests share the database, so each one removes what it creates, and they do not run in parallel. Tests of real concurrency (M4) use threads inside one test.
 - It reads image and settings from `database.yaml` and uses the same `start.sh` and `create-roles.sh`. There is no second description of the roles.
+- Spring keeps one application for each combination of test settings until the end of the run. In tests each keeps only one idle connection ([application.yml](../backend/src/test/resources/config/application.yml)); with the usual ten, the last classes got
+  "remaining connection slots are reserved", depending on the order of the classes. Repeat such an order with `-Dfailsafe.runOrder=alphabetical`.
 - Passwords, port and the identifier of the run are new each time. No container is reused. Testcontainers removes it a few seconds after the end, even if the build is killed.
 - The [guard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) does not know Testcontainers. It has no exception for it: the container gets the mark, and every connection is asked for it.
 - [AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java) sends one wrong row for each constraint, removes that constraint in a transaction that is undone, and sends the row again. It must pass then, otherwise the row was wrong for
@@ -172,6 +174,9 @@ tests need Docker and the module test needs `docs/`. In CI, the jobs that build 
 - [StaleAccountTests](../backend/src/test/java/com/cun/ecommerce/identity/StaleAccountTests.java) proves an order of two transactions without waiting: the second one runs on its own connection (`REQUIRES_NEW`) and commits between two lines of the first. Each test also checks that the harmless change was
   written; otherwise "nothing was overwritten" could mean "nothing was saved".
 - Searching a log for a made-up value proves something only if the error itself is found there, and if the search fails without the protection. `PersonalDataInLogsTests` does all three.
+- [RegistrationTests](../backend/src/test/java/com/cun/ecommerce/identity/RegistrationTests.java) proves parallel requests with threads that start together, moves the start of a window in the database instead of waiting an hour, and restarts the application on the same database. [PasswordHasherTests](../backend/src/test/java/com/cun/ecommerce/identity/internal/application/PasswordHasherTests.java)
+  replaces bcrypt by a calculation that waits for the test, so "never more than N at once" does not depend on the speed of the computer.
+- [RegistrationRequestTests](../backend/src/test/java/com/cun/ecommerce/identity/RegistrationRequestTests.java) needs no database: an invalid request must end before it. A valid one fails there with 500, which also shows that nothing is registered without counting.
 - Next to it lies the database `control` without a mark and with too many rights. After each class, the server log must show no write to it.
 
 ### Forgotten files and file rights
@@ -202,6 +207,13 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Compose accepts a project without identity file, a default name returns, the reset ignores the typed name or a container of another folder (M1-09) | `test-workspaces.ps1` |
 | Either log setting is missing; the application may delete or not change accounts; the email rule is weaker; `security_version` is written back; `toString()` shows an address (M2-01) | `PersonalDataInLogsTests`, `AccountSchemaTests`, `UserAccountRepositoryTests`, `UserAccountTests` |
 | Hash, status or `security_version` may be updated by Hibernate; the roles are not immutable; `insert()` merges (M2-01.1) | `StaleAccountTests` |
+| Role comes from the client; no length check; account and role without a transaction; no registration limit; the count inside the transaction of the registration; no processor limit; no CSRF check; forged address trusted without a proxy; email in a log line (M2-02) | `RegistrationTests`, `RegistrationRequestTests`, `PasswordPolicyTests`, `PasswordHasherTests`, `SecurityBaselineTests`, `RegistrationPrivacyTests` |
+| nginx passes on the forged address or does not limit registrations (M2-02) | `test-stack.ps1` |
+| Backend without the size limit, or without counting bodies in chunks (M2-02.1) | `RegistrationRequestTests`, `RegistrationTests` |
+| Numbers and booleans accepted as text (M2-02.1) | `RegistrationRequestTests`, `RegistrationTests` |
+| Registration sends `Location` (M2-02.1) | `RegistrationTests` |
+| A stored hash with an impossible cost is calculated (M2-02.1) | `PasswordHasherTests` |
+| nginx without the size limit, or without its own 413 answer (M2-02.1) | `test-stack.ps1` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.
