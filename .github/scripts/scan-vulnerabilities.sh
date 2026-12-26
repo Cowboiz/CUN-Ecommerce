@@ -33,7 +33,7 @@ check_exceptions() {
     if [[ "$kind" == image ]]; then
       id="$(docker create "$target")" || broken "no container could be created"
       docker cp "$id:$path" - | tar -xO > "$work/reviewed/$path" || true
-      docker rm "$id" > /dev/null
+      docker rm --volumes "$id" > /dev/null
     else
       cp "$target/$path" "$work/reviewed/$path" || true
     fi
