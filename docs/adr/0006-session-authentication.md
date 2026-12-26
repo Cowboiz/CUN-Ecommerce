@@ -17,6 +17,8 @@ Immediate revocation, no token readable by JavaScript, and less custom security 
 ## Consequences
 CSRF tokens must be handled, including refreshing the token after login and logout. Each authenticated request reads the session from the database.
 
+Refined on 2026-12-26 (owner, decision D3 of M2): sessions end through a `security_version` on the account, not through deleted rows. The decision above is unchanged. Rules: [M2_PLAN.md](../M2_PLAN.md#rules-for-security_version).
+
 ## Trade-offs
 The backend is not stateless. At this scale the cost of the lookup is expected to be small; M8 measures it.
 

@@ -1,26 +1,26 @@
 # M2 Plan: Identity and Access Management
 
-Status: **Proposed**, 2026-12-26. Nothing in this file is implemented, and nothing here is accepted until the owner confirms it in [section 1](#1-decisions-for-the-owner).
+Status: **D1, D2 and D3 Accepted; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Nothing in this file is implemented.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
 | State | What |
 |---|---|
 | Accepted | FR-ID-01 to 05, BR-18, sessions in PostgreSQL, CSRF with `csrf.spa()`, bcrypt through `DelegatingPasswordEncoder`, 72 bytes at most, reset rules, three roles, module table, visual direction |
-| Proposed revision of something accepted | Minimum password length 15 instead of 12 (D5); a version instead of deleted sessions as the guarantee (D3); first admin without environment variables (D9) |
-| Proposed | Everything else in section 1 |
+| Accepted with this plan | D1 task order, D2 log settings and canary tests, D3 `security_version` instead of deleted sessions as the guarantee |
+| Proposed revision of something accepted | Minimum password length 15 instead of 12 (D5); first admin without environment variables (D9) |
+| Proposed | D4 to D12 |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
 
 ## 1. Decisions for the owner
 
-The independent review (M2-00.1, 2026-12-26) agreed with the architecture in principle and asked for changes, which are included below. **"Recommended" is the opinion of the review, not an approval.** Only the owner's explicit
-confirmation makes a line accepted; the last column is empty until then.
+The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. **D4 to D12 are Proposed**; the opinion of the review about them is not an approval.
 
 | # | Decision | Proposal | State after the review | Needed before | Owner |
 |---|---|---|---|---|---|
-| D1 | Tasks | [Section 9](#9-tasks). New since the review: the command for the first admin moves from M2-04 to M2-05, because it now needs email | Recommended; the move is new | M2-01 | |
-| D2 | Personal data in database errors | Two exact settings ([section 7](#7-audit-and-privacy)) | Recommended, configuration to be reviewed | M2-01 | |
-| D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Recommended with these rules | M2-01 | |
+| D1 | Tasks | [Section 9](#9-tasks). The command for the first admin is in M2-05, because it needs email and audit | Confirmed, with the move | M2-01 | **Accepted**, owner, 2026-12-26 |
+| D2 | Personal data in database errors | Two exact settings ([section 7](#7-audit-and-privacy)) | Confirmed, with canary tests and the limits named | M2-01 | **Accepted**, owner, 2026-12-26 |
+| D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Confirmed, with rules on renewal and revalidation | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | |
 | D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | |
 | D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | |
@@ -117,7 +117,7 @@ CUN takes these documents as advice and does not claim conformity.
 - **Secrets.** Email, password and code are never arguments, environment variables or log lines, so they are not in the shell history or the list of processes. In a container it needs `docker compose run` with a terminal.
 - **It prevents mistakes, not a malicious operator:** somebody with the database password can change the role directly.
 - **Residual risk.** Somebody can still occupy the address first; then the operator cannot register, and uses password recovery to take the account over before step 1. Later, whoever controls the mailbox can reset the admin's password.
-  **Before production (M9), decide again** about email verification (FR-ID-07) and a second factor for admins. A second admin and the loss of the only admin have no procedure yet; decide in M7.
+  The [gates before production](ROADMAP.md#gates-before-production) PG-1 to PG-3 cover this: email verification, a second factor for admins, and a way back if the only admin is lost.
 
 ### Transactions and races
 
@@ -174,7 +174,7 @@ ADR-0006 stays: sessions remain in PostgreSQL through Spring Session. Two things
 | # | Rule |
 |---|---|
 | V1 | It changes only through `security_version = security_version + 1` inside an `UPDATE`, never by reading in Java and writing back |
-| V2 | It changes in the **same statement or transaction** as: password change, password reset, lock, unlock, removal of any role, new ADMIN role. A new SELLER role (M3) does not change it: V6 makes the role visible at the next request, and nobody is logged out for opening a shop |
+| V2 | It changes in the **same statement or transaction** as: password change, password reset, lock, unlock, removal of any role, new ADMIN role. A new SELLER role (M3) does not change it: V6 makes the role visible at the next request, and nobody is logged out for opening a shop. M3 must change the session ID instead ([below](#new-seller-role-requirement-for-m3)) |
 | V3 | If that transaction is undone, the version is unchanged and all sessions continue |
 | V4 | Every request that needs a login compares it with the database, before any authority exists. No cache |
 | V5 | If the account cannot be read, the request ends with an error. It never continues as logged in, and never as a guest |
@@ -182,13 +182,21 @@ ADR-0006 stays: sessions remain in PostgreSQL through Spring Session. Two things
 | V7 | A session gets the version that was read **together with the password hash**, never one read later |
 | V8 | It never decreases and is never sent to a client |
 
+**Renewal after a password change.** The session that changed the password continues, but only for its own change:
+
+1. The transaction runs `UPDATE ... SET security_version = security_version + 1 ... RETURNING security_version`. The returned number belongs to exactly this change.
+2. After the commit, the session gets a new ID and **that returned number**. The code never reads the version again for this purpose.
+3. If another security event commits between 1 and 2, such as a lock or a reset, the database is already one further. The renewed session carries the older number and gets 401 at its next request. That is correct.
+
+Reading the current version in step 2 would be the mistake: the session would receive the number of the other event and survive a lock or a reset. If step 2 fails, the password is changed and the user logs in again. The answer 204 says that the password was changed, not that the session lives on.
+
 ### Transactions and parallel requests
 
 All changes begin by locking the account row (`FOR NO KEY UPDATE`), so they run one after another. PostgreSQL checks the `WHERE` conditions again after waiting.
 
 | Operation | Conditions in the transaction | Writes |
 |---|---|---|
-| Change password | Account ACTIVE; version equals that of this session | Hash, version + 1, open reset links ended, audit entry. Then this session gets a new ID and the new version |
+| Change password | Account ACTIVE; version equals that of this session | Hash, version + 1, open reset links ended, audit entry. Afterwards this session gets a new ID and the version returned by this update |
 | Create reset link | Account ACTIVE | Older links ended, hash of the new token |
 | Use reset link | Token unused, not expired; account ACTIVE | Token used, hash, version + 1, other links ended, audit entry |
 | Lock (M7) | Not locked yet | Status, version + 1, open links ended, audit entry |
@@ -197,14 +205,37 @@ All changes begin by locking the account row (`FOR NO KEY UPDATE`), so they run 
 | At the same time | Result |
 |---|---|
 | Login and password change, reset or lock | Login reads hash, status and version at once, calculates bcrypt without a transaction, then **reads the version again** and refuses with `INVALID_CREDENTIALS` if it changed. If the change commits after that, the new session carries the old version and fails at its first request (V4, V7) |
+| Password change, then lock or reset before the session is renewed | The renewed session has the version of its own change, which is old: 401 |
 | Two uses of one link | One wins, the other gets `RESET_LINK_INVALID` |
 | Two password changes in two sessions | The first wins. The version of the second session is old: 401 |
 | Password change and reset | If the reset is first, the change gets 401. If the change is first, the link has ended |
 | Reset and lock | Lock first: the link no longer works. Reset first: the lock comes after it, and the new password does not help |
 | New link while the old one is used | They wait for each other. Use first: a new link is created afterwards. New link first: the old one is refused |
 
-**Limit.** A request that passed the check just before the commit may finish with its old rights; that is milliseconds, not minutes. Operations on the account itself (password, addresses) check the version again under the lock, so they cannot. Other modules decide for
-each critical operation, such as checkout (M5), whether to do the same. A long-running answer is not cut off.
+### Requests that are already running
+
+The check happens once, at the start of a request. A request that passed it can finish with its old rights after a revocation commits, and **there is no upper limit for how long**: it can wait for a lock or a connection, call another system, or send a large answer. The version
+stops the *next* request, not the running one.
+
+Where that matters, the operation checks again **inside its own transaction**: it locks the account row `FOR SHARE` and compares status, role and version. Revocations lock the same row `FOR NO KEY UPDATE`, so one waits for the other: either the operation commits first, or it sees the revocation and is refused with 401.
+
+| Kind of operation | Check in the transaction |
+|---|---|
+| Password change, reset, granting ADMIN (M2) | Yes; they lock the row anyway |
+| Changing addresses (M2) | Yes; they lock the row anyway |
+| Decisions of admins, locking users, settings, refunds (M3, M6, M7) | **Required** |
+| Checkout, order status by the seller, stock and price changes (M3 to M5) | The milestone decides for each operation and writes the reason into its plan |
+| Reading, display name | No |
+
+- Other modules call the public API of `identity` for this and never read its tables.
+- The account lock comes **before** all locks of the [lock order](DATABASE_DESIGN.md#lock-order). The first milestone that uses it outside `identity` adds it there and tests it for deadlocks.
+- Background jobs and payment notifications have no user session and use their own rules.
+
+### New SELLER role: requirement for M3
+
+**Mandatory for M3:** when a user gets the SELLER role, the ID of their session changes before the first request with seller rights is answered. An ID that somebody learned while the account was only a customer must not become a seller session. The roadmap contains this as an acceptance criterion.
+
+An admin approves the shop in another session, so the change has to happen at the next request of the user. M3 designs how, and must solve one detail: a page often sends several requests at once, and those with the old ID must not log the user out.
 
 ### Session details
 
@@ -379,7 +410,7 @@ A role that is added or removed and, from M7, a lock are recorded as well.
 | Driver option `logServerErrorDetail=false` | Clean | Clean, constraint name still visible | **Email** |
 | That, and `log_error_verbosity=terse` in PostgreSQL | Clean | Clean | Clean |
 
-Proposal: the last row, tried again in exactly this form:
+**Accepted (D2):** the last row, tried again in exactly this form:
 
 ```yaml
 # backend/src/main/resources/application.yml
@@ -401,18 +432,44 @@ exec docker-entrypoint.sh postgres -c log_error_verbosity=terse
 Seen in both logs: `duplicate key value violates unique constraint "user_account_email_key"`, and `SQLState 23505` in the backend. As an argument of the start, the second setting also reaches existing volumes when their container is replaced. No data changes.
 [LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java) stays as it is, and no logger is switched off.
 
-**Limit, tried too:** a main message can itself quote a value. `cast('…' as uuid)` with an email address still appears in the log of PostgreSQL. Typed parameters and validation before SQL prevent such statements; review checks native SQL for casts of input.
 Registration uses `ON CONFLICT`, so the usual duplicate causes no error at all. The settings are the second protection.
 
-**How tests find a leak.** Each test uses a new random address, so a match cannot come from elsewhere.
+**What the two settings do not cover.** They remove the two leaks that were found. They do **not** prevent every leak of personal data. Tried on PostgreSQL 18.7 with `terse` and bound parameters, except where noted:
 
-| Place | Test |
-|---|---|
-| Error response | Real HTTP request with a duplicate; the whole body and all headers are searched |
-| Log of the application | Output of the whole test process, from the request to its end, is searched |
-| Hibernate | An `INSERT` without `ON CONFLICT` really violates the constraint. The address is absent, **and** the constraint name is present, so the test fails if somebody just turns logging off |
-| PostgreSQL | Log of the test container is searched the same way, with the same second condition |
-| The test itself | On a copy without each setting it must fail. This was seen in the trial |
+| Way into the log | Result | Protection in CUN |
+|---|---|---|
+| Duplicate, failed check, text too long | Value absent | The two settings |
+| Value of the wrong type, `$1::uuid` or `$1::int` | **Value in the main message**, even with `terse` | Convert and validate in Java before SQL; review native SQL for casts of input |
+| `RAISE` in a function that names a value | **Value in the main message** | No value in `RAISE` |
+| Failing statement with the value written into the SQL text | **Whole statement in the log** | Bound parameters only; no SQL built from input |
+| `log_statement = all`, value in the SQL text | **Whole statement in the log** | Stays `none`, the default; the same reason |
+| Slow-query log (`log_min_duration_statement`) | Default verbosity: **parameters in the log**. With `terse` or `log_parameter_max_length = 0`: absent | Off by default. Whoever switches it on also sets `log_parameter_max_length = 0`, so that it does not depend on `terse` |
+| `log_parameter_max_length_on_error` | 0 by default, no parameters | Stays 0 |
+
+In the backend, these loggers can print bound values by design. This is from the documentation and source of the libraries, not tried yet; M2-01 checks it:
+
+| Logger | When | Rule |
+|---|---|---|
+| `org.hibernate.orm.jdbc.bind`, `org.hibernate.orm.jdbc.extract` | TRACE | Never outside a developer's computer with invented data |
+| `org.springframework.jdbc.core` | TRACE | Same |
+| `org.postgresql` | DEBUG, TRACE | Same |
+| `org.springframework.web`, `org.springframework.security`, mail debugging | DEBUG, TRACE | Same |
+| `org.hibernate.SQL`, `show_sql` | DEBUG | Shows `?`, not values; still off, because it floods the log |
+| Failed batches of the driver | Error text can contain the statement | A batch is one of the canary cases |
+
+**Canary tests.** A canary is an invented value that exists nowhere else, such as `canary-<random>@example.test`, with another one for name, phone, street, password and token. Each task sends them through its flows; M2-07 repeats all together.
+
+| Place | How it is searched | Proof that the search works |
+|---|---|---|
+| HTTP response | Status, all headers and body of real requests: duplicate, wrong type, too long, unexpected error. An answer may contain the user's own data only where the contract says so | The expected error code is present |
+| Application log | Complete output of a separate process, JSON format | The line of this request ID is present |
+| Hibernate and driver | Real violations of a unique, check and length rule, and a failed batch, without `ON CONFLICT` | Constraint name and SQLState are present |
+| PostgreSQL log | Complete log of the disposable container, after the same violations | Constraint name is present |
+| Effective settings | The test reads `log_error_verbosity`, `log_statement`, `log_min_duration_statement` and both `log_parameter_max_length*` from the running server, and the levels of the loggers above | Values are compared with this section |
+
+Every search is also run once against a copy with the protection removed and must fail there. Casts and `RAISE` cannot be made safe by a setting, so a test shows for each endpoint that wrong types are refused **before** SQL.
+
+**Diagnostics stay.** Error class, stack frames, constraint name, SQLState, statement with `$1`, account ID and request ID remain. No logger is switched off.
 
 Work outside a request, such as sending email, uses `LoggableException` too, because messages of mail errors contain the recipient.
 
@@ -458,7 +515,7 @@ The names keep changing: Bắc Ninh became a centrally run city on 2026-09-20 ac
 
 ## 9. Tasks
 
-One branch and one pull request each; start only when the owner asks. Every task keeps all gates of M1, updates the owning documents, adds its `ID-*` tests from section 10 and is
+**Accepted (D1).** One branch and one pull request each; start only when the owner asks. Every task keeps all gates of M1, updates the owning documents, adds its `ID-*` tests from section 10 and is
 rolled back by reverting its pull request. Migrations only add; after a revert their tables stay unused. A later migration removes them if needed.
 
 ```mermaid
@@ -475,7 +532,7 @@ flowchart LR
 
 | Task | Output | Acceptance beyond its tests | Traceability | Branch |
 |---|---|---|---|---|
-| M2-01 | Both log settings; `user_account`, `user_role`; module `identity` with entity and repository; ERD | No email in any log, shown by a test that fails without each setting; Hibernate validation passes | FR-ID-01, NFR-06 | `feat/M2-01-account-schema` |
+| M2-01 | **Only:** `user_account` and `user_role` with grants, both log settings with canary tests, entities and repositories in module `identity`, ERD. No endpoint, service for users, password rule or security change | No canary in any log, shown by a test that fails without each setting; diagnostics still present; the application cannot write more than its grants; Hibernate validation passes | FR-ID-01, NFR-06 | `feat/M2-01-account-schema` |
 | M2-02 | Registration; password rules; `auth_throttle`; client IP; first OpenAPI document and its check in CI | Two parallel registrations give one account | FR-ID-01 | `feat/M2-02-registration` |
 | M2-03 | Session tables; login, logout, `/auth/me`; limits in the database and nginx; cookies; account ID in logs | Existing protection of error format and nginx still passes; session changes at login | FR-ID-02, NFR-03 | `feat/M2-03-login-session` |
 | M2-04 | Role rules; module `audit` with table; roles in tests come from the test data | A test walks through **all** registered endpoints and fails for one without a rule | NFR-03, roadmap | `feat/M2-04-authorization` |
@@ -486,7 +543,7 @@ flowchart LR
 | M2-09 | Account layout; SF-11, SF-12 | Same | FR-ID-03, 04, NFR-04, 05 | `feat/M2-09-account-screens` |
 | M2-10 | Complete run from a fresh clone, report | Every criterion of FR-ID in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) has evidence | FR-ID-01 to 05 | `docs/M2-10-acceptance` |
 
-Changes to the sequence of the brief: each endpoint gets its limits with itself, not later; the audit table comes before the first action that needs it; the log settings come before the first entity; the first admin comes with email, because the command sends a code. M2-08 needs D12.
+Changes to the sequence of the brief: each endpoint gets its limits with itself, not later; the audit table comes before the first action that needs it; the log settings come before the first entity; the first admin comes in M2-05, after audit (M2-04) and together with email, because the command writes an audit entry and sends a code. M2-08 needs D12.
 
 ## 10. Tests
 
@@ -520,6 +577,9 @@ Backend tests use the disposable PostgreSQL with its [guard](TESTING_STRATEGY.md
 | ID-25 | C: reset against password change, reset against lock, new link against use of the old one | As in section 4; the version rises once for each success; no deadlock | 05 |
 | ID-26 | Deleting the session rows fails after the commit | The change stays; old sessions get 401 | 05 |
 | ID-27 | C: 50 logins with invented addresses | Never more bcrypt calculations at once than RL-9 | 03 |
+| ID-28 | C: password change commits, then a lock or reset commits **before** the session is renewed; the order is forced with a barrier | The session has the version returned by its own change; next request 401. The test fails if the code reads the current version instead | 06 |
+| ID-29 | C: a sensitive operation passed the first check and waits; the revocation commits; the operation continues | Refused, nothing changed. In the other order the operation succeeds and the next request gets 401. No deadlock | 05, 06; from M3 for each required operation |
+| ID-30 | Canaries through every flow, wrong types, violated constraints and a failed batch | As in section 7: absent in four places, diagnostics present, settings as documented | 01, 02, 03, 05, 06, 07 |
 | ID-21 | Database stops and returns during a session | 503 or 500 without details, then the same session works | 10 |
 
 Timing is not a pass or fail test, because it is unreliable in CI. ID-04 and ID-11 check the structure instead; M2-10 measures once by hand.
@@ -528,7 +588,7 @@ Timing is not a pass or fail test, because it is unreliable in CI. ID-04 and ID-
 
 | Risk | Answer |
 |---|---|
-| Without verification, somebody can register the email of another person | The real owner takes the account over by a password reset, which ends all sessions. ADMIN needs two proofs. **Decide again before production** (R-19) |
+| Without verification, somebody can register the email of another person | The real owner takes the account over by a password reset, which ends all sessions. ADMIN needs two proofs. Gate PG-1 before production (R-19) |
 | Registration reveals that an email exists | Accepted in [SECURITY.md](SECURITY.md#passwords); limited per IP |
 | Own code for session values and limits | Small and covered by ID-04 to ID-08. The libraries for limits need another store or keep numbers in memory |
 | One more query for each request with a login | Immediate effect of locks and roles; measured in M8 |
@@ -545,4 +605,4 @@ Sources for passwords and limits: [NIST SP 800-63B-4](https://pages.nist.gov/800
 
 ## 12. Ready for M2-01?
 
-Not yet. It needs: the merge of this plan after the independent review, and the owner's confirmation of D1, D2 and D3. The other decisions can wait until the task named in section 1.
+D1, D2 and D3 are accepted. Still needed: the final review and merge of this plan, and the owner's request to start M2-01. The other decisions can wait until the task named in section 1.

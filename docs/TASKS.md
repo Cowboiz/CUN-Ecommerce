@@ -43,14 +43,14 @@ M1-03 as `29b3b9f` (pull request 3), M1-04 as `8d54494` (pull request 4), M1-05 
 M1-07 as `c96f461` (pull request 7), M1-10 as `db2a3e3` (pull request 8), M1-11 as `2a67f2c` (pull request 9), M1-08 on 2026-12-26 as `1af5d8f` (pull request 10),
 M1-09 as `23896a3` (pull request 15). **M1 is complete**; CI on `main` passed for that merge.
 
-## M2 — Identity (design in review; no task approved)
+## M2 — Identity (design in final review; no task started)
 
-Details and decisions: [M2_PLAN.md](M2_PLAN.md).
+Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D1 to D3 are accepted (2026-12-26); D4 to D12 are Proposed.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
 | M2-00 | Design and plan | IN REVIEW | M1 |
-| M2-01 | Account schema, safe database logs | TODO | M2-00, decisions D1 to D3 |
+| M2-01 | Account schema, safe database logs | TODO | M2-00 merged |
 | M2-02 | Registration and password rules | TODO | M2-01 |
 | M2-03 | Login and session | TODO | M2-02 |
 | M2-04 | Roles, audit | TODO | M2-03 |

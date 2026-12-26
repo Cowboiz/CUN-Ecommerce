@@ -1678,7 +1678,13 @@ Mục này tổng kết M1. Bằng chứng nằm trong [M1_COMPLETION_REPORT](M1
 - **Thu hồi logic**: số phiên bản tăng khi transaction commit. Từ lúc đó session cũ vô giá trị. Đây là phần bảo đảm an toàn.
 - **Xoá vật lý**: dòng session được dọn sau. Nếu dọn lỗi, không ai vào được bằng dòng đó.
 
-Request đã qua bước kiểm tra trước khi commit vẫn có thể chạy nốt. Vì vậy thao tác quan trọng phải kiểm tra lại dưới khoá.
+Request đã qua bước kiểm tra trước khi commit vẫn có thể chạy nốt, và **không có giới hạn trên về thời gian**: nó có thể đang chờ khoá hoặc chờ kết nối. Vì vậy thao tác nhạy cảm phải kiểm tra lại trong chính transaction của nó, dưới khoá.
+
+**Bẫy khi giữ phiên sau đổi mật khẩu:** dùng đúng số mà `UPDATE ... RETURNING` trả về. Nếu đọc lại số hiện tại, phiên có thể nhận nhầm số của một lần khoá tài khoản vừa xảy ra, và sống sót qua lần khoá đó.
+
+### Kiểm tra rò dữ liệu bằng giá trị mồi (canary)
+
+Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong mọi log. Chỉ thấy "không có" là chưa đủ: log có thể đang tắt. Mỗi phép tìm cần thêm một dấu hiệu **phải có**, ví dụ tên ràng buộc. Khi chuẩn bị M2, một phép thử đã báo "không có" chỉ vì database chưa hề khởi động.
 
 ### Ký tự và byte
 
