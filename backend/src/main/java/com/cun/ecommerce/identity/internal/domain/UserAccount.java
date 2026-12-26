@@ -14,11 +14,19 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.SourceType;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.annotations.UuidGenerator;
 
-/** Somebody who can log in. The rules for each value are constraints of the table (V2). */
+/**
+ * Somebody who can log in. The rules for each value are constraints of the table (V2).
+ *
+ * <p>Hibernate writes the hash, status, security version and roles only once, when the account is created. Saving any other
+ * change writes back every updatable column as it was read earlier. That would undo a new password, a lock or a
+ * revocation that was committed in between. These values change only through SQL statements made for that purpose
+ * (V1 and V2 in M2_PLAN.md). Do not add setters for them: Hibernate would ignore the new value without an error.
+ */
 @Entity
 @Table(name = "user_account")
 public class UserAccount {
@@ -32,25 +40,25 @@ public class UserAccount {
     @Column(name = "email", nullable = false, updatable = false)
     private String email;
 
-    @Column(name = "password_hash", nullable = false)
+    @Column(name = "password_hash", nullable = false, updatable = false)
     private String passwordHash;
 
     @Column(name = "display_name", nullable = false)
     private String displayName;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false)
+    @Column(name = "status", nullable = false, updatable = false)
     private AccountStatus status = AccountStatus.ACTIVE;
 
-    /**
-     * Changed only by its own SQL statement (rule V1 of M2_PLAN.md). Without "updatable = false", saving any other change
-     * would write back the number that was read earlier, and undo a revocation that happened in between.
-     */
     @Column(name = "security_version", nullable = false, updatable = false)
     private int securityVersion;
 
-    /** A role is a value without an identity of its own, so it is not an entity. */
+    /**
+     * A role is a value without an identity of its own, so it is not an entity. Immutable: Hibernate refuses to save a
+     * changed set, which could bring back a role that was removed in between.
+     */
     @ElementCollection
+    @Immutable
     @CollectionTable(name = "user_role", joinColumns = @JoinColumn(name = "user_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false)

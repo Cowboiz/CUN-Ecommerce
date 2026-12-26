@@ -96,6 +96,11 @@ public final class TestDatabase {
         return values;
     }
 
+    /** For tests whose application ran in another process. Only for tests tagged "container". */
+    public static void removeAccounts() throws Exception {
+        current().administrator("cun", "TRUNCATE cun.user_account, cun.user_role");
+    }
+
     /** Removes one protection of the server for new connections of the application. Only for tests tagged "container". */
     public static void setErrorDetailInServerLog(boolean visible) throws Exception {
         current()

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,11 @@ class PersonalDataInLogsTests {
     @BeforeEach
     void newCanary() {
         canary = "canary" + UUID.randomUUID().toString().replace("-", "");
+    }
+
+    @AfterEach
+    void removeAccounts() throws Exception {
+        TestDatabase.removeAccounts();
     }
 
     @AfterAll
@@ -113,10 +119,11 @@ class PersonalDataInLogsTests {
                         "log_min_duration_statement",
                         "log_min_duration_sample",
                         "log_transaction_sample_rate",
+                        "log_parameter_max_length",
                         "log_parameter_max_length_on_error",
                         "log_min_error_statement",
                         "debug_print_parse"))
-                .containsExactly("terse", "none", "-1", "-1", "0", "0", "error", "off");
+                .containsExactly("terse", "none", "-1", "-1", "0", "-1", "0", "error", "off");
     }
 
     private static void assertErrorsAreStillExplained(Logs logs) {

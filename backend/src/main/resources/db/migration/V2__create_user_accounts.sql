@@ -8,7 +8,8 @@ CREATE TABLE user_account (
     email text NOT NULL CONSTRAINT user_account_email_key UNIQUE
         CONSTRAINT user_account_email_normalized CHECK (email ~ '^[!-~]+$' AND email = lower(email))
         CONSTRAINT user_account_email_length CHECK (char_length(email) <= 254),
-    -- Output of DelegatingPasswordEncoder, such as {bcrypt}$2a$... Refuses a password that somebody forgot to hash.
+    -- Only a check of the format: {name}value, as DelegatingPasswordEncoder writes it, but not {noop}. It refuses ordinary plain text.
+    -- It does not know whether the encoder exists, or whether the rest is a correct or strong hash.
     password_hash text NOT NULL
         CONSTRAINT user_account_password_hash_encoded CHECK (password_hash ~ '^\{[^{}]+\}.' AND password_hash NOT LIKE '{noop}%'),
     display_name text NOT NULL CONSTRAINT user_account_display_name_length CHECK (char_length(display_name) BETWEEN 1 AND 100),

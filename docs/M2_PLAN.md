@@ -446,6 +446,9 @@ Registration uses `ON CONFLICT`, so the usual duplicate causes no error at all. 
 | Slow-query log (`log_min_duration_statement`) | Default verbosity: **parameters in the log**. With `terse` or `log_parameter_max_length = 0`: absent | Off by default. Whoever switches it on also sets `log_parameter_max_length = 0`, so that it does not depend on `terse` |
 | `log_parameter_max_length_on_error` | 0 by default, no parameters | Stays 0 |
 
+In effect in the server and checked by a test: `log_parameter_max_length = -1` (the default: complete parameters, but **only** in lines of statement or slow-query logging, which are both off) and `log_parameter_max_length_on_error = 0` (never with an error). So today neither writes a parameter. The first one stays at its default
+on purpose; it becomes important only when somebody switches one of the two logs on.
+
 In the backend, these loggers can print bound values by design. Tried in M2-01, one logger at a time, with the canaries of the tables. The normal levels are INFO, and a test checks them:
 
 | Logger | Level | Found | Rule |
@@ -608,13 +611,26 @@ Sources for passwords and limits: [NIST SP 800-63B-4](https://pages.nist.gov/800
 
 ## 12. State
 
-M2-01 is in review. What it added to the plan, all in the database:
+M2-01 is in review. What it added to the plan. The three checks in the database are **Accepted** (owner, 2026-12-26):
 
 | Addition | Reason |
 |---|---|
 | Email must be printable ASCII without spaces, not only lower case | Section 3 asks for this form; only the check makes it true for every writer |
 | ID must be version 7 | Keeps documents, code and data the same, also for scripts |
-| `password_hash` must begin with an encoder name, not `{noop}` | A forgotten hash becomes an error |
+| `password_hash` must have the form `{name}value`, not `{noop}` | Stops ordinary plain text. A check of the format only: it does not know the encoder, its parameters, or whether the hash is correct or strong |
+| Hibernate never updates hash, status, version and roles; the repository has `insert()` instead of `save()` | Found in review: saving another field from an older copy brought back an old hash, an ACTIVE status or, after its set of roles was changed or copied, a removed role |
+
+**What M2-02 must ensure for passwords**, because the database cannot:
+
+- `PasswordEncoder` produces every stored value; no other code writes the column.
+- An unknown or damaged encoding fails safely: the login is refused, with no 500 and no hint.
+- A plain password never reaches the repository.
+- The hash never appears in an answer or a log.
+
+**What every later change of an account must follow:**
+
+- Password, status, version and roles change through one SQL statement made for that purpose, with `security_version + 1` where V2 asks for it, and `updated_at`. Setting a field of the entity has no effect, and Hibernate reports no error.
+- Objects that are already loaded do not notice such SQL. Do it before reading the account, or clear the persistence context afterwards (`@Modifying(flushAutomatically = true, clearAutomatically = true)`).
 
 Test scenario ID-30 is done **for the tables only**, with test endpoints. Each later task repeats it for its own endpoints. No other ID scenario is started; ID-01 needs the registration, although the database already refuses a second account.
 

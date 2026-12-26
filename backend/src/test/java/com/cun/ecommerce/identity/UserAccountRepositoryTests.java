@@ -63,7 +63,8 @@ class UserAccountRepositoryTests {
     @Test
     void accountIsStoredAndFoundAgain() {
         var before = databaseTime();
-        var saved = accounts.save(new UserAccount("an@example.test", "{bcrypt}invented", "Ẩn Nguyễn", Role.CUSTOMER));
+        var saved = new UserAccount("an@example.test", "{bcrypt}invented", "Ẩn Nguyễn", Role.CUSTOMER);
+        accounts.insert(saved);
 
         var found = accounts.findByEmail("an@example.test").orElseThrow();
 
@@ -89,8 +90,7 @@ class UserAccountRepositoryTests {
     /** Statuses and roles that other code will write, read as Java values. */
     @Test
     void everyStoredStatusAndRoleCanBeRead() {
-        var id = accounts.save(new UserAccount("an@example.test", "{bcrypt}invented", "An", Role.CUSTOMER))
-                .getId();
+        var id = insertAccount();
         for (var role : new Role[] {Role.SELLER, Role.ADMIN}) {
             sql.update("INSERT INTO user_role (user_id, role) VALUES (?, ?)", id, role.name());
         }
@@ -106,8 +106,7 @@ class UserAccountRepositoryTests {
     /** Hibernate writes all columns that it may update. It must not write back an old version (V1 in M2_PLAN.md). */
     @Test
     void savingAnotherChangeDoesNotUndoARevocation() {
-        var id = accounts.save(new UserAccount("an@example.test", "{bcrypt}invented", "An", Role.CUSTOMER))
-                .getId();
+        var id = insertAccount();
 
         transaction.executeWithoutResult(status -> {
             var account = entityManager.find(UserAccount.class, id);
@@ -121,6 +120,12 @@ class UserAccountRepositoryTests {
         assertThat(found.getDisplayName()).isEqualTo("Bình");
         assertThat(found.getSecurityVersion()).isEqualTo(1);
         assertThat(found.getUpdatedAt()).isAfter(found.getCreatedAt());
+    }
+
+    private UUID insertAccount() {
+        var account = new UserAccount("an@example.test", "{bcrypt}invented", "An", Role.CUSTOMER);
+        accounts.insert(account);
+        return account.getId();
     }
 
     private Instant databaseTime() {

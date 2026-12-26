@@ -150,7 +150,10 @@ Since M2-01, for values in database errors:
 - **This does not prevent every leak.** A value of the wrong type (`CAST(? AS uuid)`) is quoted in the main message and reaches the log of PostgreSQL; a test shows it. So check types in Java before SQL. The same holds for `RAISE` with a value, SQL text built
   from input, statement logging and log levels below INFO: [complete list](M2_PLAN.md#7-audit-and-privacy).
 - A database container from before M2-01 keeps the old setting until it is [replaced](../infrastructure/README.md#common-problems).
-- The table of accounts refuses a password that was not hashed: the value must begin with the name of an encoder. This finds a forgotten step. It does not prove that the hash is strong.
+- The column `password_hash` accepts only the form `{name}value` and refuses `{noop}`. This stops ordinary plain text. It does **not** prove that the value is a hash: `{bcrypt}secret` would be accepted. Correct hashing is the duty of M2-02.
+- **An old copy of an account cannot undo a security change.** Hibernate writes password hash, status, security version and roles only when the account is created. Before this rule, a new display name saved from an older copy restored the old hash and turned LOCKED into ACTIVE, without an
+  error. The repository has `insert()` and no `save()`. [StaleAccountTests](../backend/src/test/java/com/cun/ecommerce/identity/StaleAccountTests.java) forces the order of both transactions.
+  Limits: SQL that is written wrongly can still overwrite these values; and an object that was read before a change still shows the old values in memory, so a sensitive operation must read again, under a lock ([rules](M2_PLAN.md#4-sessions-and-authorization)).
 - `UserAccount` never leaves its module, and its `toString()` shows only the ID.
 
 Since M1-04, for the database:

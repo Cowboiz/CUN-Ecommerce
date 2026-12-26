@@ -26,7 +26,7 @@ public class AccountEndpoints {
 
     @PostMapping("/test/accounts")
     void save(@RequestBody Input input) {
-        accounts.save(new UserAccount(input.email(), input.passwordHash(), input.displayName(), Role.CUSTOMER));
+        accounts.insert(new UserAccount(input.email(), input.passwordHash(), input.displayName(), Role.CUSTOMER));
     }
 
     /** The driver describes a failed batch in its own words. This logs them, which the application itself never does. */

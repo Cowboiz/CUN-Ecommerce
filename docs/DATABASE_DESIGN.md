@@ -58,7 +58,7 @@ Implemented by [V2](../backend/src/main/resources/db/migration/V2__create_user_a
 |---|---|---|
 | `id` | Version 7 | None; the application sends it |
 | `email` | Unique; printable ASCII without spaces, lower case, 1 to 254 characters | None |
-| `password_hash` | Begins with the name of an encoder, such as `{bcrypt}`; `{noop}` is refused | None |
+| `password_hash` | Has the form `{name}value`; `{noop}` is refused. **Format only**, see below | None |
 | `display_name` | 1 to 100 characters | None |
 | `status` | ACTIVE, LOCKED | ACTIVE |
 | `security_version` | Not negative | 0 |
@@ -68,8 +68,12 @@ Implemented by [V2](../backend/src/main/resources/db/migration/V2__create_user_a
 - **Email: one rule instead of two.** Until M2-01 this document said UQ `lower(email)`, while [M2_PLAN.md](M2_PLAN.md#3-data) said "stored in lower case, plain UNIQUE". The plan won. With an index on `lower(email)`, two spellings of an address
   could be stored, and every query would have to repeat `lower()`. Now a value that is not normalised is refused, so forgetting it in Java is an error and not a second account. The price: the database does not correct anything;
   the application must normalise before it searches or stores (M2-02).
-- **Not checked by the database:** whether an address is valid or exists, whether the hash is a strong one, whether an account has a role, and whether `security_version` only rises. The last one is protected by using
+- **Not checked by the database:** whether an address is valid or exists, whether an account has a role, and whether `security_version` only rises. The last one is protected by using
   only `security_version + 1` in SQL; the entity never writes the column.
+- **`password_hash` is not proof of a hash.** The check refuses ordinary text without a prefix and `{noop}`. It accepts `{anything}text`: it knows neither the encoders, nor their parameters, nor whether the value is a correct or strong hash. M2-02 is responsible for that ([M2_PLAN.md](M2_PLAN.md#12-state)).
+- **Written once by Hibernate, changed only by SQL:** `password_hash`, `status`, `security_version` and the rows of `user_role`. Hibernate writes all updatable columns when any of them changed, with the values that it read earlier. Until this was
+  excluded, saving a display name brought back an old password hash or unlocked an account. Such SQL also sets `updated_at`.
+- The owner accepted the checks for ASCII email, UUID version 7 and the hash format on 2026-12-26.
 - `updated_at` is set by Hibernate. A plain SQL `UPDATE` must set it itself.
 - No `DELETE` for the application: accounts are locked, not deleted. Removing a role (M3 or later) needs a new grant.
 

@@ -1728,13 +1728,13 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 
 - **Là gì:** *new* (vừa `new`), *managed* (Hibernate theo dõi), *detached* (transaction đã xong), *removed*.
 - **Vì sao CUN quan tâm:** entity đang managed thì mọi thay đổi tự được ghi khi commit, không cần gọi `save`.
-- **Đánh đổi:** tiện, nhưng Hibernate ghi lại **mọi cột được phép sửa**, kể cả giá trị cũ đã đọc từ trước. Vì vậy `security_version` có `updatable = false`.
+- **Đánh đổi:** tiện, nhưng Hibernate ghi lại **mọi cột được phép sửa**, kể cả giá trị cũ đã đọc từ trước. Xem 26.19 đến 26.24.
 - **Hỏi:** "Vì sao `hashCode` của entity trả về hằng số?" **Đáp:** "ID chỉ xuất hiện lúc lưu. Nếu tính hash theo ID, một entity đã nằm trong `HashSet` sẽ không tìm lại được. Test `accountsAreEqualByIdOnly` kiểm tra điều đó."
 
 ### 26.6 Repository pattern
 
 - **Là gì:** một interface để lấy và lưu entity, che đi SQL.
-- **Vì sao CUN dùng:** [UserAccountRepository](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/UserAccountRepository.java) chỉ có ba phương thức. Nó kế thừa `Repository`, không phải `JpaRepository`.
+- **Vì sao CUN dùng:** [UserAccountRepository](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/UserAccountRepository.java) chỉ có ba phương thức, và dùng `insert()` thay cho `save()`. Nó kế thừa `Repository`, không phải `JpaRepository`.
 - **Đánh đổi:** cần thêm phương thức thì phải viết ra. Đổi lại, không ai vô tình gọi `deleteAll()` hoặc `findAll()`.
 - **Hỏi:** "Sao không dùng `JpaRepository` cho nhanh?" **Đáp:** "Nó mang theo hơn hai mươi phương thức, có cả xoá. Database của em không cho xoá tài khoản, nên interface cũng không nên hứa điều đó."
 
@@ -1818,12 +1818,55 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 ### 26.18 Bảo vệ hash mật khẩu và dữ liệu cá nhân
 
 - **Là gì:** hash vẫn là dữ liệu nhạy cảm, vì có thể đoán thử ngoại tuyến.
-- **Vì sao CUN làm vậy:** `toString()` của [UserAccount](../backend/src/main/java/com/cun/ecommerce/identity/internal/domain/UserAccount.java) chỉ có ID, entity không ra khỏi module, và database từ chối giá trị không có tiền tố như `{bcrypt}`.
-- **Đánh đổi:** log ít thông tin hơn; phải tra theo ID. `CHECK` chỉ bắt được việc quên băm, không đánh giá được hash mạnh hay yếu.
+- **Vì sao CUN làm vậy:** `toString()` của [UserAccount](../backend/src/main/java/com/cun/ecommerce/identity/internal/domain/UserAccount.java) chỉ có ID, entity không ra khỏi module, và database từ chối giá trị không có dạng `{tên}giá-trị`.
+- **Đánh đổi:** log ít thông tin hơn; phải tra theo ID. `CHECK` chỉ xem định dạng: `{bcrypt}matkhau` vẫn lọt qua. Băm đúng là việc của M2-02.
 - **Hỏi:** "Lombok `@Data` trên entity có vấn đề gì?" **Đáp:** "Nó sinh `toString()` in mọi trường, gồm cả hash, và `equals` theo mọi trường. Một dòng log vô ý là đủ để rò."
+
+### 26.19 Dirty checking của Hibernate
+
+- **Là gì:** lúc đọc, Hibernate giữ một bản chụp. Lúc commit, nó so object với bản chụp; có khác biệt thì sinh `UPDATE`.
+- **Ở CUN:** chỉ đổi tên hiển thị, nhưng câu lệnh thật từng là `update user_account set display_name=?, password_hash=?, status=?, ...`. Mọi cột được phép sửa đều bị ghi lại.
+- **Đánh đổi:** một câu SQL dùng chung cho mọi thay đổi thì đơn giản và dễ cache. `@DynamicUpdate` chỉ ghi cột đã đổi, nhưng không cứu được trường hợp merge ở mục sau.
+- **Hỏi:** "Không gọi `save` thì có ghi xuống database không?" **Đáp:** "Có, nếu entity đang managed và transaction commit."
+
+### 26.20 Managed và detached entity
+
+- **Là gì:** managed thì Hibernate đang theo dõi. Detached là object còn lại sau khi transaction kết thúc.
+- **Ở CUN:** `findByEmail` ngoài transaction trả về object detached. `save()` của Spring Data gọi `merge`: đọc dòng mới nhất, rồi **chép mọi giá trị của object cũ đè lên**. Vì vậy repository không có `save()`.
+- **Đánh đổi:** muốn sửa thì phải đọc và sửa trong cùng transaction. Đổi lại, không ai gửi được một bản cũ vào database.
+- **Hỏi:** "`@DynamicUpdate` có chặn được lỗi này không?" **Đáp:** "Không. Sau khi merge chép đè, Hibernate thấy hash cũ khác hash mới và coi đó là thay đổi thật."
+
+### 26.21 Lost update
+
+- **Là gì:** hai người cùng đọc, cùng ghi; người ghi sau xoá mất thay đổi của người trước mà không biết.
+- **Ở CUN:** A đọc tài khoản. B khoá tài khoản. A lưu tên mới, và tài khoản **tự mở khoá**. [StaleAccountTests](../backend/src/test/java/com/cun/ecommerce/identity/StaleAccountTests.java) dựng lại đúng thứ tự đó.
+- **Đánh đổi:** tên hiển thị vẫn có thể bị ghi đè như vậy. CUN chấp nhận, vì hậu quả chỉ là một cái tên.
+- **Hỏi:** "Làm sao test lỗi này mà không dùng `sleep`?" **Đáp:** "Em cho transaction thứ hai chạy trọn vẹn, trên kết nối riêng, nằm giữa hai dòng lệnh của transaction đầu."
+
+### 26.22 Vì sao `updatable = false` bảo vệ được
+
+- **Là gì:** cột đó có mặt trong `INSERT` nhưng không bao giờ có trong `UPDATE` do Hibernate sinh ra.
+- **Ở CUN:** `password_hash`, `status`, `security_version` trong [UserAccount](../backend/src/main/java/com/cun/ecommerce/identity/internal/domain/UserAccount.java). Tập vai trò dùng `@Immutable`, vì nó nằm ở bảng khác.
+- **Đánh đổi:** gán giá trị mới trong Java sẽ bị **bỏ qua mà không báo lỗi**. Vì vậy các trường này không có setter.
+- **Hỏi:** "Object cũ trong bộ nhớ có tự cập nhật không?" **Đáp:** "Không. Database an toàn, nhưng object vẫn giữ giá trị cũ. Thao tác nhạy cảm phải đọc lại dưới khoá."
+
+### 26.23 `security_version` không phải optimistic locking
+
+- **Là gì:** optimistic locking (`@Version`) làm lần ghi sau **thất bại** nếu dòng đã đổi. `security_version` làm **phiên đăng nhập cũ** hết giá trị.
+- **Ở CUN:** dùng chung thì hoặc đổi tên cũng đăng xuất người dùng, hoặc Hibernate tự tăng số và phá quy tắc V1 trong [M2_PLAN](M2_PLAN.md#4-sessions-and-authorization).
+- **Đánh đổi:** CUN chưa có optimistic locking cho tài khoản, nên hai lần sửa tên cùng lúc thì lần sau thắng.
+- **Hỏi:** "Vậy khi nào cần `@Version`?" **Đáp:** "Khi hai người sửa cùng một dữ liệu và người sau phải biết. Sản phẩm của shop ở M3 là ví dụ."
+
+### 26.24 Câu SQL riêng cho trạng thái nhạy cảm
+
+- **Là gì:** một câu `UPDATE` chỉ chạm đúng cột cần đổi, kèm điều kiện.
+- **Ở CUN:** `UPDATE user_account SET password_hash = ?, security_version = security_version + 1 WHERE id = ? AND status = 'ACTIVE'`. Phép cộng chạy trong database, nên hai lần đổi song song vẫn ra hai số khác nhau. **Chưa có trong code chính**; các test dùng câu tương tự, còn chức năng thật nằm ở M2-05 và M2-06.
+- **Đánh đổi:** Hibernate không biết câu này đã chạy, nên object đã nạp bị cũ, và phải tự đặt `updated_at`.
+- **Hỏi:** "Sao không đọc lên, cộng một rồi lưu?" **Đáp:** "Hai request cùng đọc số 3 sẽ cùng ghi số 4. Một lần thu hồi biến mất."
 
 ### Bài học từ lần làm này
 
+- **Test đạt chưa chắc đã hỏi đủ.** Test cũ kiểm tra `security_version` không bị ghi đè, nhưng không nhìn hash và trạng thái ngay bên cạnh. Review tìm ra điều đó.
 - **Database là lớp cuối, không phải lớp duy nhất.** Nó từ chối đúng, nhưng thông báo của nó không dành cho người dùng.
 - **Hai tài liệu nói khác nhau là một lỗi.** Một file ghi `lower(email)`, file kia ghi `UNIQUE` thường. Phải chọn một và ghi lý do.
 

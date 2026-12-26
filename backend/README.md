@@ -109,6 +109,18 @@ Each package directly under `com.cun.ecommerce` is a module. `verify` fails when
 [ARCHITECTURE.md](../docs/ARCHITECTURE.md#checked-by-the-build) does not allow; that section also explains how to add a module and read a failure.
 Check only this, in a few seconds: `.\mvnw.cmd test "-Dtest=ModuleArchitectureTests"`.
 
+## Changing an account
+
+`UserAccountRepository` has `insert()` for new accounts and no `save()`. To change the display name, load the account and change it inside one transaction; Hibernate writes it at the end.
+
+Password hash, status, `security_version` and roles are different: Hibernate writes them once and then never again. **A new value in the Java object is ignored without an error**; a changed set of roles fails with `Immutable collection`. Change them with an SQL statement of their own
+([rules](../docs/M2_PLAN.md#12-state)). The reason is in [LEARNING_GUIDE.md](../docs/LEARNING_GUIDE.md), section 26.
+
+## Going back to an earlier version
+
+Tried on 2026-12-26 with a disposable database: the version of M1 starts on a database with V2, reports health 200 and leaves tables and data as they are; afterwards the new version starts again without a migration. Flyway only warns that the schema is newer.
+This holds because V2 only adds tables. Try it again for each migration that changes existing ones.
+
 ## Database settings
 
 | Variable | Default | Meaning |
