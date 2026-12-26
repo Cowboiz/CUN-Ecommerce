@@ -1,6 +1,6 @@
 # CUN Backend
 
-Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check and denies everything else.
+Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check and denies everything else. The tables for accounts exist, but nobody can register yet.
 
 ## Commands
 
@@ -57,6 +57,8 @@ class ProductRepositoryTests {
 }
 ```
 
+A test that reads the log of the server or changes its settings also gets `@Tag("container")`. `test-database.ps1` leaves it out, because there the server belongs to Compose.
+
 All classes share the database, so a test removes what it creates. The class name must end in `Tests`. A test without the tag that needs a database is refused.
 
 [TestDatabaseGuard](src/test/java/com/cun/fixture/TestDatabaseGuard.java) refuses every database without the random mark of the current run, before Flyway or any
@@ -94,6 +96,9 @@ kind of database error. If that is not enough, reproduce the error in a test, wh
 
 If an error line has the same request ID as a request line with status 200, the error came after a part of the response was sent. The client
 saw a broken connection. For large results, use pages instead of one long response.
+
+In an error of the database, Hibernate's own line names the constraint: `violates unique constraint "user_account_email_key"`. The values are left out on purpose, here and in the log of PostgreSQL. Never pass input to SQL as another type
+(`CAST(? AS uuid)`): PostgreSQL quotes it in the log. Convert it in Java first.
 
 To log an exception yourself, use `LoggableException.of(error)`, never the exception or its message. This covers only what
 goes through it, so never put a password, token or personal data into any log statement.
@@ -151,7 +156,7 @@ Spring Boot manages the versions. Add a dependency only when code needs it.
 | `starter-security` | Denying requests by default |
 | `starter-actuator` | Health check |
 | `starter-validation` | Rules on input, reported by the error format |
-| `starter-data-jpa` | Connection pool and Hibernate, which compares entities with the tables. Entities start in M2 |
+| `starter-data-jpa` | Connection pool and Hibernate, which compares entities with the tables. First entity: `UserAccount` |
 | `starter-flyway`, `flyway-database-postgresql` | Migrations |
 | `postgresql` | JDBC driver |
 | `starter-webmvc-test` | JUnit, AssertJ, test context and HTTP test client |

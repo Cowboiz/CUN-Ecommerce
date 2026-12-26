@@ -139,9 +139,19 @@ Since M1-05, for errors and logs:
   HTTP/1.0 client without `Content-Length` cannot see the difference. The request log still says `200`, because that status was sent;
   the error line with the same request ID tells the truth. nginx passes the broken connection on, for short, chunked and large answers (`scripts/test-stack.ps1`).
 - **Limits.** This protects unexpected errors of HTTP requests. It does not protect: other log statements in CUN's own code; messages that
-  libraries log themselves; errors at startup and in threads outside a request; log levels below the default, such as `DEBUG`. Known case for
-  M2: Hibernate logs database errors itself, and PostgreSQL quotes values there (`Key (email)=(...) already exists`). Tried on 2026-12-26:
-  the log of PostgreSQL contains the value too. Accepted solution, for M2-01, and what it does not cover: [M2_PLAN.md](M2_PLAN.md#7-audit-and-privacy).
+  libraries log themselves; errors at startup and in threads outside a request; log levels below the default, such as `DEBUG`.
+
+Since M2-01, for values in database errors:
+
+- PostgreSQL quotes values in the details of an error (`Key (email)=(...) already exists`). Hibernate logs such errors itself, and the server has its own log. Two settings remove the details: `logServerErrorDetail: false` in
+  [application.yml](../backend/src/main/resources/application.yml) and `log_error_verbosity=terse` in [start.sh](../infrastructure/postgres/start.sh). Constraint name, SQLState and request ID stay.
+- [PersonalDataInLogsTests](../backend/src/test/java/com/cun/ecommerce/identity/PersonalDataInLogsTests.java) sends made-up values through a duplicate, broken rules, a text that is too long and a failed batch. They are in no answer and in neither log, while the errors are. With either
+  setting removed, the same search finds them.
+- **This does not prevent every leak.** A value of the wrong type (`CAST(? AS uuid)`) is quoted in the main message and reaches the log of PostgreSQL; a test shows it. So check types in Java before SQL. The same holds for `RAISE` with a value, SQL text built
+  from input, statement logging and log levels below INFO: [complete list](M2_PLAN.md#7-audit-and-privacy).
+- A database container from before M2-01 keeps the old setting until it is [replaced](../infrastructure/README.md#common-problems).
+- The table of accounts refuses a password that was not hashed: the value must begin with the name of an encoder. This finds a forgotten step. It does not prove that the hash is strong.
+- `UserAccount` never leaves its module, and its `toString()` shows only the ID.
 
 Since M1-04, for the database:
 

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -15,6 +16,11 @@ public final class SeparateProcess {
 
     /** Returns everything the program has printed. Fails if it does not end successfully within a minute. */
     public static String outputOf(Class<?> main, Path workingDirectory, String... arguments) throws Exception {
+        return outputOf(main, workingDirectory, Map.of(), arguments);
+    }
+
+    public static String outputOf(
+            Class<?> main, Path workingDirectory, Map<String, String> variables, String... arguments) throws Exception {
         var output = workingDirectory.resolve("output.txt");
         var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         var builder = new ProcessBuilder(Stream.concat(Stream.of(java, main.getName()), Stream.of(arguments))
@@ -27,6 +33,7 @@ public final class SeparateProcess {
                 .keySet()
                 .removeIf(
                         name -> List.of("CUN_", "SPRING_", "LOGGING_").stream().anyMatch(name::startsWith));
+        builder.environment().putAll(variables);
         builder.environment().put("CLASSPATH", System.getProperty("java.class.path"));
         var process = builder.start();
         try {

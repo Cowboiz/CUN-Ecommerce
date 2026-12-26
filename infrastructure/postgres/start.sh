@@ -27,4 +27,5 @@ for role in admin migration app; do
   seen+="$value "
 done
 
-exec docker-entrypoint.sh postgres
+# Error messages in the log without DETAIL, HINT and CONTEXT: these quote values, such as the email address of a duplicate.
+exec docker-entrypoint.sh postgres -c log_error_verbosity=terse

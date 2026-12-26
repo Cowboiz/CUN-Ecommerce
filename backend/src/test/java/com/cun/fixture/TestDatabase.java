@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +80,29 @@ public final class TestDatabase {
         assertThat(database.administrator("control", """
                         SELECT (SELECT count(*) || ' ' || sum(id) FROM public.precious) || ' '
                             || (SELECT count(*) FROM pg_class WHERE relnamespace = 'cun'::regnamespace)""")).isEqualTo("100 5050 0");
+    }
+
+    /** Everything the server has logged so far. Only for tests tagged "container". */
+    public static String serverLog() {
+        return current().container.getLogs();
+    }
+
+    /** Values in effect in the database of this run. Only for tests tagged "container". */
+    public static List<String> serverSettings(String... names) throws Exception {
+        var values = new ArrayList<String>();
+        for (var name : names) {
+            values.add(current().administrator("cun", "SHOW " + name));
+        }
+        return values;
+    }
+
+    /** Removes one protection of the server for new connections of the application. Only for tests tagged "container". */
+    public static void setErrorDetailInServerLog(boolean visible) throws Exception {
+        current()
+                .administrator(
+                        "postgres",
+                        "ALTER ROLE cun_app IN DATABASE cun "
+                                + (visible ? "SET log_error_verbosity = 'default'" : "RESET log_error_verbosity"));
     }
 
     private static synchronized TestDatabase current() {

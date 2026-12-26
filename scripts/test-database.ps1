@@ -71,7 +71,9 @@ function Set-AppPassword([string] $Password) {
 function Get-Health { (& $curl -s -m 15 -w ' %{http_code}' "http://localhost:$appPort/api/actuator/health") -join '' }
 # Compares the reports of this run with the test classes tagged "database". Returns what is wrong, or nothing.
 function Get-TestProblem {
-    $sources = @(Get-ChildItem "$root/backend/src/test/java" -Recurse -Filter *.java | Where-Object { Select-String $_ -Pattern '^@Tag\("database"\)' -Quiet })
+    # Classes with the second tag "container" need a container of their own; "mvnw verify" runs them.
+    $sources = @(Get-ChildItem "$root/backend/src/test/java" -Recurse -Filter *.java |
+            Where-Object { (Select-String $_ -Pattern '^@Tag\("database"\)' -Quiet) -and -not (Select-String $_ -Pattern '^@Tag\("container"\)' -Quiet) })
     if (-not $sources) { 'No test class is tagged "database".' }
     $reports = @(Get-ChildItem $reportFolder -Filter 'TEST-*.xml' -ErrorAction Ignore)
     if ($reports.Count -ne $sources.Count) { "$($sources.Count) test classes, but $($reports.Count) reports." }
