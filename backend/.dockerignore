@@ -8,6 +8,8 @@
 !src/main/resources/application.yml
 !src/main/resources/application-dev.yml
 !src/main/resources/db/migration/*.sql
+!src/main/resources/passwords/common.txt
+!src/main/resources/passwords/cun.txt
 
 # Second barrier, in case a line above is widened. Keep it last: the last matching line decides.
 **/.env*

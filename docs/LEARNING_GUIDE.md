@@ -1871,3 +1871,171 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 - **Hai tài liệu nói khác nhau là một lỗi.** Một file ghi `lower(email)`, file kia ghi `UNIQUE` thường. Phải chọn một và ghi lý do.
 
 **Tự kiểm tra:** nếu bỏ `updatable = false` ở `security_version`, tình huống nào làm một phiên đã bị thu hồi dùng lại được?
+
+---
+
+## 27. Đăng ký tài khoản (M2-02)
+
+**Đã có:** đăng ký, chính sách mật khẩu, giới hạn, tài liệu API. **Chưa có:** đăng nhập, phiên, đặt lại mật khẩu, màn hình. Luồng đầy đủ: [M2_PLAN.md](M2_PLAN.md#registration).
+
+### 27.1 Controller, service và repository
+
+- **Là gì:** ba lớp với ba trách nhiệm: nói chuyện HTTP, quyết định nghiệp vụ, nói chuyện với database.
+- **CUN áp dụng:** [RegistrationController](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/RegistrationController.java) chỉ đổi request thành lời gọi và kết quả thành 201. [RegistrationService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/RegistrationService.java) quyết định thứ tự đếm, băm, lưu. Đổi thứ tự không phải sửa phần HTTP.
+- **Đánh đổi:** thêm vài class cho một việc nhỏ. Đáng, vì mỗi lớp test được riêng.
+- **Hỏi:** "Sao không băm mật khẩu ngay trong controller?" **Đáp:** "Vì đó là quy tắc nghiệp vụ. Nơi khác cần tạo tài khoản sẽ phải chép lại, và bản chép có thể quên một bước."
+
+### 27.2 DTO và mass assignment
+
+- **Là gì:** DTO là kiểu dữ liệu riêng cho request. Mass assignment là lỗi khi client gửi thêm trường và server vô tình ghi luôn.
+- **CUN áp dụng:** [RegisterRequest](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/RegisterRequest.java) không có trường `role`, `status` hay `id`. Client gửi `"role":"ADMIN"` thì không có chỗ nào nhận.
+- **Đánh đổi:** phải viết thêm kiểu và đổi qua lại giữa DTO và entity.
+- **Hỏi:** "Sao không nhận thẳng entity rồi xoá trường role?" **Đáp:** "Đó là danh sách cấm. Thêm một cột nhạy cảm mới mà quên cập nhật là thành lỗ hổng. DTO là danh sách cho phép."
+
+### 27.3 Bean Validation
+
+- **Là gì:** khai báo quy tắc bằng annotation trên dữ liệu vào, framework kiểm tra trước khi vào controller.
+- **CUN áp dụng:** [RegisterRequest](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/RegisterRequest.java) dùng `@Size`, `@Pattern`, và một annotation riêng cho mật khẩu vì quy tắc đó cần cả email. Mọi lỗi được trả về cùng lúc.
+- **Đánh đổi:** quy tắc cần database, như email trùng, không đặt ở đây được.
+- **Hỏi:** "Đã có CHECK trong database, sao còn validation?" **Đáp:** "Validation cho người dùng thông báo rõ và chặn trước khi tốn CPU. CHECK giữ đúng cả khi code sai."
+
+### 27.4 Chuẩn hoá Unicode
+
+- **Là gì:** cùng chữ "ế" có thể là một ký tự (NFC) hoặc ba ký tự ghép (NFD). Mắt thấy giống nhau, byte khác nhau.
+- **CUN áp dụng:** [PasswordPolicy](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordPolicy.java) đổi sang NFC một lần, trước mọi bước. Bàn phím khác nhau vẫn cho cùng một hash.
+- **Đánh đổi:** phải làm y hệt ở đăng nhập, đổi và đặt lại mật khẩu (**chưa có**, M2-03 trở đi). Quên một chỗ là người dùng không vào được.
+- **Hỏi:** "Sao email không dùng cách này?" **Đáp:** "Email của CUN chỉ nhận ASCII. Chỉ đổi A–Z sang chữ thường, vì `toLowerCase()` còn đổi ký hiệu Kelvin thành "k", tức thành địa chỉ của người khác."
+
+### 27.5 Code point và byte UTF-8
+
+- **Là gì:** code point là một ký tự Unicode; UTF-8 lưu nó bằng 1 đến 4 byte. `length()` của Java đếm kiểu thứ ba.
+- **CUN áp dụng:** ít nhất 15 **code point**, nhiều nhất 72 **byte**. 24 chữ "ế" đã đủ 72 byte; 18 emoji cũng vậy.
+- **Đánh đổi:** thông báo chỉ nói "quá dài", vì con số phụ thuộc vào từng chữ.
+- **Hỏi:** "`"😀".length()` bằng mấy?" **Đáp:** "Bằng 2, vì Java đếm đơn vị UTF-16. Dùng `codePointCount`."
+
+### 27.6 Hashing và encryption
+
+- **Là gì:** mã hoá thì giải lại được nếu có khoá. Băm thì không có đường ngược.
+- **CUN áp dụng:** CUN chỉ cần biết mật khẩu nhập vào có khớp không, nên không cần đọc lại nó.
+- **Đánh đổi:** quên mật khẩu thì không gửi lại được, chỉ đặt mới (M2-05, **chưa có**).
+- **Hỏi:** "Sao không mã hoá mật khẩu bằng AES?" **Đáp:** "Ai lấy được khoá sẽ đọc được mọi mật khẩu. Với hash, họ phải đoán từng cái."
+
+### 27.7 Salt và cost của bcrypt
+
+- **Là gì:** salt là giá trị ngẫu nhiên lưu kèm hash; cost quyết định số vòng tính, tăng 1 là gấp đôi thời gian.
+- **CUN áp dụng:** [PasswordHasher](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordHasher.java) dùng cost 12. Hai người cùng mật khẩu có hai hash khác nhau, nên bảng tính sẵn vô dụng.
+- **Đánh đổi:** mỗi lần tính chiếm một nhân CPU khoảng 230 ms trên máy của bạn. bcrypt chỉ đọc 72 byte.
+- **Hỏi:** "Sao không dùng SHA-256 có salt?" **Đáp:** "Nó quá nhanh: GPU thử hàng tỉ lần mỗi giây. bcrypt chậm có chủ đích."
+
+### 27.8 DelegatingPasswordEncoder
+
+- **Là gì:** encoder đọc tiền tố như `{bcrypt}` để chọn thuật toán.
+- **CUN áp dụng:** sau này đổi sang Argon2id mà hash cũ vẫn dùng được. [PasswordHasher](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordHasher.java) coi tiền tố lạ là "không khớp" thay vì ném exception.
+- **Đánh đổi:** tiền tố làm lộ tên thuật toán, nhưng định dạng của bcrypt vốn đã lộ.
+- **Hỏi:** "`{noop}` là gì, có dùng không?" **Đáp:** "Là lưu mật khẩu nguyên văn, chỉ để thử. CUN không đăng ký encoder này và database cũng từ chối."
+
+### 27.9 Danh sách mật khẩu phổ biến
+
+- **Là gì:** so mật khẩu với những cái hay bị đoán.
+- **CUN áp dụng:** [PasswordPolicy](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordPolicy.java) so cả chuỗi với 341 mục đủ dài từ SecLists, một danh sách viết tay, và mẫu bàn phím. Không gửi gì ra ngoài.
+- **Đánh đổi:** danh sách nhỏ, không biết mọi mật khẩu đã lộ. Dịch vụ ngoài biết nhiều hơn nhưng thêm một phụ thuộc.
+- **Hỏi:** "Sao không bắt có chữ hoa, số và ký hiệu?" **Đáp:** "Người dùng sẽ đặt `Password1!`. Độ dài và danh sách chặn có ích hơn; NIST cũng khuyên vậy."
+
+### 27.10 Đăng ký nguyên tử
+
+- **Là gì:** tài khoản và vai trò cùng được lưu, hoặc không có gì được lưu.
+- **CUN áp dụng:** [AccountInsertionImpl](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AccountInsertionImpl.java) ghi cả hai trong một transaction. Test làm hỏng bước ghi vai trò và kiểm tra không còn tài khoản mồ côi.
+- **Đánh đổi:** giữ connection lâu hơn một câu lệnh, nhưng chỉ vài mili giây.
+- **Hỏi:** "Nếu lỗi ở giữa thì sao?" **Đáp:** "Rollback cả hai. Lượt đếm giới hạn vẫn giữ, vì nó đã commit riêng trước đó."
+
+### 27.11 Unique constraint khi ghi song song
+
+- **Là gì:** database bảo đảm một giá trị chỉ có một dòng, dù nhiều request đến cùng lúc.
+- **CUN áp dụng:** CUN không hỏi "email đã có chưa?" trước khi ghi. Mười request cùng lúc cho đúng một 201 và chín 409.
+- **Đánh đổi:** request trùng vẫn tốn một lần bcrypt.
+- **Hỏi:** "Kiểm tra trước rồi insert có gì sai?" **Đáp:** "Hai request cùng thấy "chưa có" rồi cùng ghi. Đó là race condition; chỉ constraint chặn được."
+
+### 27.12 Ranh giới transaction
+
+- **Là gì:** từ lúc bắt đầu đến lúc commit, transaction giữ một connection của pool.
+- **CUN áp dụng:** [RegistrationService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/RegistrationService.java) cố ý không có `@Transactional`: đếm, băm, lưu là ba bước. bcrypt chạy khi không giữ connection.
+- **Đánh đổi:** không còn "tất cả hoặc không gì" cho cả luồng. Ở đây đó là điều muốn có.
+- **Hỏi:** "Đặt `@Transactional` lên cả hàm đăng ký thì sao?" **Đáp:** "Pool có 10 connection sẽ bị 10 lần băm chiếm hết, và lỗi ở cuối sẽ xoá luôn lượt đếm."
+
+### 27.13 INSERT … ON CONFLICT
+
+- **Là gì:** câu lệnh của PostgreSQL: nếu vi phạm đúng constraint được nêu thì làm việc khác thay vì báo lỗi.
+- **CUN áp dụng:** [AccountInsertionImpl](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AccountInsertionImpl.java) dùng `DO NOTHING RETURNING id`: không có dòng trả về nghĩa là email đã có. Vì không có lỗi nên cũng không có gì để ghi vào log.
+- **Đánh đổi:** là SQL riêng của PostgreSQL, không qua Hibernate.
+- **Hỏi:** "Sao phải nêu tên constraint?" **Đáp:** "Nếu không, trùng ID cũng bị báo thành "email đã dùng". Lỗi khác phải vẫn là lỗi."
+
+### 27.14 Giới hạn theo cửa sổ cố định
+
+- **Là gì:** đếm số lần trong một khoảng thời gian; hết khoảng thì đếm lại từ đầu.
+- **CUN áp dụng:** [RegistrationLimit](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/RegistrationLimit.java): 10 lần mỗi giờ cho một địa chỉ. Khoảng thời gian bắt đầu ở lần đầu, và lần bị từ chối không kéo dài nó.
+- **Đánh đổi:** quanh ranh giới có thể lọt gần gấp đôi. Sliding window chính xác hơn nhưng phải lưu nhiều hơn.
+- **Hỏi:** "Nhiều người chung một IP thì sao?" **Đáp:** "Họ chung một giới hạn. Vì vậy số được đặt cao hơn, có `Retry-After`, và chỉnh được bằng cấu hình."
+
+### 27.15 Bộ đếm nguyên tử trong PostgreSQL
+
+- **Là gì:** kiểm tra và tăng số trong cùng một câu lệnh.
+- **CUN áp dụng:** [AttemptCounter](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AttemptCounter.java): PostgreSQL khoá dòng, nên 50 request song song nhận 50 lượt khác nhau, và đúng 10 cái qua.
+- **Đánh đổi:** mỗi lần đăng ký thêm một lần ghi. Redis nhanh hơn, nhưng là thêm một hệ thống phải vận hành.
+- **Hỏi:** "Sao không đọc số, so sánh, rồi ghi lại?" **Đáp:** "Hai request cùng đọc số 9 sẽ cùng qua. Đó là lost update."
+
+### 27.16 Giới hạn độc lập với transaction
+
+- **Là gì:** lượt đếm được commit riêng, không phụ thuộc việc đăng ký có thành công hay không.
+- **CUN áp dụng:** [AttemptCounter](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AttemptCounter.java) dùng `Propagation.NEVER`: gọi trong một transaction là báo lỗi ngay, thay vì âm thầm mất lượt đếm khi rollback.
+- **Đánh đổi:** phải nhớ gọi nó ở ngoài. Đổi lại, quên là biết liền.
+- **Hỏi:** "Sao không dùng `REQUIRES_NEW`?" **Đáp:** "Nó cần connection thứ hai trong khi vẫn giữ cái thứ nhất. Nhiều request cùng lúc có thể chờ nhau mãi."
+
+### 27.17 Reverse proxy đáng tin
+
+- **Là gì:** sau nginx, backend chỉ thấy địa chỉ của nginx. Địa chỉ thật nằm trong `X-Forwarded-For`, mà ai cũng gửi được header đó.
+- **CUN áp dụng:** [nginx.conf](../infrastructure/nginx/nginx.conf) luôn ghi đè header. Backend chỉ tin nó trong container, nơi không ai khác tới được; chạy trực tiếp thì bỏ qua.
+- **Đánh đổi:** thêm CDN phía trước mà quên cấu hình là mọi người chung một bộ đếm.
+- **Hỏi:** "Sao không lấy phần tử đầu của `X-Forwarded-For`?" **Đáp:** "Phần tử đầu do client tự viết. Chỉ tin phần do proxy của mình ghi."
+
+### 27.18 Bảo vệ CPU bằng semaphore
+
+- **Là gì:** semaphore là số vé có hạn: hết vé thì chờ.
+- **CUN áp dụng:** [PasswordHasher](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordHasher.java) cho chạy tối đa bằng số nhân CPU, chờ nhiều nhất 2 giây rồi trả 429. Vé luôn được trả trong `finally`.
+- **Đánh đổi:** chỉ tính cho một process. Hai backend thì có gấp đôi vé.
+- **Hỏi:** "Đã giới hạn theo IP, sao còn cần?" **Đáp:** "Kẻ tấn công có nhiều IP. Semaphore không quan tâm request đến từ đâu."
+
+### 27.19 409 và 429
+
+- **Là gì:** 409: trái với trạng thái hiện có, gửi lại y hệt vẫn sai. 429: quá nhiều, chờ rồi thử lại.
+- **CUN áp dụng:** `EMAIL_TAKEN` là 409. `RATE_LIMITED` là 429 kèm `Retry-After`, và nginx trả đúng cùng định dạng với backend.
+- **Đánh đổi:** 409 cho biết email đã có tài khoản. CUN chấp nhận và giới hạn tần suất.
+- **Hỏi:** "Làm sao để không lộ email đã tồn tại?" **Đáp:** "Luôn trả lời giống nhau và gửi kết quả qua email. Cần xác thực email, CUN chưa có (cổng PG-1)."
+
+### 27.20 CSRF ở endpoint công khai
+
+- **Là gì:** trang khác khiến trình duyệt của nạn nhân gửi request. Token chứng minh request đến từ trang của mình.
+- **CUN áp dụng:** [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java) mở đúng một địa chỉ và một method, nhưng vẫn đòi token. Khách nhận cookie từ bất kỳ `GET` nào, kể cả khi bị 401.
+- **Đánh đổi:** client phải gọi một `GET` trước. Đăng ký ít rủi ro hơn vì chưa có phiên, nhưng một quy tắc chung thì khó quên hơn.
+- **Hỏi:** "`permitAll()` có tắt CSRF không?" **Đáp:** "Không. Một cái hỏi "ai được vào", một cái hỏi "request từ đâu tới"."
+
+### 27.21 OpenAPI và contract test
+
+- **Là gì:** OpenAPI mô tả API bằng file máy đọc được. Contract test giữ file đó đúng với code.
+- **CUN áp dụng:** [OpenApiDocumentTests](../backend/src/test/java/com/cun/ecommerce/OpenApiDocumentTests.java) sinh file, so với [openapi.json](openapi.json), khác là build đỏ. [RegistrationRequestTests](../backend/src/test/java/com/cun/ecommerce/identity/RegistrationRequestTests.java) và [RegistrationTests](../backend/src/test/java/com/cun/ecommerce/identity/RegistrationTests.java) so response thật với file đó.
+- **Đánh đổi:** mỗi lần đổi API phải chép file và xem lại khác biệt. Đó chính là mục đích.
+- **Hỏi:** "Sao không mở Swagger UI?" **Đáp:** "Không cần cho ai lúc này, và là thêm một thứ có thể lộ. Thư viện chỉ có trong test. Sinh type cho frontend là việc của M2-08, **chưa có**."
+
+### 27.22 Canary cho dữ liệu nhạy cảm
+
+- **Là gì:** đặt giá trị giả, duy nhất, rồi tìm nó ở nơi không được có.
+- **CUN áp dụng:** [RegistrationPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/RegistrationPrivacyTests.java) và `scripts/test-stack.ps1` tìm email, tên, mật khẩu và hash trong log của backend, Hibernate, PostgreSQL và nginx.
+- **Đánh đổi:** chỉ chứng minh cho những luồng đã chạy, không phải cho mọi luồng.
+- **Hỏi:** "Không tìm thấy thì chắc chắn an toàn?" **Đáp:** "Chưa. Phải chứng minh log có ghi sự kiện đó, và khi bỏ lớp bảo vệ thì tìm thấy."
+
+### Bài học từ lần làm này
+
+- **Hai constructor, một lỗi lúc khởi động.** `PasswordHasher` có thêm constructor cho test, và Spring không biết chọn cái nào. Mọi unit test vẫn xanh; chỉ test khởi động ứng dụng thật mới đỏ.
+- **Công cụ test có thể sửa dữ liệu của bạn.** Nửa emoji bị thư viện JSON đổi thành "?" trước khi gửi, nên test không hề gửi thứ nó nói. Phải gửi ở dạng `\ud83d`.
+- **`permitAll` không có nghĩa là không bảo vệ.** Endpoint công khai cần nhiều lớp hơn: nginx, CSRF, kích thước, bộ đếm, CPU.
+
+**Tự kiểm tra:** vì sao đếm trước khi băm, và vì sao lượt đếm không nằm chung transaction với tài khoản?

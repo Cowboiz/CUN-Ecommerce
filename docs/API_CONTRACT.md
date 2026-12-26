@@ -1,8 +1,7 @@
 # API Contract
 
-Status: standards **Accepted**, endpoints **Proposed**. **No endpoint is implemented or tested**; the error
-format and the request ID are, since M1-05. Once a milestone ships, the
-generated OpenAPI document is the authority for its endpoints, and this file keeps the standards and the plan.
+Status: standards **Accepted**. Implemented: the error format and the request ID (M1-05), and `POST /auth/register` (M2-02). All other endpoints are **Proposed**.
+For implemented endpoints the generated document [openapi.json](openapi.json) is the authority; this file keeps the standards and the plan.
 
 ## 1. Standards
 
@@ -64,6 +63,8 @@ Codes that any endpoint can return. Codes with a business meaning come with thei
 | `CSRF_TOKEN_INVALID` | 403 | CSRF token missing or outdated. Checked before the login; the client can get a new token and repeat |
 | `NOT_FOUND` | 404 | Nothing here. Without access the answer is 401 or 403, so unknown addresses are not revealed |
 | `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` | 405, 406, 415 | See the status codes |
+| `CONTENT_TOO_LARGE` | 413 | JSON body over 64 KiB, with or without `Content-Length` |
+| `RATE_LIMITED` | 429 | Too many requests, from nginx or the backend; with `Retry-After` in seconds |
 | `INTERNAL_ERROR` | 500 | Unexpected. The cause is only in the log, under the same request ID |
 
 Another status without its own code uses the standard name, such as `CONFLICT`. Exceptions to the format: the server answers a request that is
@@ -75,6 +76,15 @@ no longer change: the server closes the connection, and the client must treat th
 Every response has the header `X-Request-ID`, and every error the same value as `requestId`. A client may send its own: 8 to 64 characters
 from `A-Z a-z 0-9 _ -`. Anything else, or more than one, is replaced by a new UUID without an error. The ID only helps to find log
 lines. It is not unique, not secret and never proves anything.
+
+### Generated document
+
+[openapi.json](openapi.json) is written by [OpenApiDocumentTests](../backend/src/test/java/com/cun/ecommerce/OpenApiDocumentTests.java) from the code, and the build fails when the committed file differs. To change the API: change the code, run the
+test, review the difference, and copy `backend/target/openapi.json` over the file. Other tests compare real answers with it: status, headers, media type and fields.
+
+- The running application publishes no document and no Swagger UI. The library is not in the JAR.
+- The document contains only what exists. Common parts (error type, CSRF header, request ID) are added in the test, not repeated at each endpoint.
+- **Later (M2-08):** the frontend generates its types from this file with a pinned generator, commits them, and CI checks that generating again gives no difference. Not implemented.
 
 ### Lists
 
@@ -97,7 +107,9 @@ body returns the existing order with 200; the same key with another body returns
 Access: Public, User (any logged-in account), Seller (own shop, which must be active: otherwise 403 `SHOP_SUSPENDED`), Admin.
 
 ### M2 — Identity
-The complete contract with types, seven error codes and the CSRF flow is proposed in [M2_PLAN.md](M2_PLAN.md#6-api).
+The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented for registration, with `EMAIL_TAKEN` (409) and `RATE_LIMITED` (429); the rest is Proposed.
+
+Registration answers with `Location: /api/v1/auth/me`, as designed. **Until M2-03 that address answers 401**, and also afterwards it needs a login first, because registration creates no session.
 
 | Endpoint | Access | Requirement |
 |---|---|---|

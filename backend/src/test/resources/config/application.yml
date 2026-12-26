@@ -3,3 +3,7 @@ logging:
   structured:
     format:
       console: ""
+# On the test classpath only. OpenApiContractTests switches it on for itself.
+springdoc:
+  api-docs:
+    enabled: false

@@ -25,8 +25,7 @@ problem it has. Reconsider when a mobile app or third-party client is approved (
 ### Passwords
 
 - Spring `DelegatingPasswordEncoder` with bcrypt; the stored prefix allows a later algorithm change.
-- 12 characters minimum and 72 **bytes** maximum, because bcrypt has a 72-byte input limit. No forced symbol rules.
-  **Revision proposed, not approved:** 15 characters, a list of common passwords and exact counting ([M2_PLAN.md](M2_PLAN.md#password-policy)).
+- 15 characters minimum (revised from 12, accepted 2026-12-26) and 72 **bytes** maximum, because bcrypt has a 72-byte input limit. No forced symbol rules, but a list of common passwords ([policy](M2_PLAN.md#password-policy)).
 - Login gives the same message for an unknown email and a wrong password.
 - Registration does reveal that an email is taken; without email verification this cannot be avoided, so it is rate limited.
 
@@ -114,8 +113,8 @@ Since M1-03 the filter chain denies every request except `GET /api/actuator/heal
 
 | Now | Revisit in M2 |
 |---|---|
-| Everything else is denied, even for a hypothetical logged-in user | Public, customer, seller and admin rules |
-| No user exists; the default user with a generated password is switched off | Accounts from the database |
+| Everything else is denied, even for a hypothetical logged-in user. Exception since M2-02: exactly `POST /api/v1/auth/register` | Public, customer, seller and admin rules |
+| Accounts can be created, but nobody can log in; the default user with a generated password is switched off | Login (M2-03) |
 | 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Login errors that do not reveal whether an account exists |
 | CSRF is active with `csrf.spa()`. A change without a token gets 403 before the login is checked | Token renewal after login and logout |
 | The CSRF cookie has no `Secure` flag over plain HTTP | `Secure` behind nginx with HTTPS, together with the session cookie |
@@ -150,11 +149,23 @@ Since M2-01, for values in database errors:
 - **This does not prevent every leak.** A value of the wrong type (`CAST(? AS uuid)`) is quoted in the main message and reaches the log of PostgreSQL; a test shows it. So check types in Java before SQL. The same holds for `RAISE` with a value, SQL text built
   from input, statement logging and log levels below INFO: [complete list](M2_PLAN.md#7-audit-and-privacy).
 - A database container from before M2-01 keeps the old setting until it is [replaced](../infrastructure/README.md#common-problems).
-- The column `password_hash` accepts only the form `{name}value` and refuses `{noop}`. This stops ordinary plain text. It does **not** prove that the value is a hash: `{bcrypt}secret` would be accepted. Correct hashing is the duty of M2-02.
+- The column `password_hash` accepts only the form `{name}value` and refuses `{noop}`. This stops ordinary plain text. It does **not** prove that the value is a hash: `{bcrypt}secret` would be accepted. Correct hashing is the duty of `PasswordHasher`.
 - **An old copy of an account cannot undo a security change.** Hibernate writes password hash, status, security version and roles only when the account is created. Before this rule, a new display name saved from an older copy restored the old hash and turned LOCKED into ACTIVE, without an
   error. The repository has `insert()` and no `save()`. [StaleAccountTests](../backend/src/test/java/com/cun/ecommerce/identity/StaleAccountTests.java) forces the order of both transactions.
   Limits: SQL that is written wrongly can still overwrite these values; and an object that was read before a change still shows the old values in memory, so a sensitive operation must read again, under a lock ([rules](M2_PLAN.md#4-sessions-and-authorization)).
 - `UserAccount` never leaves its module, and its `toString()` shows only the ID.
+
+Since M2-02, for registration ([flow and limits](M2_PLAN.md#registration)):
+
+- **Order of protection:** nginx limit, CSRF, body size, form of the values, counter in PostgreSQL, processor limit, bcrypt, storing. Each step is cheaper than the next. Only the last two are expensive.
+- **Public does not mean without CSRF token.** A guest gets the cookie `XSRF-TOKEN` with the answer to any `GET`, also with a 401. Only the exact address and method are open. No session is created.
+- **The client chooses nothing about its rights.** The request type has no field for role, status, ID or version. CUSTOMER is set in [RegistrationService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/RegistrationService.java).
+- **Password:** checked and hashed in its NFC form, never trimmed or cut. [PasswordHasher](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordHasher.java) is the only way to bcrypt (cost 12). A damaged or unknown stored value never matches and gives no error. Validation messages never quote a value.
+- **Address of the client.** Without a proxy (`spring-boot:run`) the backend ignores `X-Forwarded-For`. In the container setup it takes the address from nginx, which replaces the header. This is safe only while nothing else can reach the backend. One more proxy, such as a CDN, must be configured first; otherwise all visitors share one counter.
+- **Without PostgreSQL there is no registration**, never one without counting.
+- **Tested with made-up values** in the logs of backend, Hibernate, PostgreSQL and nginx: email, name, password and hash are in none of them.
+- **Limits.** 409 reveals that an address has an account. A fixed window allows up to twice the number around its border. nginx counts each IPv6 address, while the backend counts /64 networks. The processor limit applies to one backend process. Many addresses together are limited only by it.
+  Somebody can register the address of another person until email verification exists (PG-1), and bcrypt's 72 bytes remain (PG-4).
 
 Since M1-04, for the database:
 
@@ -177,7 +188,7 @@ Since M1-11, for the containers:
 
 - nginx is the only entrance. The backend has no port on the computer, and nginx cannot reach the database. All ports listen on this computer only.
 - **Forwarded headers.** Anybody can send `X-Forwarded-For` and similar headers. nginx replaces or removes all of them, so only its own values reach the backend, and only nginx
-  can reach the backend. The backend does not use them yet. When it does (HTTPS in M9, limits by IP), trust exactly one proxy. A further proxy in front of nginx changes this.
+  can reach the backend. The backend uses the address for limits since M2-02, and trusts exactly this one proxy. A further proxy in front of nginx changes this.
 - Backend and nginx run without root and without Linux capabilities, cannot get new privileges, and cannot change their program files. The file system of nginx is read-only.
 - The backend container receives two passwords as files, never the one of the administrator. No password is a build argument.
 - **Where a secret could stay during a build:**
@@ -195,6 +206,6 @@ Since M1-11, for the containers:
 - Logs of nginx contain no query string, header, cookie or body. Its error log is limited to the level `alert`, because its messages quote the request line. The price: the reason of a
   502 is not logged, only the status.
 - Static files have `nosniff` and may not be framed. The API keeps the headers of Spring Security and is never cached by nginx.
-- **Not yet:** HTTPS, `Secure` cookies, Content Security Policy, rate limits. Do not open this setup to a network.
+- **Not yet:** HTTPS, `Secure` cookies, Content Security Policy, rate limits except for registration. Do not open this setup to a network.
 
 Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.
