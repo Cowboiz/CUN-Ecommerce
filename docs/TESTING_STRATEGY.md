@@ -165,6 +165,8 @@ tests need Docker and the module test needs `docs/`. In CI, the jobs that build 
 - [TestDatabase](../backend/src/test/java/com/cun/fixture/TestDatabase.java) starts **one** container for the run. One per class would repeat the start for no additional
   proof. The price: tests share the database, so each one removes what it creates, and they do not run in parallel. Tests of real concurrency (M4) use threads inside one test.
 - It reads image and settings from `database.yaml` and uses the same `start.sh` and `create-roles.sh`. There is no second description of the roles.
+- Spring keeps one application for each combination of test settings until the end of the run. In tests each keeps only one idle connection ([application.yml](../backend/src/test/resources/config/application.yml)); with the usual ten, the last classes got
+  "remaining connection slots are reserved", depending on the order of the classes. Repeat such an order with `-Dfailsafe.runOrder=alphabetical`.
 - Passwords, port and the identifier of the run are new each time. No container is reused. Testcontainers removes it a few seconds after the end, even if the build is killed.
 - The [guard](../backend/src/test/java/com/cun/fixture/TestDatabaseGuard.java) does not know Testcontainers. It has no exception for it: the container gets the mark, and every connection is asked for it.
 - [AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java) sends one wrong row for each constraint, removes that constraint in a transaction that is undone, and sends the row again. It must pass then, otherwise the row was wrong for

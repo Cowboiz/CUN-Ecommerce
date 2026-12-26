@@ -2036,6 +2036,7 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 
 - **Hai constructor, một lỗi lúc khởi động.** `PasswordHasher` có thêm constructor cho test, và Spring không biết chọn cái nào. Mọi unit test vẫn xanh; chỉ test khởi động ứng dụng thật mới đỏ.
 - **Công cụ test có thể sửa dữ liệu của bạn.** Nửa emoji bị thư viện JSON đổi thành "?" trước khi gửi, nên test không hề gửi thứ nó nói. Phải gửi ở dạng `\ud83d`.
+- **Xanh trên máy, đỏ trên CI.** Linux chạy các lớp test theo thứ tự khác. Mỗi ứng dụng test giữ 10 connection cho đến hết, nên lớp cuối không còn chỗ. Cách làm đúng là tái hiện thứ tự đó trước, rồi mới sửa; không phải bấm chạy lại.
 - **`permitAll` không có nghĩa là không bảo vệ.** Endpoint công khai cần nhiều lớp hơn: nginx, CSRF, kích thước, bộ đếm, CPU.
 
 **Tự kiểm tra:** vì sao đếm trước khi băm, và vì sao lượt đếm không nằm chung transaction với tài khoản?
