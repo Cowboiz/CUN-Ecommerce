@@ -1,0 +1,548 @@
+# M2 Plan: Identity and Access Management
+
+Status: **Proposed**, 2026-12-26. Nothing in this file is implemented, and nothing here is accepted until the owner confirms it in [section 1](#1-decisions-for-the-owner).
+Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
+[ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
+
+| State | What |
+|---|---|
+| Accepted | FR-ID-01 to 05, BR-18, sessions in PostgreSQL, CSRF with `csrf.spa()`, bcrypt through `DelegatingPasswordEncoder`, 72 bytes at most, reset rules, three roles, module table, visual direction |
+| Proposed revision of something accepted | Minimum password length 15 instead of 12 (D5); a version instead of deleted sessions as the guarantee (D3); first admin without environment variables (D9) |
+| Proposed | Everything else in section 1 |
+| Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
+
+## 1. Decisions for the owner
+
+The independent review (M2-00.1, 2026-12-26) agreed with the architecture in principle and asked for changes, which are included below. **"Recommended" is the opinion of the review, not an approval.** Only the owner's explicit
+confirmation makes a line accepted; the last column is empty until then.
+
+| # | Decision | Proposal | State after the review | Needed before | Owner |
+|---|---|---|---|---|---|
+| D1 | Tasks | [Section 9](#9-tasks). New since the review: the command for the first admin moves from M2-04 to M2-05, because it now needs email | Recommended; the move is new | M2-01 | |
+| D2 | Personal data in database errors | Two exact settings ([section 7](#7-audit-and-privacy)) | Recommended, configuration to be reviewed | M2-01 | |
+| D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Recommended with these rules | M2-01 | |
+| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | |
+| D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | |
+| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | |
+| D7 | Session length | 30 minutes idle, 12 hours in total | Recommended | M2-03 | |
+| D8 | Locked account at login | Say so, but only after the correct password | Recommended | M2-03 | |
+| D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | |
+| D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | |
+| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | |
+| D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | |
+
+## 2. Technology
+
+Checked on 2026-12-26 in the published POMs, the npm registry and the reference documentation. "Tried" means a disposable copy of the repository with PostgreSQL 18.7.
+
+| Technology | Version | Compatibility |
+|---|---|---|
+| `spring-boot-starter-session-jdbc` | Boot 4.2.1 manages Spring Session 4.2.0 | **Tried**: starts, stores and finds sessions with the role `cun_app` |
+| `spring-boot-starter-mail` | Boot 4.2.1, Angus Mail 2.0.5 | **Tried**: resolves and starts. Sending is not tried |
+| Mailpit | `axllent/mailpit:v1.35.1`, 15 MB | Not tried. Development only, reachable from this computer only |
+| React Hook Form, Zod, `@hookform/resolvers` | 7.94.0, 4.6.7, 7.0.29 | Published peer ranges accept React 19 and Zod 4. Not tried |
+| springdoc | Accepted before | First use in M2-02, for the API contract check |
+
+No blocker found. No JWT, Redis, OAuth or message queue. **No dialog library in M2**: the only dialog confirms a deletion, and the native `<dialog>` element keeps
+the focus inside by itself. Decide again in M3, when menus and selects come.
+
+`spring.session.jdbc.initialize-schema` is `never`: Flyway creates the two session tables from the script inside the library, plus the grants.
+
+## 3. Data
+
+Module `identity` owns all tables here except `audit_log`. Final columns are fixed by the migration of each task.
+
+| Table | Columns and constraints | Grants for `cun_app` | Task |
+|---|---|---|---|
+| `user_account` | `id` uuid v7; `email` text UNIQUE, CHECK lower case and at most 254; `password_hash`; `display_name` 1–100; `status` ACTIVE or LOCKED; **`security_version`** integer, starts at 0, never decreases; `created_at`, `updated_at` | INSERT, UPDATE | M2-01 |
+| `user_role` | PK (user_id, role); CHECK role; `created_at` | INSERT | M2-01 |
+| `auth_throttle` (new) | PK (scope, key_hash); `window_start`; `attempts` | INSERT, UPDATE, DELETE | M2-02 |
+| `spring_session`, `spring_session_attributes` | From Spring Session | INSERT, UPDATE, DELETE | M2-03 |
+| `audit_log` (module `audit`) | As in [DATABASE_DESIGN.md](DATABASE_DESIGN.md#2-tables) | INSERT only | M2-04 |
+| `password_reset_token` | user_id FK; `token_hash` UNIQUE; `expires_at`; `used_at`; `created_at` | INSERT, UPDATE, DELETE | M2-05 |
+| `address` | user_id FK; `recipient`, `phone`, `province`, `ward`, `street`; `is_default`; partial UNIQUE (user_id) where default | INSERT, UPDATE, DELETE | M2-06 |
+
+Rules:
+
+- **Email.** Spaces at the ends removed, lower case, ASCII only, stored in that form. So Java and PostgreSQL cannot disagree about "the same address", and a plain UNIQUE replaces the
+  index on `lower(email)`. Dots and `+tags` stay: only the provider knows whether they matter.
+- **Lifecycle.** ACTIVE ⇄ LOCKED. No deletion in MVP. Nothing in M2 locks an account, but login, reset and every request already respect it.
+- **Roles.** Registration always gives CUSTOMER, set by the service. The request type has no field for a role, so a sent one has no effect. SELLER comes from shop approval (M3), ADMIN from the command.
+
+### Password policy
+
+**Proposed revision of the accepted minimum of 12.**
+
+| Rule | Exact meaning |
+|---|---|
+| Normalise | Unicode NFC, once, before every other step, at registration, login, change and reset. Nothing is trimmed; spaces count |
+| At least 15 characters | Counted as **Unicode code points after NFC**: Java `codePointCount`, JavaScript `[...text.normalize('NFC')].length`. So "ế" is one character on every system |
+| At most 72 bytes | UTF-8 bytes after NFC, checked before bcrypt. A longer password is **refused, never cut**. Spring's encoder also refuses it (tried with 75 bytes) |
+| Not common | The whole password, in lower case, is compared with a list stored with the application; also with the email address. No check of parts |
+| Not demanded | Capital letters, digits, symbols, regular changes |
+| Supported | Password managers, automatic filling, pasting, showing the password |
+| Stored | `DelegatingPasswordEncoder`, `{bcrypt}` with cost 12. If the server that is chosen in M9 needs much more than 250 ms, measure and decide again; never below 10 |
+
+**Characters and bytes.** The two limits never contradict each other: 15 characters need at most 60 bytes. But the maximum depends on the letters: 72 plain letters, or as few as 24 Vietnamese letters with three bytes each ("ế"), or 18 emoji.
+The message therefore says "too long" without a number. Hashing the password first with SHA-256 would remove the limit, but it is easy to do wrong and an own construction. Argon2id has no such limit, and the stored prefix allows a later change; it needs another library.
+
+**List of common passwords.** Most known lists contain mainly short passwords, which the minimum already refuses. M2-02 chooses a list with a clear licence, keeps the entries with 15 or more characters, and adds
+repeated characters, keyboard rows and phrases with "cun". Its source, licence and size are recorded.
+
+| Guidance | CUN | Difference |
+|---|---|---|
+| NIST SP 800-63B-4: at least 15 as only factor, code points counted, NFC, blocklist, no composition, no regular change, no cutting, paste allowed | Same | — |
+| NIST: should accept at least 64 characters | 64 plain letters yes, 64 Vietnamese letters no | **Not met**, because of bcrypt |
+| NIST: at most 100 consecutive failures, then disable the password | Limits by time, no permanent stop | **Not met** on purpose ([section 5](#5-limits)) |
+| OWASP: below 15 without a second factor is weak | 15 | — |
+| OWASP: Argon2id for new systems; bcrypt with cost 10 or more and 72 bytes for older ones | bcrypt, cost 12 | bcrypt was accepted for simplicity |
+
+CUN takes these documents as advice and does not claim conformity.
+
+### First admin
+
+**Problem.** Without email verification, an account with the address of the operator may belong to somebody else, who knows its password. Giving ADMIN by email address alone would make that person the admin.
+
+**Proposal:** a privileged command, never an endpoint. It needs access to the server and an interactive terminal, and both proofs: the password shows control of the **account**, the code control of the **mailbox**.
+
+1. The operator registers normally and starts the application with `--cun.command=grant-first-admin`. No web server starts. Without this option the code does not exist in the running application.
+2. The command stops if an ADMIN exists, if there is no terminal, or if email is not configured.
+3. It asks for the email and, hidden, the password. Unknown, locked and wrong get the same message. After 3 tries it ends.
+4. It sends a random code to that mailbox, valid 10 minutes, kept only in memory. The operator types it.
+5. It shows account ID, registration time and environment, and asks to type `GRANT ADMIN`.
+6. One transaction: advisory lock; check again that no ADMIN exists; lock the account; check that it is ACTIVE and its `security_version` is the one from step 3; add the role; version + 1; end open reset links; audit entry with the actor "command".
+7. All sessions of the account end. The operator logs in again.
+
+- **Mistakes and repeats.** Two commands at once: the lock lets one win. A second run is refused. Every abort before step 6 changes nothing.
+- **Secrets.** Email, password and code are never arguments, environment variables or log lines, so they are not in the shell history or the list of processes. In a container it needs `docker compose run` with a terminal.
+- **It prevents mistakes, not a malicious operator:** somebody with the database password can change the role directly.
+- **Residual risk.** Somebody can still occupy the address first; then the operator cannot register, and uses password recovery to take the account over before step 1. Later, whoever controls the mailbox can reset the admin's password.
+  **Before production (M9), decide again** about email verification (FR-ID-07) and a second factor for admins. A second admin and the loss of the only admin have no procedure yet; decide in M7.
+
+### Transactions and races
+
+| Case | One transaction | Two at the same time |
+|---|---|---|
+| Register | Account, role | `INSERT ... ON CONFLICT DO NOTHING`; no row means 409. No exception, so nothing can be logged |
+| Login | None around bcrypt: it would hold a connection for a quarter of a second | The attempt is counted **before** the check, so parallel guesses cannot pass the limit |
+| Change password, reset, lock, change of roles | See [section 4](#transactions-and-parallel-requests) | See there |
+| Default address | Lock the account row (`FOR NO KEY UPDATE`), remove the old default, set the new one | They wait for each other; the last wins; the index is the last protection |
+| Number of addresses | Same lock, then count | The limit of 20 holds |
+
+Every transaction of `identity` locks its account row first, then its tokens or addresses. They lock one account and no row of another module, so the [lock order](DATABASE_DESIGN.md#lock-order) stays as it is.
+
+## 4. Sessions and authorization
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant F as Security filters
+    participant I as identity
+    participant D as PostgreSQL
+    B->>F: GET /auth/me
+    F-->>B: 401 and cookie XSRF-TOKEN
+    B->>F: POST /auth/login with X-XSRF-TOKEN
+    F->>I: email, password
+    I->>D: count the attempt, read account
+    I->>I: compare with bcrypt
+    I->>D: new session: account ID, version, login time
+    I-->>B: 200, session cookie, CSRF cookie removed
+    B->>F: GET /auth/me
+    F->>D: session, then account and roles
+    F-->>B: 200 and new XSRF-TOKEN
+```
+
+**Why a version and not only deleted sessions.** The accepted design deletes a user's sessions in the transaction that changes the password. Tried with Spring Session 4.2.0:
+
+| Tried | Result |
+|---|---|
+| Delete sessions, then the transaction fails and is undone | The sessions are gone anyway: the library uses its own transaction (`REQUIRES_NEW`) |
+| 8 password resets at once with 4 database connections | All 8 fail: each holds one connection and waits for a second |
+| Raise `security_version` instead | All 8 succeed; the old session gets 401 at once although its row still exists |
+
+ADR-0006 stays: sessions remain in PostgreSQL through Spring Session. Two things are now separate:
+
+| | Logical end | Physical end |
+|---|---|---|
+| What | The version of the account is no longer the one in the session | The row is deleted |
+| When | At the commit of the change | After the commit, or when Spring Session removes expired rows |
+| If it fails | The whole change is undone | Nothing: the row is useless |
+| Guarantees security | **Yes** | No |
+
+### Rules for `security_version`
+
+| # | Rule |
+|---|---|
+| V1 | It changes only through `security_version = security_version + 1` inside an `UPDATE`, never by reading in Java and writing back |
+| V2 | It changes in the **same statement or transaction** as: password change, password reset, lock, unlock, removal of any role, new ADMIN role. A new SELLER role (M3) does not change it: V6 makes the role visible at the next request, and nobody is logged out for opening a shop |
+| V3 | If that transaction is undone, the version is unchanged and all sessions continue |
+| V4 | Every request that needs a login compares it with the database, before any authority exists. No cache |
+| V5 | If the account cannot be read, the request ends with an error. It never continues as logged in, and never as a guest |
+| V6 | Roles and status come from the same query, never from the session. A removed role is therefore gone even if somebody forgot V2 |
+| V7 | A session gets the version that was read **together with the password hash**, never one read later |
+| V8 | It never decreases and is never sent to a client |
+
+### Transactions and parallel requests
+
+All changes begin by locking the account row (`FOR NO KEY UPDATE`), so they run one after another. PostgreSQL checks the `WHERE` conditions again after waiting.
+
+| Operation | Conditions in the transaction | Writes |
+|---|---|---|
+| Change password | Account ACTIVE; version equals that of this session | Hash, version + 1, open reset links ended, audit entry. Then this session gets a new ID and the new version |
+| Create reset link | Account ACTIVE | Older links ended, hash of the new token |
+| Use reset link | Token unused, not expired; account ACTIVE | Token used, hash, version + 1, other links ended, audit entry |
+| Lock (M7) | Not locked yet | Status, version + 1, open links ended, audit entry |
+| Role added or removed | Role is missing or present | Role, version + 1 (except new SELLER), audit entry |
+
+| At the same time | Result |
+|---|---|
+| Login and password change, reset or lock | Login reads hash, status and version at once, calculates bcrypt without a transaction, then **reads the version again** and refuses with `INVALID_CREDENTIALS` if it changed. If the change commits after that, the new session carries the old version and fails at its first request (V4, V7) |
+| Two uses of one link | One wins, the other gets `RESET_LINK_INVALID` |
+| Two password changes in two sessions | The first wins. The version of the second session is old: 401 |
+| Password change and reset | If the reset is first, the change gets 401. If the change is first, the link has ended |
+| Reset and lock | Lock first: the link no longer works. Reset first: the lock comes after it, and the new password does not help |
+| New link while the old one is used | They wait for each other. Use first: a new link is created afterwards. New link first: the old one is refused |
+
+**Limit.** A request that passed the check just before the commit may finish with its old rights; that is milliseconds, not minutes. Operations on the account itself (password, addresses) check the version again under the lock, so they cannot. Other modules decide for
+each critical operation, such as checkout (M5), whether to do the same. A long-running answer is not cut off.
+
+### Session details
+
+- The session holds three plain values: account ID, version, login time. No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository` writes and reads them.
+- The check costs one short query for each request with a login. M8 measures it. Public pages do not need it.
+- **New ID** at login and after a password change. A session exists only after login, so nobody can prepare one for a victim.
+- **End:** logout; 30 minutes without a request; 12 hours after login; password change (other sessions); reset, lock, removed role or new ADMIN (all). Spring Session removes expired rows every minute.
+- **CSRF.** See [section 6](#csrf-for-the-client).
+- **Authorization.** Deny by default. Order of rules: listed public endpoints, `/admin/**` with ADMIN, `/seller/**` with SELLER, everything else in the contract with a login. Each module adds the owner to its query, from the session.
+- **Locked account.** Spring normally checks the status *before* the password and would reveal it to anybody. CUN checks it after (D8). A locked account gets no reset link, without saying so.
+
+| Cookie | Local HTTP | Production |
+|---|---|---|
+| Session | `CUN_SESSION`; HttpOnly, SameSite=Lax, path `/` | Also `Secure`; name `__Host-CUN_SESSION`, which browsers accept only with `Secure`, path `/` and no domain |
+| `XSRF-TOKEN` | Readable by JavaScript on purpose; SameSite=Lax | Also `Secure` |
+
+`Secure` is on unless a local setting switches it off, so a forgotten setting fails closed.
+
+## 5. Limits
+
+All numbers are Proposed and configurable. They are starting points, not measured values.
+
+| # | Protects | Key | Limit | Where | Counts | Over the limit |
+|---|---|---|---|---|---|---|
+| RL-1 | Login | Account **and** IP | 5 in 15 minutes | PostgreSQL | Failed tries | 429 |
+| RL-2 | Login | Account | 20 in 1 hour | PostgreSQL | Failed tries from all IPs | 429 |
+| RL-3a | Login | IP | 10 per minute, burst 10 | nginx | All requests | 429 |
+| RL-3b | Login | IP | 100 in 1 hour | PostgreSQL | Failed tries for all accounts, against one password tried on many accounts | 429 |
+| RL-4a | Registration | IP | 5 per minute, burst 5 | nginx | All requests | 429 |
+| RL-4b | Registration | IP | 10 in 1 hour | PostgreSQL | Valid requests, also when the email is taken | 429 |
+| RL-5a | Reset request | IP | 5 per minute, burst 5 | nginx | All requests | 429 |
+| RL-5b | Reset request | IP | 10 in 1 hour | PostgreSQL | Valid requests | 429 |
+| RL-5c | Reset request | Account | 3 in 1 hour (accepted) | PostgreSQL | Valid requests | **Silent 202**, no email |
+| RL-6 | Use of a reset link | IP | 10 per minute, burst 10 | nginx | All requests | 429 |
+| RL-7 | Change password | Account | 5 in 15 minutes | PostgreSQL | Wrong current password | 429 |
+| RL-8 | Admin command | Run of the command | 3 | Memory | Wrong password or code | Ends |
+| RL-9 | Processor time | Whole server | bcrypt calculations at once = number of processors; wait at most 2 seconds | Memory | Running calculations | 429, `Retry-After: 5` |
+
+RL-6 needs no counter in the database: a token has 256 random bits, and bcrypt runs only for a valid one.
+
+**Life of a counter**
+
+| Moment | What happens |
+|---|---|
+| Before bcrypt | The try is counted first. Order: RL-3b, RL-1, RL-2. **It stops at the first refusal**, so somebody who is stopped by RL-1 cannot use up RL-2 of the victim |
+| Correct password | RL-1 of this pair is deleted; RL-2 and RL-3b go down by one, because this was no failure |
+| Wrong password | Nothing more: it is already counted |
+| Crash in between | The try stays counted. That is the safe side |
+| Password reset | RL-2 and RL-7 of the account are deleted, and RL-1 for the IP that did the reset. RL-1 of other IPs cannot be found, because account and IP are hashed together; they end after 15 minutes |
+| End of the window | The next try starts again at 1. Windows are fixed and begin with the first try; a refused try does not extend them |
+| Cleaning | A job deletes ended windows every hour, so a row lives at most about 2 hours |
+
+- **Parallel requests.** One statement checks the window, counts and answers: `INSERT ... ON CONFLICT DO UPDATE ... RETURNING attempts`. Tried five times with 50 parallel tries and a limit of 5: exactly 5 passed each time.
+- **Unknown accounts** are counted in the same way, with the same answer, and also cost one bcrypt calculation with a made-up hash. So neither 429 nor the time reveals an account.
+- **Keys** are SHA-256 values of the normalised email or the IP. That is a pseudonym, not anonymity: an IP can be found by trying all. It keeps readable addresses out of the table; the short life does the rest.
+- **Before expensive work:** nginx, then size and form of the request, then the counters, then RL-9, then bcrypt. RL-9 also helps against many IPs with many invented addresses, which no single counter sees.
+- **Lock-out attack.** No limit locks an account for good. RL-1 does not disturb the owner on another IP. An attacker with four or more IPs can fill RL-2 and stop new logins for up to an hour, again and again. Then open sessions continue, and a password reset
+  deletes the counters. Accepted for MVP; a challenge or known devices could improve it later.
+- **Guesses in the worst case:** 20 per hour, 480 per day for one account. Together with 15 characters and the blocklist this is slow, but above the 100 of NIST.
+- **Fixed windows** allow up to twice the number around the border of two windows. Accepted for simplicity.
+- **PostgreSQL unreachable:** no login at all, never a login without counting.
+- **Trusted proxy.** nginx replaces `X-Forwarded-For` with the address it sees (since M1-11). The backend uses the header only in the container setup (`server.forward-headers-strategy=native`), where nothing else can reach it; the local profile ignores it.
+  A second proxy, such as a CDN, must be added on purpose in M9, otherwise all visitors would share one counter. IPv6 is counted by /64 network; decide with the host.
+- **Shared addresses.** Many people can share one IP (mobile networks, companies), and in Docker Desktop all requests seem to come from one. So limits per IP are higher. Look at them again with real traffic.
+- **nginx** counts in memory and forgets at a restart. That is enough against floods; the exact limits are in PostgreSQL. No Redis.
+
+## 6. API
+
+Base `/api/v1`, JSON. This is the complete proposal for M2; [API_CONTRACT.md](API_CONTRACT.md) keeps the general rules. Once built, the generated OpenAPI document is the authority.
+
+| Endpoint | Access | Request | Success | Own errors |
+|---|---|---|---|---|
+| `POST /auth/register` | Public | `RegisterRequest` | 201 `User`, `Location: /api/v1/auth/me` | 409 `EMAIL_TAKEN`, 429 |
+| `POST /auth/login` | Public | `LoginRequest` | 200 `User`, session cookie | 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_LOCKED`, 429 |
+| `POST /auth/logout` | User | — | 204, session cookie removed | 401: the client treats it as done |
+| `GET /auth/me` | Public | — | 200 `User` | 401 `UNAUTHENTICATED`. Both answers set `XSRF-TOKEN` |
+| `POST /auth/password-reset-requests` | Public | `{ email }` | 202 without body, always | 429 (per IP only) |
+| `POST /auth/password-resets` | Public | `{ token, newPassword }` | 204, no login | 400 `RESET_LINK_INVALID`, 429 |
+| `PATCH /me` | User | `{ displayName }` | 200 `User` | — |
+| `PUT /me/password` | User | `{ currentPassword, newPassword }` | 204; this session continues with a new ID | 400 `CURRENT_PASSWORD_WRONG`, 429 |
+| `GET /me/addresses` | User | — | 200 `{ "items": [Address] }`, default first, then newest; at most 20, so no pages | — |
+| `POST /me/addresses` | User | `AddressRequest` | 201 `Address`, `Location` | 409 `ADDRESS_LIMIT_REACHED` |
+| `PUT /me/addresses/{id}` | Owner | `AddressRequest` | 200 `Address` | 404 |
+| `DELETE /me/addresses/{id}` | Owner | — | 204 | 404 |
+
+Every endpoint can also answer 400 `VALIDATION_FAILED` or `MALFORMED_REQUEST`, 403 `CSRF_TOKEN_INVALID` (not `GET`), 415 and 500; endpoints for users also 401.
+
+**Ownership.** `/me` always means the account of the session. No request contains a user ID. The query for an address contains the owner; an address of somebody else is 404, the same as a missing one, for admins too.
+
+### Types
+
+| Type | Fields |
+|---|---|
+| `RegisterRequest` | `email`, `password`, `displayName`; all required |
+| `LoginRequest` | `email`, `password`; both required |
+| `User` | `id` (UUID), `email`, `displayName`, `roles` (list of `CUSTOMER`, `SELLER`, `ADMIN`) |
+| `AddressRequest` | `recipient`, `phone`, `province`, `ward`, `street`; `isDefault` optional, false if missing |
+| `Address` | `id` and all of `AddressRequest`; `phone` in stored form |
+
+```json
+{ "id": "0193f0a1-0000-7000-8000-000000000001", "email": "an@example.com", "displayName": "An", "roles": ["CUSTOMER"] }
+```
+
+| Field | Rule |
+|---|---|
+| `email` | 3–254 characters, one `@`, ASCII; normalised as in section 3 |
+| `password`, `newPassword` | [Password policy](#password-policy). Login checks only: present, at most 72 bytes |
+| `displayName`, `recipient` | 1–100 after trimming, no control characters |
+| `token` | 43 characters from `A-Z a-z 0-9 _ -`; any other text is also `RESET_LINK_INVALID` |
+| Address fields | [Section 8](#8-delivery-address) |
+| Unknown fields, such as `role` or `email` in `PATCH /me` | Ignored, without effect |
+
+The client checks length itself, so a `VALIDATION_FAILED` for a password that passed there means "too common". No further code is needed, and the client still does not read texts.
+
+### The seven new codes
+
+| Code | Status | When exactly | Reveals | What the client does |
+|---|---|---|---|---|
+| `EMAIL_TAKEN` | 409 | Registration with an address that has an account, in any letter case | That the account exists (accepted, limited by RL-4) | Message at the field, link to login |
+| `INVALID_CREDENTIALS` | 401 | Unknown address or wrong password, also for a locked account; password changed during the login | Nothing | Neutral message. Not `UNAUTHENTICATED`, which means "log in first" |
+| `ACCOUNT_LOCKED` | 403 | Correct password, account locked. No session is created | Only to somebody who knows the password | Explain |
+| `RESET_LINK_INVALID` | 400 | Token malformed, unknown, used, expired, replaced, or the account is locked | Nothing | Offer a new link |
+| `CURRENT_PASSWORD_WRONG` | 400 | Password change of a logged-in user. Not 401, because the session is valid | — | Message at the field |
+| `ADDRESS_LIMIT_REACHED` | 409 | The 21st address | — | Explain |
+| `RATE_LIMITED` | 429 | Section 5, from nginx or the backend; always with `Retry-After` in seconds | Nothing | Show the waiting time |
+
+```http
+HTTP/1.1 429 Too Many Requests
+Content-Type: application/problem+json
+Retry-After: 720
+X-Request-ID: 5f0c2c1e9a7b4d0f8e6a1b2c3d4e5f60
+
+{ "type": "about:blank", "title": "Too Many Requests", "status": 429, "detail": "Too many attempts. Try again later.",
+  "instance": "/api/v1/auth/login", "code": "RATE_LIMITED", "requestId": "5f0c2c1e9a7b4d0f8e6a1b2c3d4e5f60" }
+```
+
+nginx must send exactly this form too, with its own request ID; otherwise the client of M1 calls the answer invalid. The [error format](API_CONTRACT.md#errors) itself does not change.
+
+### CSRF for the client
+
+Every `POST`, `PUT`, `PATCH` and `DELETE` needs the header `X-XSRF-TOKEN` with the value of the cookie, also the public ones. Tried: login **removes** the cookie and gives no new one, so the next change without step 3 gets 403. Logout does the same by design of Spring Security.
+
+1. When the application starts: `GET /auth/me`. 401 is normal for a guest; the cookie is there now.
+2. `POST /auth/login` with the header.
+3. **Always** `GET /auth/me` afterwards. It gives the user and the new token.
+4. `POST /auth/logout`, empty all cached data, then `GET /auth/me` again.
+5. On `CSRF_TOKEN_INVALID`: `GET /auth/me`, then repeat the request **once**. The first try had no effect, because the check comes before everything else.
+
+After registration the page logs in with a second request, so only one place creates sessions.
+
+**FR-ID-03 means the display name.** The email address is shown but cannot be changed in M2: without verification a typing mistake would lock the user out.
+
+## 7. Audit and privacy
+
+| | Audit log (database) | Technical log |
+|---|---|---|
+| Question | Who did what, and when? | What happens in the system? |
+| M2 content | Password changed, password reset, first admin granted | Login success and failure, limits reached, denied access, email not sent |
+| Written | In the same transaction as the action | Immediately |
+| Person | Account ID | Account ID if known; IP address for security events |
+| Reader | Admin (M7) | Operator |
+
+Never in either: passwords, hashes, reset tokens or links, session IDs, CSRF tokens, addresses, phone numbers, email addresses. `AuditApi` takes an action from a fixed list and refuses to run outside a transaction (`MANDATORY`), so an undone action leaves no entry.
+A role that is added or removed and, from M7, a lock are recorded as well.
+
+**Leak of email addresses through database errors.** Tried with a duplicate email:
+
+| Setting | Response | Log of the backend | Log of PostgreSQL |
+|---|---|---|---|
+| Today | Clean | **Email** (Hibernate prints the detail of the error) | **Email** |
+| Hibernate logger off | Clean | Clean, but all its warnings are gone | **Email** |
+| Driver option `logServerErrorDetail=false` | Clean | Clean, constraint name still visible | **Email** |
+| That, and `log_error_verbosity=terse` in PostgreSQL | Clean | Clean | Clean |
+
+Proposal: the last row, tried again in exactly this form:
+
+```yaml
+# backend/src/main/resources/application.yml
+spring.datasource.hikari.data-source-properties:
+  # The driver leaves out the parts of a database error that quote values.
+  logServerErrorDetail: false
+```
+
+```bash
+# infrastructure/postgres/start.sh, last line
+exec docker-entrypoint.sh postgres -c log_error_verbosity=terse
+```
+
+| Setting | Removes | Keeps |
+|---|---|---|
+| `logServerErrorDetail=false` | Detail, hint and position from the text of the exception, for everybody who logs it | Main message, constraint name, SQLState; Hibernate's logger stays on |
+| `log_error_verbosity=terse` | `DETAIL`, `HINT`, `CONTEXT` in the log of the server | Main message, and the statement with `$1` instead of values |
+
+Seen in both logs: `duplicate key value violates unique constraint "user_account_email_key"`, and `SQLState 23505` in the backend. As an argument of the start, the second setting also reaches existing volumes when their container is replaced. No data changes.
+[LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java) stays as it is, and no logger is switched off.
+
+**Limit, tried too:** a main message can itself quote a value. `cast('…' as uuid)` with an email address still appears in the log of PostgreSQL. Typed parameters and validation before SQL prevent such statements; review checks native SQL for casts of input.
+Registration uses `ON CONFLICT`, so the usual duplicate causes no error at all. The settings are the second protection.
+
+**How tests find a leak.** Each test uses a new random address, so a match cannot come from elsewhere.
+
+| Place | Test |
+|---|---|
+| Error response | Real HTTP request with a duplicate; the whole body and all headers are searched |
+| Log of the application | Output of the whole test process, from the request to its end, is searched |
+| Hibernate | An `INSERT` without `ON CONFLICT` really violates the constraint. The address is absent, **and** the constraint name is present, so the test fails if somebody just turns logging off |
+| PostgreSQL | Log of the test container is searched the same way, with the same second condition |
+| The test itself | On a copy without each setting it must fail. This was seen in the trial |
+
+Work outside a request, such as sending email, uses `LoggableException` too, because messages of mail errors contain the recipient.
+
+### Password reset
+
+```mermaid
+flowchart LR
+    R[Request] --> C{IP limit} -->|over| X[429]
+    C -->|ok| Q[Give to background worker] --> A[202, always the same]
+    Q -.-> L{Active account<br/>and under 3 per hour?}
+    L -->|no| N[Stop silently]
+    L -->|yes| T[Transaction: end older tokens,<br/>store hash of new token] --> M[After commit: send email]
+```
+
+- The request does the same work for every address, so its time reveals nothing. A fixed number of workers (2) and a waiting line of 100 limit the load.
+- **Failures.** SMTP waits at most 5 seconds. If sending fails, the line is full or the process ends, the email is lost, a log line without address is written, and the user asks again. No retry and no queue: the [architecture](ARCHITECTURE.md#5-cross-cutting-concerns) accepts a lost message here.
+  A mail server that is down is not visible to the user, because telling them would need to know that the account exists.
+- **Use.** Check the token cheaply, then calculate bcrypt, then the transaction. Otherwise invalid tokens would cost server time.
+- The page takes the token from the part after `#` and removes it from the address bar and history at once.
+- Mailpit runs in the local Compose setup only. Its page shows reset links, so it listens on this computer only and never in production.
+
+## 8. Delivery address
+
+[Law 72/2025/QH15](https://xaydungchinhsach.chinhphu.vn/toan-van-luat-so-72-2025-qh15-to-chuc-chinh-quyen-dia-phuong-119250618161434371.htm) on the organisation of local government, full text on the portal of the Government
+([official gazette 807+808](https://datafiles.chinhphu.vn/cpp/files/vbpq/2025/7/2025_807-808_72-2025-qh15..pdf)), read on 2026-12-26:
+
+- **Article 1, clause 1:** two levels. Provinces and centrally run cities; communes, wards and special zones (xã, phường, đặc khu) that belong to them.
+- **Article 51, clause 3:** the district level ended its work on 2025-07-01.
+
+The names keep changing: Bắc Ninh became a centrally run city on 2026-09-20 according to [a press report](https://baoquocte.vn/tu-hom-nay-20-9-viet-nam-co-9-thanh-pho-truc-thuoc-trung-uong-446221.html). The design does not depend on that example.
+
+| Field | Label | Rule |
+|---|---|---|
+| `recipient` | Người nhận | 1–100 |
+| `phone` | Số điện thoại | Spaces, dots and `+84` accepted; stored as `0…`: mobile with 10 digits (03, 05, 07, 08, 09) or fixed line 02 with 11 |
+| `province` | Tỉnh / Thành phố | Text, 1–100 |
+| `ward` | Xã / Phường / Đặc khu | Text, 1–100 |
+| `street` | Số nhà, đường, thôn | Text, 1–200. An old district name can be added here |
+
+- **No district field and no built-in list.** No approved rule needs to know the unit: the shipping fee is flat. A list would be wrong after the next change. The price: misspelled names are possible, and nothing can be calculated from the province.
+- **Extension.** When a carrier needs codes, add nullable columns for them. Orders keep their own copy, so old orders never change.
+- **Default.** The first address becomes the default. Setting another one moves it. Deleting the default leaves **no** default, and the page asks for a new choice: a parcel to the wrong address costs more than one click.
+
+## 9. Tasks
+
+One branch and one pull request each; start only when the owner asks. Every task keeps all gates of M1, updates the owning documents, adds its `ID-*` tests from section 10 and is
+rolled back by reverting its pull request. Migrations only add; after a revert their tables stay unused. A later migration removes them if needed.
+
+```mermaid
+flowchart LR
+    T1[M2-01 Schema, safe logs] --> T2[M2-02 Register] --> T3[M2-03 Login, session] --> T4[M2-04 Roles, audit]
+    T4 --> T5[M2-05 Password recovery, first admin] --> T7[M2-07 Privacy verification]
+    T4 --> T6[M2-06 Profile, addresses] --> T7
+    T3 --> T8[M2-08 Login screens]
+    T5 --> T8 --> T9[M2-09 Account screens]
+    T6 --> T9
+    T7 --> T10[M2-10 Acceptance]
+    T9 --> T10
+```
+
+| Task | Output | Acceptance beyond its tests | Traceability | Branch |
+|---|---|---|---|---|
+| M2-01 | Both log settings; `user_account`, `user_role`; module `identity` with entity and repository; ERD | No email in any log, shown by a test that fails without each setting; Hibernate validation passes | FR-ID-01, NFR-06 | `feat/M2-01-account-schema` |
+| M2-02 | Registration; password rules; `auth_throttle`; client IP; first OpenAPI document and its check in CI | Two parallel registrations give one account | FR-ID-01 | `feat/M2-02-registration` |
+| M2-03 | Session tables; login, logout, `/auth/me`; limits in the database and nginx; cookies; account ID in logs | Existing protection of error format and nginx still passes; session changes at login | FR-ID-02, NFR-03 | `feat/M2-03-login-session` |
+| M2-04 | Role rules; module `audit` with table; roles in tests come from the test data | A test walks through **all** registered endpoints and fails for one without a rule | NFR-03, roadmap | `feat/M2-04-authorization` |
+| M2-05 | Reset request and use; worker; email text; Mailpit in local Compose; command for the first admin | Link from Mailpit works once in the complete system; the command works in a container with a terminal | FR-ID-05, BR-18, roadmap | `feat/M2-05-password-recovery` |
+| M2-06 | Profile, password change, addresses | Address of another user gives 404 for read and write | FR-ID-03, FR-ID-04 | `feat/M2-06-profile-addresses` |
+| M2-07 | One search for synthetic secrets through every flow and every log; review of grants | Each protection removed on a copy is noticed | NFR-03, NFR-06 | `test/M2-07-privacy-verification` |
+| M2-08 | CSRF and error handling in the API client; route guard; SF-13 to SF-16; Content Security Policy in nginx | Keyboard check, axe, 360 / 768 / 1280 px | FR-ID-01, 02, 05, NFR-04, 05 | `feat/M2-08-auth-screens` |
+| M2-09 | Account layout; SF-11, SF-12 | Same | FR-ID-03, 04, NFR-04, 05 | `feat/M2-09-account-screens` |
+| M2-10 | Complete run from a fresh clone, report | Every criterion of FR-ID in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) has evidence | FR-ID-01 to 05 | `docs/M2-10-acceptance` |
+
+Changes to the sequence of the brief: each endpoint gets its limits with itself, not later; the audit table comes before the first action that needs it; the log settings come before the first entity; the first admin comes with email, because the command sends a code. M2-08 needs D12.
+
+## 10. Tests
+
+Backend tests use the disposable PostgreSQL with its [guard](TESTING_STRATEGY.md#postgresql-in-tests), and invented data only. C = real parallel requests.
+
+| ID | Scenario | Expected | Task |
+|---|---|---|---|
+| ID-01 | Same email in other case; C: 10 at once | 409; exactly one account | 02 |
+| ID-02 | Registration also sends `role`, `roles`, `status`, `id` | CUSTOMER, ACTIVE, own ID | 02 |
+| ID-03 | Password with 14 and 15 code points (letters, Vietnamese in NFC and NFD, emoji), 72 and 73 bytes, in the blocklist, with spaces at the ends | Refused or accepted at the exact border, the same in Java and JavaScript; both forms log in; nothing is cut or trimmed | 02, 03 |
+| ID-04 | Unknown email, wrong password, limit reached for both | Same body and status; the unknown email costs a bcrypt calculation too | 03 |
+| ID-05 | Login with a prepared session cookie, and a second login | New ID; the old one gives 401 | 03 |
+| ID-06 | Logout, 30 minutes idle, 12 hours, changed version, lock | Old cookie gives 401 | 03 |
+| ID-07 | Every changing endpoint without, with an old and with a new CSRF token | 403 `CSRF_TOKEN_INVALID`; works after `GET /auth/me` | 03 |
+| ID-08 | Each row RL-1 to RL-7: border, end of window, cleaning. C: 50 guesses at once; other letter case, spaces, forged `X-Forwarded-For`, restart of the backend | Never more than the limit; somebody stopped by RL-1 does not raise RL-2; a success is not counted | 02, 03, 05, 06 |
+| ID-09 | Each endpoint as guest, customer, admin | 401, 403 or success, as in the contract | 04 |
+| ID-10 | Admin command: twice, C, wrong password, wrong or old code, no terminal, password changed between the steps, normal start | One admin; otherwise refused and nothing changed; old sessions get 401; no secret in output, arguments or logs | 05 |
+| ID-11 | Reset for known, unknown and locked email | Same 202; no email for the last two; the request thread does not touch the account | 05 |
+| ID-12 | Token used, expired, replaced, changed; C: 10 uses at once | One success; otherwise `RESET_LINK_INVALID` | 05 |
+| ID-13 | Reset ends all sessions; C, many rounds in both orders: login with the old password against reset, change and lock | No session of the old password can make a request afterwards | 05 |
+| ID-14 | SMTP down, slow, line full; error during the reset transaction | 202; nothing half done; no address in the log | 05 |
+| ID-15 | Password change: wrong current, two at once, other sessions | 400; one wins; others get 401, this one continues | 06 |
+| ID-16 | Read, change, delete an address of another user, also as admin | 404 | 06 |
+| ID-17 | C: 10 defaults at once; the 21st address; delete the default | One default; 409; none | 06 |
+| ID-18 | Synthetic secrets through all flows | Not in backend, nginx or PostgreSQL logs, audit or session tables | 07 |
+| ID-19 | Audit entry when the action is undone; UPDATE and DELETE on `audit_log` | No entry; refused by PostgreSQL | 04, 07 |
+| ID-20 | Frontend: guard, return path, foreign return address, session ends in a form, logout | Only paths of CUN; typed values stay; cached data removed | 08, 09 |
+| ID-22 | Transaction of a password change is undone after the version was raised | Version and hash unchanged; all sessions continue | 03, 06 |
+| ID-23 | Role is removed directly in the database, with and without a new version | The next request has no longer the right | 04 |
+| ID-24 | Reading the account fails while the session exists | Error; the controller is not called; not treated as a guest | 03 |
+| ID-25 | C: reset against password change, reset against lock, new link against use of the old one | As in section 4; the version rises once for each success; no deadlock | 05 |
+| ID-26 | Deleting the session rows fails after the commit | The change stays; old sessions get 401 | 05 |
+| ID-27 | C: 50 logins with invented addresses | Never more bcrypt calculations at once than RL-9 | 03 |
+| ID-21 | Database stops and returns during a session | 503 or 500 without details, then the same session works | 10 |
+
+Timing is not a pass or fail test, because it is unreliable in CI. ID-04 and ID-11 check the structure instead; M2-10 measures once by hand.
+
+## 11. Risks and trade-offs
+
+| Risk | Answer |
+|---|---|
+| Without verification, somebody can register the email of another person | The real owner takes the account over by a password reset, which ends all sessions. ADMIN needs two proofs. **Decide again before production** (R-19) |
+| Registration reveals that an email exists | Accepted in [SECURITY.md](SECURITY.md#passwords); limited per IP |
+| Own code for session values and limits | Small and covered by ID-04 to ID-08. The libraries for limits need another store or keep numbers in memory |
+| One more query for each request with a login | Immediate effect of locks and roles; measured in M8 |
+| bcrypt: OWASP prefers Argon2id for new systems | bcrypt is accepted and needs no further library; the stored prefix allows a change. Measured on the owner's laptop: cost 10 = 60 ms, 12 = 244 ms, 13 = 469 ms |
+| 15 characters annoy some people | A phrase is easier than symbols; password managers work; the page explains it |
+| Somebody with several IPs can stop new logins of a victim for an hour | Section 5; open sessions and password recovery continue |
+| The first admin depends on working email | Mailpit locally; the provider is decided in M9 anyway (OQ-13) |
+| Limits per IP hit people who share an address | Higher numbers there, `Retry-After`, configurable |
+| Fixed session tables of a library | A new version can need a migration; read its release notes |
+
+Sources for passwords and limits: [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), OWASP cheat sheets for [authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html),
+[forgotten passwords](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html) and [password storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html);
+[Spring Security: CSRF for single-page applications](https://docs.spring.io/spring-security/reference/7.2/servlet/exploits/csrf.html).
+
+## 12. Ready for M2-01?
+
+Not yet. It needs: the merge of this plan after the independent review, and the owner's confirmation of D1, D2 and D3. The other decisions can wait until the task named in section 1.

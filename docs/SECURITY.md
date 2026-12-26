@@ -19,12 +19,13 @@ problem it has. Reconsider when a mobile app or third-party client is approved (
 
 - Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, path `/`. `Lax` still sends it when VNPay redirects the browser back.
 - Stored through Spring Session JDBC. New session ID on login. Idle timeout 30 minutes, to be reviewed for usability.
-- Changing or resetting a password, or locking an account ends that user's sessions.
+- Changing or resetting a password, or locking an account ends that user's sessions. How this is guaranteed: [proposal](M2_PLAN.md#rules-for-security_version).
 
 ### Passwords
 
 - Spring `DelegatingPasswordEncoder` with bcrypt; the stored prefix allows a later algorithm change.
 - 12 characters minimum and 72 **bytes** maximum, because bcrypt has a 72-byte input limit. No forced symbol rules.
+  **Revision proposed, not approved:** 15 characters, a list of common passwords and exact counting ([M2_PLAN.md](M2_PLAN.md#password-policy)).
 - Login gives the same message for an unknown email and a wrong password.
 - Registration does reveal that an email is taken; without email verification this cannot be avoided, so it is rate limited.
 
@@ -63,6 +64,7 @@ Two separate questions, both answered on the server:
 A suspended seller loses **every** seller operation. The shop's status is read on each request instead of being trusted from
 the session, so suspension works immediately. The user can still buy as a customer. An admin finishes open orders (BR-03). The first admin is created by a one-time
 command using environment variables, never by a default password in code.
+**Revision proposed, not approved:** no environment variables, but an interactive command with two proofs of ownership ([M2_PLAN.md](M2_PLAN.md#first-admin)).
 
 ## 3. Threats and controls
 
@@ -137,8 +139,8 @@ Since M1-05, for errors and logs:
   the error line with the same request ID tells the truth. nginx passes the broken connection on, for short, chunked and large answers (`scripts/test-stack.ps1`).
 - **Limits.** This protects unexpected errors of HTTP requests. It does not protect: other log statements in CUN's own code; messages that
   libraries log themselves; errors at startup and in threads outside a request; log levels below the default, such as `DEBUG`. Known case for
-  M2: Hibernate logs database errors itself, and PostgreSQL quotes values there (`Key (email)=(...) already exists`). Decide on this
-  when the first entity is added.
+  M2: Hibernate logs database errors itself, and PostgreSQL quotes values there (`Key (email)=(...) already exists`). Tried on 2026-12-26:
+  the log of PostgreSQL contains the value too. Proposed solution: [M2_PLAN.md](M2_PLAN.md#7-audit-and-privacy), before the first entity.
 
 Since M1-04, for the database:
 

@@ -22,6 +22,8 @@ relies on. Every fixed bug gets a test that failed before the fix; that is the r
 
 ## 2. Required scenarios
 
+Planned scenarios for accounts and sessions: ID-01 to ID-27 in [M2_PLAN.md](M2_PLAN.md#10-tests).
+
 | Area | Must be proven |
 |---|---|
 | Stock | 50 parallel reservations for 10 units: 10 succeed, stock never negative. Two carts holding the same SKUs in opposite order: no deadlock |

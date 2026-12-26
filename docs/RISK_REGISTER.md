@@ -49,6 +49,8 @@ Likelihood and impact: L, M, H.
 | R-17 | A new editable field is added without classification and avoids review | M | H | Material by default (BR-19); a test fails for unclassified fields | That test fails |
 | R-18 | A seller raises the price sharply after approval | M | M | Buyer sees and confirms the real total; admin can suspend | Complaints about a shop |
 | R-15 | Password reset is abused for spam or account discovery | M | M | Neutral response, limits per account and IP, short single-use tokens | Unusual reset volume |
+| R-19 | Somebody registers the email address of another person, because addresses are not verified in MVP | M | L | The owner of the address takes over by password reset, which ends all sessions. ADMIN needs password and email code (Proposed). **Decide on FR-ID-07 again before production (M9)** | Complaint, or many unused accounts |
+| R-20 | Limits per IP block people who share one address | M | M | Higher limits per IP, exact limits per account, `Retry-After`; configurable (Proposed) | Many 429 answers from one address |
 | R-16 | Images without a licence in a public portfolio | M | M | Record source and licence of each image | Image without a record |
 | R-09 | IPN cannot reach a developer machine | H | L | Signed IPN fixtures locally; real callback tested on the deployed environment | — |
 | R-10 | Secrets committed to git | M | H | Environment variables, secret scanning, `.gitignore` since the first commit | Scanner finding: rotate at once |

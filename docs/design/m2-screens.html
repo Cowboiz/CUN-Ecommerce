@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>CUN M2: bản thiết kế đề xuất</title>
+<!-- Design proposal, not application code. Tokens are copied from frontend/src/shared/theme/theme.css. See M2_SCREENS.md. -->
+<style>
+:root {
+  --color-text: #111111;
+  --color-text-muted: #71717a;
+  --color-text-on-muted: #3f3f46;
+  --color-text-inverse: #ffffff;
+  --color-background: #fafafa;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f4f4f5;
+  --color-border: #e4e4e7;
+  --color-border-control: #85858d;
+  --color-focus: #111111;
+  --color-action: #111111;
+  --color-action-hover: #3f3f46;
+  --color-brand: #dc2626;
+  --color-brand-hover: #b91c1c;
+  --color-success: #16a34a;
+  --color-success-text: #15803d;
+  --color-success-surface: #f0fdf4;
+  --color-warning: #d97706;
+  --color-warning-text: #b45309;
+  --color-warning-surface: #fffbeb;
+  --color-error: #dc2626;
+  --color-error-text: #b91c1c;
+  --color-error-surface: #fef2f2;
+  --color-info: #2563eb;
+  --color-info-text: #2563eb;
+  --color-info-surface: #eff6ff;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-dialog: 0 12px 32px rgb(0 0 0 / 0.16);
+}
+*{box-sizing:border-box;margin:0}body{font:16px/24px Inter,system-ui,sans-serif;color:var(--color-text);background:#d9d9de;padding:32px}
+@font-face{font-family:Inter;src:url(../../frontend/node_modules/@fontsource-variable/inter/files/inter-vietnamese-wght-normal.woff2);font-weight:100 900;unicode-range:U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB}
+@font-face{font-family:Inter;src:url(../../frontend/node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2);font-weight:100 900;unicode-range:U+0000-00FF,U+2000-206F,U+2022}
+article{margin-bottom:48px}article>h2{margin-bottom:12px}.fs{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}figcaption{font-size:14px;margin-bottom:8px;color:#3f3f46}
+.fr{background:var(--color-background);border-radius:var(--radius-lg);overflow:hidden;position:relative;box-shadow:0 1px 3px rgb(0 0 0/.2)}
+.hd{display:flex;justify-content:space-between;align-items:center;height:64px;padding:0 24px;background:var(--color-surface);border-bottom:1px solid var(--color-border)}.mob .hd{padding:0 16px}.logo{font-size:22px;display:flex;gap:4px;align-items:center}.logo i{width:8px;height:8px;border-radius:2px;background:var(--color-brand)}
+.r{font-weight:500}.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;flex:none}
+h1{font-size:30px;line-height:38px}.mob h1{font-size:24px;line-height:32px}h2{font-size:22px;line-height:30px;font-weight:600}.m{color:var(--color-text-muted)}u{text-underline-offset:3px;font-weight:500}
+.auth{max-width:400px;margin:0 auto;padding:48px 0;display:grid;gap:16px}.mob .auth{padding:32px 16px}.c{text-align:center}.rt{text-align:right;margin-top:-8px}
+.f{display:grid;gap:4px}.f>b{font-weight:500}.h{font-size:14px;line-height:20px;color:var(--color-text-muted)}.in{height:44px;border:1px solid var(--color-border-control);border-radius:var(--radius-sm);background:var(--color-surface);padding:0 12px;display:flex;align-items:center;justify-content:space-between}
+.bad{border:2px solid var(--color-error-text)}.foc{outline:2px solid var(--color-focus);outline-offset:2px;box-shadow:0 0 0 2px #fff}.ro{background:var(--color-surface-muted);border-color:var(--color-border);color:var(--color-text-on-muted)}.e{display:flex;gap:6px;color:var(--color-error-text);font-size:14px;line-height:20px}
+.btn{min-height:44px;padding:0 16px;border-radius:var(--radius-md);background:var(--color-action);color:var(--color-text-inverse);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:8px;justify-self:start}.w{justify-self:stretch}.o{background:var(--color-surface);color:var(--color-text);border:1px solid var(--color-border-control)}.d{background:var(--color-surface);color:var(--color-error-text);border:1px solid var(--color-error-text)}.busy{background:var(--color-action-hover)}
+.al{display:flex;gap:12px;padding:12px 16px;border-radius:var(--radius-md)}.al b{font-weight:600}.al p{color:var(--color-text)}.error{background:var(--color-error-surface);color:var(--color-error-text)}.warning{background:var(--color-warning-surface);color:var(--color-warning-text)}.success{background:var(--color-success-surface);color:var(--color-success-text)}
+.acc{display:grid;grid-template-columns:160px 1fr;gap:32px;padding:32px 24px 48px}.mob .acc{grid-template-columns:minmax(0,1fr);gap:16px;padding:0 16px 32px}.acc nav{display:grid;align-content:start}.acc nav span{min-height:44px;display:flex;align-items:center;padding:0 12px;border-left:3px solid transparent}.acc nav .on{border-color:var(--color-brand);font-weight:600}.mob .acc nav{display:flex;border-bottom:1px solid var(--color-border)}.mob .acc nav span{border-left:0;border-bottom:3px solid transparent}.mob .acc nav .on{border-color:var(--color-brand)}
+main{display:grid;gap:16px;align-content:start}section{display:grid;gap:16px;background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);padding:24px}.mob section{padding:16px}.tt{display:flex;justify-content:space-between;align-items:center}
+.card{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-md);padding:16px 24px 4px}.bdg{font-size:12px;font-weight:500;background:var(--color-surface-muted);color:var(--color-text-on-muted);padding:2px 8px;border-radius:6px;margin-left:8px}.ac{display:flex;gap:24px;min-height:44px;align-items:center}.del{color:var(--color-error-text)}
+.emp{display:grid;justify-items:center;gap:8px;text-align:center;padding:48px 0}.emp .btn{justify-self:center;margin-top:8px}.ck{display:flex;gap:12px;align-items:center;min-height:44px}.ck i{width:20px;height:20px;border:1px solid var(--color-border-control);border-radius:4px;background:#fff}.row{display:flex;gap:12px}.end{justify-content:flex-end}
+.sk{background:var(--color-surface-muted);border-radius:var(--radius-sm)}
+.ov{position:absolute;inset:0;background:rgb(17 17 17/.5);display:grid;place-items:center}.dlg{width:440px;background:#fff;border-radius:var(--radius-lg);box-shadow:var(--shadow-dialog);padding:24px;display:grid;gap:12px}
+</style>
+<article id="SF-13">
+<h2>SF-13 · Đăng nhập</h2>
+<div class="fs">
+<figure style="width:600px"><figcaption>Máy tính</figcaption><div class="fr " style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Đăng nhập</h1><div class="f"><b>Email</b><div class="in"><span>an@example.com</span></div></div><div class="f"><b>Mật khẩu</b><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="rt"><u>Quên mật khẩu?</u></div><div class="btn w">Đăng nhập</div><p class="c">Chưa có tài khoản? <u>Đăng ký</u></p></div></div></figure>
+<figure style="width:360px"><figcaption>Điện thoại, sai thông tin</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Đăng nhập</h1><div class="al error"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><div><b>Không đăng nhập được</b><p>Email hoặc mật khẩu không đúng.</p></div></div><div class="f"><b>Email</b><div class="in"><span>an@example.com</span></div></div><div class="f"><b>Mật khẩu</b><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="rt"><u>Quên mật khẩu?</u></div><div class="btn w">Đăng nhập</div><p class="c">Chưa có tài khoản? <u>Đăng ký</u></p></div></div></figure>
+<figure style="width:360px"><figcaption>Thử quá nhiều lần</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Đăng nhập</h1><div class="al warning"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><div><b>Bạn đã thử nhiều lần</b><p>Hãy thử lại sau 12 phút, hoặc đặt lại mật khẩu.</p></div></div><div class="f"><b>Email</b><div class="in"><span>an@example.com</span></div></div><div class="f"><b>Mật khẩu</b><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="rt"><u>Quên mật khẩu?</u></div><div class="btn w">Đăng nhập</div><p class="c">Chưa có tài khoản? <u>Đăng ký</u></p></div></div></figure>
+</div>
+</article>
+<article id="SF-14">
+<h2>SF-14 · Đăng ký</h2>
+<div class="fs">
+<figure style="width:600px"><figcaption>Máy tính</figcaption><div class="fr " style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Tạo tài khoản</h1><p class="m">Một tài khoản để mua hàng, và để mở shop sau này.</p><div class="f"><b>Tên hiển thị</b><div class="in"><span>An</span></div></div><div class="f"><b>Email</b><div class="in"><span>an@example.com</span></div></div><div class="f"><b>Mật khẩu</b><span class="h">Ít nhất 15 ký tự. Một câu dễ nhớ cũng được.</span><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="btn w">Tạo tài khoản</div><p class="c">Đã có tài khoản? <u>Đăng nhập</u></p></div></div></figure>
+<figure style="width:360px"><figcaption>Điện thoại, có lỗi</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Tạo tài khoản</h1><p class="m">Một tài khoản để mua hàng, và để mở shop sau này.</p><div class="f"><b>Tên hiển thị</b><div class="in"><span>An</span></div></div><div class="f"><b>Email</b><div class="in bad"><span>an@example.com</span></div><span class="e"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>Email này đã có tài khoản. <u>Đăng nhập</u></span></div><div class="f"><b>Mật khẩu</b><span class="h">Ít nhất 15 ký tự. Một câu dễ nhớ cũng được.</span><div class="in bad"><span>matkhau123</span><u>Ẩn</u></div><span class="e"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>Cần thêm 5 ký tự.</span></div><div class="btn w">Tạo tài khoản</div><p class="c">Đã có tài khoản? <u>Đăng nhập</u></p></div></div></figure>
+</div>
+</article>
+<article id="SF-15">
+<h2>SF-15 · Quên mật khẩu</h2>
+<div class="fs">
+<figure style="width:600px"><figcaption>Máy tính</figcaption><div class="fr " style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Quên mật khẩu</h1><p class="m">Nhập email của tài khoản. Chúng tôi sẽ gửi liên kết để đặt mật khẩu mới.</p><div class="f"><b>Email</b><div class="in foc"><span>an@example.com</span></div></div><div class="btn w">Gửi liên kết</div><p class="c"><u>Quay lại đăng nhập</u></p></div></div></figure>
+<figure style="width:360px"><figcaption>Đã gửi, giống nhau với mọi email</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Hãy kiểm tra email</h1><div class="al success"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg><div><b>Đã nhận yêu cầu</b><p>Nếu an@example.com có tài khoản, liên kết sẽ đến trong vài phút và dùng được trong 30 phút.</p></div></div><p class="m">Không thấy? Hãy xem thư rác, hoặc gửi lại sau ít phút.</p><div class="btn o w">Dùng email khác</div></div></div></figure>
+</div>
+</article>
+<article id="SF-16">
+<h2>SF-16 · Mật khẩu mới</h2>
+<div class="fs">
+<figure style="width:600px"><figcaption>Máy tính, đang lưu</figcaption><div class="fr " style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Đặt mật khẩu mới</h1><p class="m">Bạn sẽ bị đăng xuất khỏi mọi thiết bị.</p><div class="f"><b>Mật khẩu mới</b><span class="h">Ít nhất 15 ký tự. Một câu dễ nhớ cũng được.</span><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="btn w busy"><svg class="i" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>Đang lưu…</div></div></div></figure>
+<figure style="width:360px"><figcaption>Liên kết không dùng được</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"></span></div><div class="auth"><h1>Liên kết không còn dùng được</h1><div class="al error"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><div><b>Không đặt được mật khẩu</b><p>Liên kết đã được dùng, đã hết hạn hoặc bị thay bằng liên kết mới hơn.</p></div></div><div class="btn w">Gửi liên kết mới</div></div></div></figure>
+</div>
+</article>
+<article id="SF-11">
+<h2>SF-11 · Hồ sơ</h2>
+<div class="fs">
+<figure style="width:720px"><figcaption>Máy tính</figcaption><div class="fr " style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r">An ▾</span></div><div class="acc"><nav><span class="on">Hồ sơ</span><span class="">Địa chỉ</span></nav><main><h1>Hồ sơ</h1><section><h2>Thông tin</h2><div class="f"><b>Tên hiển thị</b><div class="in"><span>An</span></div></div><div class="f"><b>Email</b><span class="h">Chưa thể đổi email.</span><div class="in ro"><span>an@example.com</span></div></div><div class="btn ">Lưu</div></section><section><h2>Đổi mật khẩu</h2><p class="m">Các thiết bị khác sẽ bị đăng xuất.</p><div class="f"><b>Mật khẩu hiện tại</b><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="f"><b>Mật khẩu mới</b><span class="h">Ít nhất 15 ký tự. Một câu dễ nhớ cũng được.</span><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="btn ">Đổi mật khẩu</div></section></main></div></div></figure>
+<figure style="width:360px"><figcaption>Điện thoại, sai mật khẩu</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span></div><div class="acc"><nav><span class="on">Hồ sơ</span><span class="">Địa chỉ</span></nav><main><h1>Hồ sơ</h1><section><h2>Thông tin</h2><div class="f"><b>Tên hiển thị</b><div class="in"><span>An</span></div></div><div class="f"><b>Email</b><span class="h">Chưa thể đổi email.</span><div class="in ro"><span>an@example.com</span></div></div><div class="btn ">Lưu</div></section><section><h2>Đổi mật khẩu</h2><p class="m">Các thiết bị khác sẽ bị đăng xuất.</p><div class="f"><b>Mật khẩu hiện tại</b><div class="in bad"><span>••••••••••••••••</span><u>Hiện</u></div><span class="e"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>Mật khẩu hiện tại không đúng.</span></div><div class="f"><b>Mật khẩu mới</b><span class="h">Ít nhất 15 ký tự. Một câu dễ nhớ cũng được.</span><div class="in"><span>••••••••••••••••</span><u>Hiện</u></div></div><div class="btn ">Đổi mật khẩu</div></section></main></div></div></figure>
+<figure style="width:360px"><figcaption>Điện thoại, đang tải</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span></div><div class="acc"><nav><span class="on">Hồ sơ</span><span class="">Địa chỉ</span></nav><main><h1>Hồ sơ</h1><section><div class="sk" style="width:40%;height:28px"></div><div class="sk" style="width:30%;height:20px"></div><div class="sk" style="width:100%;height:44px"></div><div class="sk" style="width:20%;height:20px"></div><div class="sk" style="width:100%;height:44px"></div><div class="sk" style="width:25%;height:44px"></div></section></main></div></div></figure>
+</div>
+</article>
+<article id="SF-12">
+<h2>SF-12 · Địa chỉ</h2>
+<div class="fs">
+<figure style="width:720px"><figcaption>Máy tính, danh sách</figcaption><div class="fr " style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r">An ▾</span></div><div class="acc"><nav><span class="">Hồ sơ</span><span class="on">Địa chỉ</span></nav><main><div class="tt"><h1>Địa chỉ</h1><div class="btn ">Thêm địa chỉ</div></div><div class="card"><div><b>Nguyễn Văn An</b><span class="bdg">Mặc định</span><p>090 123 4567</p><p>Số 12, đường Ví Dụ<br>Phường Ví Dụ, Thành phố Ví Dụ</p></div><div class="ac"><u>Sửa</u><u class="del">Xoá</u></div></div><div class="card"><div><b>An (văn phòng)</b><p>024 1234 5678 </p><p>Tầng 3, toà nhà Ví Dụ<br>Xã Ví Dụ, Tỉnh Ví Dụ</p></div><div class="ac"><u>Sửa</u><u>Đặt làm mặc định</u><u class="del">Xoá</u></div></div></main></div></div></figure>
+<figure style="width:360px"><figcaption>Điện thoại, chưa có địa chỉ</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span></div><div class="acc"><nav><span class="">Hồ sơ</span><span class="on">Địa chỉ</span></nav><main><h1>Địa chỉ</h1><div class="emp"><svg class="i" viewBox="0 0 24 24"><path d="M20 10c0 5-8 12-8 12s-8-7-8-12a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg><b>Chưa có địa chỉ nào</b><p class="m">Thêm địa chỉ để đặt hàng nhanh hơn.</p><div class="btn ">Thêm địa chỉ</div></div></main></div></div></figure>
+<figure style="width:360px"><figcaption>Điện thoại, không tải được</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span></div><div class="acc"><nav><span class="">Hồ sơ</span><span class="on">Địa chỉ</span></nav><main><h1>Địa chỉ</h1><div class="emp"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg><b>Không tải được địa chỉ</b><p class="m">Hãy kiểm tra mạng rồi thử lại.</p><div class="btn o">Thử lại</div><p class="h">Mã hỗ trợ: 5f0c2c1e9a7b</p></div></main></div></div></figure>
+<figure style="width:720px"><figcaption>Máy tính, xác nhận xoá</figcaption><div class="fr " style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r">An ▾</span></div><div class="acc"><nav><span class="">Hồ sơ</span><span class="on">Địa chỉ</span></nav><main><div class="tt"><h1>Địa chỉ</h1><div class="btn ">Thêm địa chỉ</div></div><div class="card"><div><b>Nguyễn Văn An</b><span class="bdg">Mặc định</span><p>090 123 4567</p><p>Số 12, đường Ví Dụ<br>Phường Ví Dụ, Thành phố Ví Dụ</p></div><div class="ac"><u>Sửa</u><u class="del">Xoá</u></div></div><div class="card"><div><b>An (văn phòng)</b><p>024 1234 5678 </p><p>Tầng 3, toà nhà Ví Dụ<br>Xã Ví Dụ, Tỉnh Ví Dụ</p></div><div class="ac"><u>Sửa</u><u>Đặt làm mặc định</u><u class="del">Xoá</u></div></div></main></div><div class="ov"><div class="dlg"><h2>Xoá địa chỉ này?</h2><p>Nguyễn Văn An, Số 12, đường Ví Dụ. Sau khi xoá, bạn không còn địa chỉ mặc định.</p><p class="m">Đơn hàng cũ không thay đổi.</p><div class="row end"><div class="btn o">Giữ lại</div><div class="btn d">Xoá địa chỉ</div></div></div></div></div></figure>
+<figure style="width:360px"><figcaption>Điện thoại, biểu mẫu có lỗi</figcaption><div class="fr mob" style=""><div class="hd"><b class="logo">CUN<i></i></b><span class="r"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg></span></div><div class="acc"><nav><span class="">Hồ sơ</span><span class="on">Địa chỉ</span></nav><main><h1>Thêm địa chỉ</h1><section><div class="f"><b>Người nhận</b><div class="in"><span>Nguyễn Văn An</span></div></div><div class="f"><b>Số điện thoại</b><div class="in bad"><span>09012</span></div><span class="e"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>Số di động có 10 chữ số, ví dụ 0901234567.</span></div><div class="f"><b>Tỉnh / Thành phố</b><div class="in"><span>Thành phố Ví Dụ</span></div></div><div class="f"><b>Xã / Phường / Đặc khu</b><span class="h">Dùng tên hiện nay. Không còn cấp quận, huyện.</span><div class="in foc"><span></span></div></div><div class="f"><b>Số nhà, đường, thôn</b><div class="in"><span></span></div></div><div class="ck"><i></i>Đặt làm địa chỉ mặc định</div><div class="row"><div class="btn ">Lưu địa chỉ</div><div class="btn o">Huỷ</div></div></section></main></div></div></figure>
+</div>
+</article>
+</html>

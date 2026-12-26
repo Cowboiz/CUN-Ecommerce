@@ -75,7 +75,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Scope | Register, login, logout, profile, password change and email reset, addresses, roles, first admin, audit recording |
 | Out of scope | Email verification, social login, real email provider |
 | Dependencies | M1; screens SF-11 to SF-16 validated |
-| Tasks | Account schema; security filter chain; session store; CSRF; reset tokens and Mailpit; `audit` module; address API; frontend auth and route guards |
+| Tasks | See [M2_PLAN.md](M2_PLAN.md) (Proposed): account schema; security filter chain; session store; CSRF; reset tokens and Mailpit; `audit` module; address API; frontend auth and route guards |
 | Deliverables | Working account area |
 | Acceptance | All FR-ID criteria; session ID changes at login; request without CSRF token returns 403 |
 | Testing | Security tests, address isolation, login and reset limits, reset token reuse and expiry |
