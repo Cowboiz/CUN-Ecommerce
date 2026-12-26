@@ -1,7 +1,11 @@
 # The complete system, or only the database with "up -d --wait db". Guide: infrastructure/README.md
-name: cun
+# Each copy of the repository has a name of its own, so that copies never share containers or data. scripts/init-workspace.ps1
+# writes it to .env. There is deliberately no default.
+name: ${CUN_PROJECT:?this copy of the repository has no identity yet. Run scripts/init-workspace.ps1, see infrastructure/README.md}
 
 include:
   # Compose also reads .env, which holds the administrator password. The backend never reads that file.
   - path: [database.yaml, app.yaml]
-    env_file: .env.backend
+    # The second file exists only for the project of this copy. A name from a variable of the window or from "-p" would win over
+    # .env; then the file is missing and Compose stops before it changes anything.
+    env_file: [.env.backend, ".env.workspace-${COMPOSE_PROJECT_NAME}"]

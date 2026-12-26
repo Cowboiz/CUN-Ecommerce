@@ -2,7 +2,7 @@
 
 A multi-vendor marketplace, starting with Fashion & Lifestyle, designed for Spring Boot, React and PostgreSQL.
 
-> **Status: M0 (architecture and planning) is complete; M1 (foundation) is in progress.** The repository contains design
+> **Status: M0 (architecture and planning) is complete; M1 (foundation) is built and under final review.** The repository contains design
 > documents, a backend skeleton with a health check and a database connection, and a frontend skeleton with one technical status page. All three run
 > in containers with one command. No business feature is implemented yet.
 
@@ -23,12 +23,12 @@ These are design goals, not finished features.
 3. [Architecture](docs/ARCHITECTURE.md) and [decisions](docs/adr/README.md)
 4. [Checkout and payment](docs/CHECKOUT_AND_PAYMENT.md)
 5. [UI/UX direction](docs/UI_UX_GUIDELINES.md) and [design system](docs/DESIGN_SYSTEM.md)
-6. [Roadmap](docs/ROADMAP.md), [task status](docs/TASKS.md) and [M1 plan](docs/M1_PLAN.md)
+6. [Roadmap](docs/ROADMAP.md), [task status](docs/TASKS.md) and [M1 report](docs/M1_COMPLETION_REPORT.md)
 
 [![CI](https://github.com/Cowboiz/CUN-Ecommerce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Cowboiz/CUN-Ecommerce/actions/workflows/ci.yml)
 
-To only **try** CUN you need Docker: [create the settings files and start the complete system](infrastructure/README.md#first-start), then open <http://localhost:8088>.
+To only **try** CUN you need Docker: PowerShell 7: [initialise your copy and start the complete system](infrastructure/README.md#first-start), then open <http://localhost:8088>.
 
-To work on it, follow [Development environment](docs/DEVELOPMENT_ENVIRONMENT.md); then [start the database](infrastructure/README.md) and
+To work on it, follow [Development environment](docs/DEVELOPMENT_ENVIRONMENT.md); then [initialise your copy and start the database](infrastructure/README.md#first-start) and
 [build and run the backend](backend/README.md) and the [frontend](frontend/README.md). Contributors and AI agents follow
 [AGENTS.md](AGENTS.md).

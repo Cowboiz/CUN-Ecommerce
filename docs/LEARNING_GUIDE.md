@@ -256,7 +256,7 @@ Một truy vấn đi qua các lớp: **JPA/Hibernate → DataSource (pool) → J
 
 ### Docker named volume
 
-Container có thể bị xóa bất cứ lúc nào; volume `cun_db-data` thì ở lại. `down` giữ dữ liệu, `down --volumes` **xóa hết**.
+Container có thể bị xóa bất cứ lúc nào; volume `<project>_db-data` thì ở lại. `down` giữ dữ liệu, `down --volumes` **xóa hết**, nên CUN dùng [script reset có xác nhận](../infrastructure/README.md#empty-the-database).
 
 ### Bẫy đã gặp thật
 
@@ -1343,7 +1343,7 @@ Mục này dùng file thật: [ci.yml](../.github/workflows/ci.yml), [.github/sc
 ### 22.7 Required status check
 
 - **Là gì:** Là check mà GitHub đòi phải đạt trước khi cho merge.
-- **Ở CUN:** đề xuất chỉ bắt buộc `CI gate`. Nó tự đọc kết quả của cả bảy job.
+- **Ở CUN:** chỉ bắt buộc `CI gate`, từ 2026-12-26. Nó tự đọc kết quả của cả bảy job.
 - **Lỗi thường gặp:** Bắt buộc một job có `needs`. Khi job trước hỏng, job đó thành *skipped*, và GitHub coi skipped là đạt.
 - **Xem:** [Required check](DEVELOPMENT_WORKFLOW.md#required-check)
 - **Phỏng vấn:** "Em có một job tổng chạy với `if: always()`, vì skipped được tính là đạt."
@@ -1351,7 +1351,7 @@ Mục này dùng file thật: [ci.yml](../.github/workflows/ci.yml), [.github/sc
 ### 22.8 Ruleset
 
 - **Là gì:** Là bộ luật của GitHub cho một nhánh: phải qua PR, cấm force push, cấm xoá.
-- **Ở CUN:** `main` đã có ruleset; check bắt buộc chỉ bật sau khi M1-08 merge và chạy xanh trên `main`.
+- **Ở CUN:** check bắt buộc chỉ được thêm vào ruleset của `main` sau khi M1-08 đã merge và chạy xanh trên `main`.
 - **Lỗi thường gặp:** Bắt buộc một tên check chưa từng chạy. Mọi PR sẽ chờ mãi.
 - **Xem:** [Required check](DEVELOPMENT_WORKFLOW.md#required-check)
 - **Phỏng vấn:** "Em bật luật sau khi check đã tồn tại, để không tự khoá mình."
@@ -1500,3 +1500,143 @@ Mục này dùng file thật: [ci.yml](../.github/workflows/ci.yml), [.github/sc
   chứng minh được là build đỏ.
 
 **Tự kiểm tra:** `Backend` đỏ thì `Images` hiện trạng thái gì, và vì sao chỉ bắt buộc `Images` thì PR vẫn merge được?
+
+## 23. Nghiệm thu nền tảng (M1-09)
+
+Mục này tổng kết M1. Bằng chứng nằm trong [M1_COMPLETION_REPORT](M1_COMPLETION_REPORT.md).
+
+### 23.1 Môi trường phát triển lặp lại được
+
+- **Là gì:** Người khác, máy khác, làm theo cùng các bước và nhận cùng kết quả.
+- **Ở CUN:** phiên bản Java, Node.js, Maven và thư viện đều được ghi trong repo; script kích hoạt chỉ đổi cửa sổ hiện tại.
+- **Lỗi thường gặp:** Ghi "cần Java 21" nhưng không ghi bản nào, và không kiểm tra.
+- **Xem:** [DEVELOPMENT_ENVIRONMENT](DEVELOPMENT_ENVIRONMENT.md)
+- **Phỏng vấn:** "Người mới clone về là chạy được, và điều đó đã được thử, không chỉ được viết ra."
+
+### 23.2 Kiểm tra bằng bản clone mới
+
+- **Là gì:** Lấy code từ GitHub về một thư mục trống rồi chỉ làm theo tài liệu.
+- **Ở CUN:** clone sang ổ khác, cache Maven và npm trống. Đây là repo mới, chưa phải hệ điều hành mới.
+- **Lỗi thường gặp:** Chép kèm file `.env` hay `node_modules` cho nhanh, nên không chứng minh được gì.
+- **Xem:** [báo cáo §7](M1_COMPLETION_REPORT.md#7-fresh-clone)
+- **Phỏng vấn:** "Em nói rõ phép thử chứng minh điều gì và chưa chứng minh điều gì."
+
+### 23.3 Clean build
+
+- **Là gì:** Build lại từ đầu, không dùng kết quả cũ.
+- **Ở CUN:** `mvnw clean verify` và `npm ci`. `npm ci` xoá `node_modules` và cài đúng theo lock file.
+- **Lỗi thường gặp:** Dùng `npm install` trong CI, rồi lock file bị đổi mà không ai biết.
+- **Xem:** [backend](../backend/README.md), [frontend](../frontend/README.md)
+- **Phỏng vấn:** "File class cũ trong `target` có thể che một lỗi biên dịch."
+
+### 23.4 Configuration drift
+
+- **Là gì:** Cấu hình thật dần khác với điều tài liệu nói.
+- **Ở CUN:** tài liệu còn ghi check bắt buộc "chưa bật" khi nó đã bật; dung lượng image cũng đã khác.
+- **Lỗi thường gặp:** Chỉ sửa code mà quên tài liệu sở hữu thông tin đó.
+- **Xem:** [Required check](DEVELOPMENT_WORKFLOW.md#required-check)
+- **Phỏng vấn:** "Mỗi thông tin chỉ nằm ở một nơi, nên em biết phải sửa ở đâu."
+
+### 23.5 Phụ thuộc ẩn vào máy
+
+- **Là gì:** Thứ có sẵn trên máy mình mà tài liệu không nhắc tới.
+- **Ở CUN:** mọi bản sao từng dùng tên project Compose `cun`, nên bản thứ hai dùng chung volume với bản đầu và bị sai mật khẩu. Đã sửa, xem [mục 24](#24-danh-tính-của-workspace-m1-091).
+- **Lỗi thường gặp:** Thấy "máy em chạy được" là đủ.
+- **Xem:** [Which copy owns which data](../infrastructure/README.md#which-copy-owns-which-data)
+- **Phỏng vấn:** "CI không thấy lỗi này, vì máy CI không bao giờ có bản sao thứ nhất."
+
+### 23.6 Nghiệm thu tích hợp
+
+- **Là gì:** Kiểm tra các phần khi chạy cùng nhau, theo cách người dùng thấy.
+- **Ở CUN:** mở trang thật qua nginx, tắt database rồi tắt backend, xem trang báo gì và có phục hồi không.
+- **Lỗi thường gặp:** Mọi unit test xanh rồi kết luận hệ thống chạy.
+- **Xem:** [Browser checklist](TESTING_STRATEGY.md#browser-checklist)
+- **Phỏng vấn:** "Em thử cả lúc hỏng và lúc phục hồi, không chỉ lúc chạy tốt."
+
+### 23.7 Definition of Done
+
+- **Là gì:** Danh sách điều kiện chung để một việc được gọi là xong.
+- **Ở CUN:** có test, tài liệu, review và merge. M1-09 vẫn là IN REVIEW cho tới khi được merge.
+- **Lỗi thường gặp:** Coi "code xong" là "xong".
+- **Xem:** [Definition of Done](DEVELOPMENT_WORKFLOW.md#definition-of-done)
+- **Phỏng vấn:** "Xong nghĩa là người khác kiểm tra được, không phải em thấy ổn."
+
+### 23.8 Quality gate và branch protection
+
+- **Là gì:** Gate trả lời đạt hay không; branch protection bắt buộc phải nghe câu trả lời đó.
+- **Ở CUN:** PR thử có một test sai: GitHub báo `BLOCKED`. Sửa test xong thì hết chặn.
+- **Lỗi thường gặp:** Có CI nhưng không bắt buộc, nên PR đỏ vẫn merge được.
+- **Xem:** [báo cáo §10](M1_COMPLETION_REPORT.md#10-github-actions-and-branch-protection)
+- **Phỏng vấn:** "Em chứng minh luật chặn được thật, rồi mới tin nó."
+
+### 23.9 Risk acceptance và technical debt
+
+- **Là gì:** Chấp nhận rủi ro là quyết định có chủ và có hạn. Nợ kỹ thuật là phần chưa làm tốt mà mình biết và ghi lại.
+- **Ở CUN:** 34 ngoại lệ bảo mật có ngày hết hạn; kiểm tra trình duyệt còn làm tay tới M8.
+- **Lỗi thường gặp:** Không ghi lại, rồi nợ trở thành bất ngờ.
+- **Xem:** [báo cáo §14](M1_COMPLETION_REPORT.md#14-technical-debt)
+- **Phỏng vấn:** "Em nói được khoản nợ nào, hậu quả gì và khi nào trả."
+
+### 23.10 Sẵn sàng làm nền khác với sẵn sàng production
+
+- **Là gì:** Nền tốt giúp phát triển an toàn. Production còn phải phục vụ người thật.
+- **Ở CUN:** M1 chưa có HTTPS, backup, monitoring, giới hạn truy cập hay test tải.
+- **Lỗi thường gặp:** Gọi project là "production-ready" vì CI xanh và chạy bằng Docker.
+- **Xem:** [báo cáo §13](M1_COMPLETION_REPORT.md#13-known-limitations)
+- **Phỏng vấn:** "Hệ thống của em sẵn sàng để xây tính năng, chưa sẵn sàng cho khách hàng."
+
+### Bài học từ lần làm này
+
+- **Test đỏ một lần cũng phải tìm hiểu.** Sau khi database chạy lại, trang vẫn báo lỗi ở một lần thử. Chạy lại nhiều lần cho thấy lần bấm đầu tiên đôi khi vẫn lỗi, và script chỉ bấm một lần rồi chờ. Nguyên nhân sâu trong connection pool chưa được chứng minh, nên báo cáo ghi đúng như vậy.
+- **Cổng mở ra đâu cũng quan trọng.** Khi chạy `spring-boot:run`, backend từng nghe trên mọi địa chỉ mạng. Giờ profile `dev` chỉ nghe trên máy này, và có test giữ điều đó.
+
+**Tự kiểm tra:** vì sao trước đây bản clone thứ hai có thể làm mất dữ liệu của bản đầu, dù hai thư mục hoàn toàn khác nhau?
+
+## 24. Danh tính của workspace (M1-09.1)
+
+### 24.1 Tên project Compose
+
+- **Là gì:** Compose nhận ra container, network và volume qua tên project, không qua thư mục.
+- **Ở CUN:** trước đây file ghi cứng `name: cun`. Hai bản clone cùng tên nên dùng chung mọi thứ.
+- **Lỗi thường gặp:** Nghĩ rằng hai thư mục khác nhau thì database cũng khác nhau.
+- **Xem:** [compose.yaml](../infrastructure/compose.yaml)
+- **Phỏng vấn:** "Thư mục tách code, còn tên project mới tách dữ liệu."
+
+### 24.2 Danh tính lưu trong file, không trong biến môi trường
+
+- **Là gì:** Biến của terminal mất khi đóng cửa sổ. File thì còn.
+- **Ở CUN:** `init-workspace.ps1` ghi tên ngẫu nhiên vào `.env` và tạo file danh tính. Git bỏ qua cả hai, nên bản clone mới chưa có danh tính.
+- **Lỗi thường gặp:** Ghi "nhớ đặt biến này" trong tài liệu rồi coi là đã sửa xong.
+- **Xem:** [Which copy owns which data](../infrastructure/README.md#which-copy-owns-which-data)
+- **Phỏng vấn:** "Em không dựa vào trí nhớ của người dùng để bảo vệ dữ liệu."
+
+### 24.3 Fail safe
+
+- **Là gì:** Thiếu thông tin thì dừng, không đoán.
+- **Ở CUN:** `${CUN_PROJECT:?...}` làm Compose dừng khi chưa có danh tính. Không có giá trị mặc định, vì giá trị mặc định chính là lỗi cũ.
+- **Lỗi thường gặp:** Dùng `${CUN_PROJECT:-cun}` cho tiện.
+- **Xem:** [test-workspaces.ps1](../scripts/test-workspaces.ps1)
+- **Phỏng vấn:** "Với thao tác có thể mất dữ liệu, em chọn báo lỗi thay vì đoán."
+
+### 24.4 Thứ tự ưu tiên của cấu hình
+
+- **Là gì:** Compose lấy tên theo thứ tự: `-p`, biến `COMPOSE_PROJECT_NAME`, rồi mới tới `name:` trong file.
+- **Ở CUN:** Compose phải tìm thấy file `.env.workspace-<tên>`. Tên lạ thì không có file, nên bị từ chối.
+- **Lỗi thường gặp:** Chỉ kiểm tra bằng `config`. Lệnh đó báo lỗi đúng, nhưng `down` với `COMPOSE_PROJECT_NAME` lại bỏ qua lỗi và xoá thật.
+- **Xem:** [SECURITY §6](SECURITY.md#6-implemented-baseline)
+- **Phỏng vấn:** "Em thử lệnh nguy hiểm thật trên tài nguyên tạm, và nhờ vậy thấy một lỗ hổng mà lệnh chỉ đọc không cho thấy."
+
+### 24.5 Quyền sở hữu volume và reset an toàn
+
+- **Là gì:** Trước khi xoá phải biết chính xác xoá cái gì và nó thuộc về ai.
+- **Ở CUN:** `reset-database.ps1` so nhãn của volume, thư mục của container và danh tính, rồi bắt gõ tên project.
+- **Lỗi thường gặp:** Thấy `password authentication failed` thì xoá volume. Có thể đó là dữ liệu của bản khác.
+- **Xem:** [Empty the database](../infrastructure/README.md#empty-the-database)
+- **Phỏng vấn:** "Script của em ngăn nhầm lẫn, không ngăn người cố ý xoá. Em nói rõ giới hạn đó."
+
+### Bài học từ lần làm này
+
+- **Tài liệu không phải là lớp bảo vệ.** M1-09 chỉ hướng dẫn đặt biến môi trường. Mở terminal mới là quay lại lỗi cũ.
+- **Test phải chạy trên tài nguyên có thể mất.** Lần chạy đầu, test thật sự xoá mất volume của "bản kia". Đó là volume tạm, nên chỉ mất một phép thử.
+
+**Tự kiểm tra:** vì sao CUN không dùng `cun` làm tên mặc định khi `.env` chưa có `CUN_PROJECT`?

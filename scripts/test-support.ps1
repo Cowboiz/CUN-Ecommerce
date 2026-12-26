@@ -52,13 +52,15 @@ function New-Settings {
     foreach ($file in '.env', '.env.backend') {
         Get-Content "$root/infrastructure/$file.example" | ForEach-Object {
             if ($_ -match '_PASSWORD=$') { $secrets.Add([guid]::NewGuid().ToString('N')); $_ + $secrets[-1] }
+            elseif ($_ -eq 'CUN_PROJECT=') { $_ + $project }
             elseif ($_ -match '^(CUN_\w+_PORT)=') { "$($Matches[1])=$(Get-FreePort)" }
             else { $_ }
         } | Set-Content -Encoding ascii "$infrastructure/$file"
     }
+    Set-Content -Encoding utf8 "$infrastructure/.env.workspace-$project" "# $infrastructure"
 }
 # Variables of this window that would win over the settings files.
 function Get-SettingName {
-    @('CUN_DB_ADMIN_PASSWORD', 'CUN_DB_MIGRATION_PASSWORD', 'CUN_DB_APP_PASSWORD', 'CUN_DB_PORT', 'CUN_DB_HOST', 'CUN_WEB_PORT', 'CUN_TEST_DATABASE_ID', 'SERVER_PORT') +
+    @('CUN_DB_ADMIN_PASSWORD', 'CUN_DB_MIGRATION_PASSWORD', 'CUN_DB_APP_PASSWORD', 'CUN_DB_PORT', 'CUN_DB_HOST', 'CUN_WEB_PORT', 'CUN_TEST_DATABASE_ID', 'SERVER_PORT', 'CUN_PROJECT', 'COMPOSE_PROJECT_NAME') +
         @((Get-ChildItem Env:).Name -like 'SPRING_*')
 }
