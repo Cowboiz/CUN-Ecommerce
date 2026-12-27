@@ -24,6 +24,12 @@ public class PasswordHasher {
     /** Every step doubles the time, for CUN and for somebody who has stolen the hashes. */
     private static final int COST = 12;
 
+    /** Cost 4 is the least that bcrypt allows, 14 takes about a second. A higher COST above needs a higher number here. */
+    private static final Pattern STORED = Pattern.compile("\\{bcrypt}\\$2[aby]\\$(0[4-9]|1[0-4])\\$[./0-9A-Za-z]{53}");
+
+    /** Valid, with the usual cost, and belongs to no known password: compared when there is nothing else to compare. */
+    static final String MADE_UP_HASH = "{bcrypt}$2a$" + COST + "$" + ".".repeat(53);
+
     private static final Duration RETRY_AFTER = Duration.ofSeconds(5);
 
     private final PasswordEncoder encoder;
@@ -51,16 +57,27 @@ public class PasswordHasher {
         return limited(() -> encoder.encode(password));
     }
 
-    /** False also for a stored value that is damaged or from an unknown algorithm. */
+    /**
+     * Always exactly one calculation, so the time does not show what was wrong. False also without a stored value, for one that
+     * is not {@linkplain #isReadable readable}, and for a password that cannot belong to any account: bcrypt itself would
+     * ignore everything after 72 bytes.
+     */
     public boolean matches(String password, String storedHash) {
-        return limited(() -> encoder.matches(password, storedHash));
+        var readable = isReadable(storedHash);
+        var possible = PasswordPolicy.whyImpossible(password).isEmpty();
+        return limited(() -> encoder.matches(password, readable ? storedHash : MADE_UP_HASH)) && readable && possible;
+    }
+
+    /**
+     * Whether a stored value can be compared at all. Spring throws an exception for a wrong cost, and would calculate for a
+     * day with cost 31.
+     */
+    public static boolean isReadable(String storedHash) {
+        return storedHash != null && STORED.matcher(storedHash).matches();
     }
 
     private static PasswordEncoder bcrypt() {
-        var encoder = new DelegatingPasswordEncoder("bcrypt", Map.of("bcrypt", new CheckedBcrypt()));
-        // Without this, an unknown name in the stored value would be an exception instead of a wrong password.
-        encoder.setDefaultPasswordEncoderForMatches(new NothingMatches());
-        return encoder;
+        return new DelegatingPasswordEncoder("bcrypt", Map.of("bcrypt", new BCryptPasswordEncoder(COST)));
     }
 
     private <T> T limited(Supplier<T> calculation) {
@@ -76,35 +93,6 @@ public class PasswordHasher {
             return calculation.get();
         } finally {
             calculations.release();
-        }
-    }
-
-    /** Checks the stored value first. Spring throws an exception for a wrong cost, and would calculate for a day with cost 31. */
-    private static class CheckedBcrypt extends BCryptPasswordEncoder {
-
-        /** Cost 4 is the least that bcrypt allows, 14 takes about a second. A higher COST above needs a higher number here. */
-        private static final Pattern STORED = Pattern.compile("\\$2[aby]\\$(0[4-9]|1[0-4])\\$[./0-9A-Za-z]{53}");
-
-        CheckedBcrypt() {
-            super(COST);
-        }
-
-        @Override
-        protected boolean matchesNonNull(String password, String storedHash) {
-            return STORED.matcher(storedHash).matches() && super.matchesNonNull(password, storedHash);
-        }
-    }
-
-    private static class NothingMatches implements PasswordEncoder {
-
-        @Override
-        public String encode(CharSequence password) {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public boolean matches(CharSequence password, String storedHash) {
-            return false;
         }
     }
 }

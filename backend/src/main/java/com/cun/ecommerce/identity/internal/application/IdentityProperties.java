@@ -9,12 +9,24 @@ import org.springframework.util.Assert;
  * stops the start.
  */
 @ConfigurationProperties("cun.identity")
-public record IdentityProperties(Limit registrationsPerAddress, PasswordHashing passwordHashing) {
+public record IdentityProperties(
+        Limit registrationsPerAddress,
+        FailedLogins failedLogins,
+        PasswordHashing passwordHashing,
+        Duration sessionMaxAge) {
 
     public record Limit(int attempts, Duration window) {
         public Limit {
             Assert.isTrue(attempts > 0, "attempts must be positive");
             Assert.isTrue(window != null && window.toSeconds() > 0, "window must be at least one second");
+        }
+    }
+
+    public record FailedLogins(Limit perAccountAndAddress, Limit perAccount, Limit perAddress) {
+        public FailedLogins {
+            Assert.notNull(perAccountAndAddress, "per-account-and-address is missing");
+            Assert.notNull(perAccount, "per-account is missing");
+            Assert.notNull(perAddress, "per-address is missing");
         }
     }
 
@@ -29,6 +41,8 @@ public record IdentityProperties(Limit registrationsPerAddress, PasswordHashing 
 
     public IdentityProperties {
         Assert.notNull(registrationsPerAddress, "registrations-per-address is missing");
+        Assert.notNull(failedLogins, "failed-logins is missing");
         Assert.notNull(passwordHashing, "password-hashing is missing");
+        Assert.isTrue(sessionMaxAge != null && sessionMaxAge.isPositive(), "session-max-age must be positive");
     }
 }

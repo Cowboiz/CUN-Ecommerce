@@ -7,9 +7,9 @@ public class RateLimitedException extends RuntimeException {
 
     private final Duration retryAfter;
 
-    RateLimitedException(Duration retryAfter) {
-        super("Retry after " + retryAfter);
-        this.retryAfter = retryAfter;
+    /** At least one second: the window may have ended since the attempt was refused. */
+    RateLimitedException(Duration wait) {
+        this.retryAfter = wait.toSeconds() > 0 ? wait : Duration.ofSeconds(1);
     }
 
     public Duration retryAfter() {

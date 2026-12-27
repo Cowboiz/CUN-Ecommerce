@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1, D2 and D3 Accepted; D4, D5, D6 and D11 Accepted for registration; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration). Everything else is a plan.
+Status: **D1, D2, D3, D5, D7 and D8 Accepted; D4, D6 and D11 Accepted for registration and login; everything else Proposed** (2026-12-27, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration). In review: M2-03 (login, sessions). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -9,27 +9,28 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 | Accepted | FR-ID-01 to 05, BR-18, sessions in PostgreSQL, CSRF with `csrf.spa()`, bcrypt through `DelegatingPasswordEncoder`, 72 bytes at most, reset rules, three roles, module table, visual direction |
 | Accepted with this plan | D1 task order, D2 log settings and canary tests, D3 `security_version` instead of deleted sessions as the guarantee |
 | Accepted for registration (M2-02) | Springdoc (D4), password policy with 15 instead of 12 characters (D5), RL-4a, RL-4b, RL-9 and the life of a counter (D6), contract of `POST /auth/register` with `EMAIL_TAKEN` and `RATE_LIMITED` (D11) |
+| Accepted for login (M2-03) | Spring Session JDBC (D4), RL-1, RL-2, RL-3a, RL-3b and the life of their counters (D6), session length (D7), locked account (D8), contract of login, logout and `/auth/me` with `INVALID_CREDENTIALS` and `ACCOUNT_LOCKED` (D11) |
 | Proposed revision of something accepted | First admin without environment variables (D9) |
-| Proposed | The other parts of D4, D6 and D11; D7 to D10; D12 |
+| Proposed | The other parts of D4, D6 and D11; D9, D10, D12 |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
 
 ## 1. Decisions for the owner
 
-The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. With M2-02 the owner accepted **D4, D5, D6 and D11 only as far as registration needs them**; the table names the exact part. **Everything else is Proposed**; the opinion of the review about them is not an approval.
+The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. With M2-02 the owner accepted **D4, D5, D6 and D11 only as far as registration needs them**; the table names the exact part. With M2-03, on 2026-12-27, they accepted D7, D8 and the parts of D4, D6 and D11 that login needs. **Everything else is Proposed**; the opinion of the review about them is not an approval.
 
 | # | Decision | Proposal | State after the review | Needed before | Owner |
 |---|---|---|---|---|---|
 | D1 | Tasks | [Section 9](#9-tasks). The command for the first admin is in M2-05, because it needs email and audit | Confirmed, with the move | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D2 | Personal data in database errors | Two exact settings ([section 7](#7-audit-and-privacy)) | Confirmed, with canary tests and the limits named | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Confirmed, with rules on renewal and revalidation | M2-01 | **Accepted**, owner, 2026-12-26 |
-| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc only**, owner, 2026-12-26. Session, mail, Mailpit and form libraries: Proposed |
+| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc**, owner, 2026-12-26, **and Spring Session JDBC**, owner, 2026-12-27. Mail, Mailpit and form libraries: Proposed |
 | D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | **Accepted**, owner, 2026-12-26. Its use at login, change and reset comes with those tasks |
-| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9** and the life of their counters, owner, 2026-12-26. Other rows: Proposed |
-| D7 | Session length | 30 minutes idle, 12 hours in total | Recommended | M2-03 | |
-| D8 | Locked account at login | Say so, but only after the correct password | Recommended | M2-03 | |
+| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9**, owner, 2026-12-26, **and RL-1, RL-2, RL-3a, RL-3b**, owner, 2026-12-27, with the life of their counters. Other rows: Proposed |
+| D7 | Session length | 30 minutes idle, 12 hours in total | Recommended | M2-03 | **Accepted**, owner, 2026-12-27 |
+| D8 | Locked account at login | Say so, but only after the correct password | Recommended | M2-03 | **Accepted**, owner, 2026-12-27 |
 | D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | |
 | D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | |
-| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26. Other endpoints and five codes: Proposed |
+| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26, **and for `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`**, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, owner, 2026-12-27. Other endpoints and three codes: Proposed |
 | D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | |
 
 ## 2. Technology
@@ -58,7 +59,7 @@ Module `identity` owns all tables here except `audit_log`. Final columns are fix
 | `user_account` | `id` uuid v7; `email` text UNIQUE, CHECK lower case and at most 254; `password_hash`; `display_name` 1–100; `status` ACTIVE or LOCKED; **`security_version`** integer, starts at 0, never decreases; `created_at`, `updated_at` | INSERT, UPDATE | M2-01 |
 | `user_role` | PK (user_id, role); CHECK role; `created_at` | INSERT | M2-01 |
 | `auth_throttle` (new) | PK (scope, key_hash); `window_start`; `attempts` | INSERT, UPDATE, DELETE | M2-02 |
-| `spring_session`, `spring_session_attributes` | From Spring Session | INSERT, UPDATE, DELETE | M2-03 |
+| `spring_session`, `spring_session_attributes` | From Spring Session | INSERT, UPDATE, DELETE; for the attributes only INSERT | M2-03 |
 | `audit_log` (module `audit`) | As in [DATABASE_DESIGN.md](DATABASE_DESIGN.md#2-tables) | INSERT only | M2-04 |
 | `password_reset_token` | user_id FK; `token_hash` UNIQUE; `expires_at`; `used_at`; `created_at` | INSERT, UPDATE, DELETE | M2-05 |
 | `address` | user_id FK; `recipient`, `phone`, `province`, `ward`, `street`; `is_default`; partial UNIQUE (user_id) where default | INSERT, UPDATE, DELETE | M2-06 |
@@ -289,9 +290,9 @@ An admin approves the shop in another session, so the change has to happen at th
 
 ### Session details
 
-- The session holds three plain values: account ID, version, login time. No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository` writes and reads them.
+- The session holds three plain values: account ID, version, login time. No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
 - The check costs one short query for each request with a login. M8 measures it. Public pages do not need it.
-- **New ID** at login and after a password change. A session exists only after login, so nobody can prepare one for a victim.
+- **New session** at login; new ID after a password change. A session exists only after login, so nobody can prepare one for a victim.
 - **End:** logout; 30 minutes without a request; 12 hours after login; password change (other sessions); reset, lock, removed role or new ADMIN (all). Spring Session removes expired rows every minute.
 - **CSRF.** See [section 6](#csrf-for-the-client).
 - **Authorization.** Deny by default. Order of rules: listed public endpoints, `/admin/**` with ADMIN, `/seller/**` with SELLER, everything else in the contract with a login. Each module adds the owner to its query, from the session.
@@ -306,7 +307,7 @@ An admin approves the shop in another session, so the change has to happen at th
 
 ## 5. Limits
 
-RL-4a, RL-4b and RL-9 are **Accepted** and implemented for registration (M2-02); all others are Proposed. The numbers are configurable. They are starting points, not measured values.
+RL-4a, RL-4b and RL-9 are **Accepted** and implemented for registration (M2-02), RL-1, RL-2, RL-3a and RL-3b for login (M2-03). All others are Proposed. The numbers are configurable. They are starting points, not measured values.
 
 | # | Protects | Key | Limit | Where | Counts | Over the limit |
 |---|---|---|---|---|---|---|
@@ -508,7 +509,8 @@ In the backend, these loggers can print bound values by design. Tried in M2-01, 
 | `org.postgresql` | TRACE; nothing at DEBUG | **Bound values** | Same |
 | `org.springframework.web` | DEBUG and TRACE | **Bodies of requests** | Same |
 | `org.hibernate.orm.jdbc.extract` | TRACE | Nothing, but the test reads no account; by design it prints results | Same |
-| `org.springframework.security`, mail debugging | DEBUG, TRACE | Nothing yet; there is no login and no mail. Try again in M2-03 and M2-05 | Same |
+| `org.springframework.security`, `org.springframework.session` | TRACE | None of the made-up values, no session ID and no CSRF token in the flows of M2-03 | Off, because it floods the log. Not proven for later versions |
+| Mail debugging | DEBUG, TRACE | Nothing yet; there is no mail. Try in M2-05 | Same |
 | `org.hibernate.SQL`, `show_sql` | DEBUG | `?` instead of values | Off, because it floods the log |
 
 A failed batch: the driver puts the statement with its values into its error text. With `logServerErrorDetail=false` they are absent, and a canary test keeps it so.
@@ -682,7 +684,7 @@ M2-01 is done, merged as `8334710`. What it added to the plan. The three checks 
 - Password, status, version and roles change through one SQL statement made for that purpose, with `security_version + 1` where V2 asks for it, and `updated_at`. Setting a field of the entity has no effect, and Hibernate reports no error.
 - Objects that are already loaded do not notice such SQL. Do it before reading the account, or clear the persistence context afterwards (`@Modifying(flushAutomatically = true, clearAutomatically = true)`).
 
-**M2-02 is in review.** What is proven, and what is not:
+**M2-02 is done** (merged on 2026-12-27). What it proved, and what it left open:
 
 | Scenario | Done | Open |
 |---|---|---|
@@ -705,11 +707,31 @@ Additions to the plan, for the review:
 
 **Decided by the owner on 2026-12-26 (M2-02.1):** the 64 KiB limit for JSON bodies with its [scope](API_CONTRACT.md#request-body), and registration without `Location`.
 
-**What M2-03 must do before login uses `PasswordHasher.matches`:**
+**M2-03 is in review.** What is proven, and what is not:
 
-- Refuse a password over 72 bytes **before** it, after NFC. When comparing, bcrypt ignores the rest: the correct password with something added at byte 73 matches. A test records this behaviour.
-- A damaged stored value answers "wrong password" at once, without a calculation. Then the answer is faster than usual and shows that something is different. Spend one calculation with a made-up hash, as for an unknown address (ID-04).
-- Log a damaged value with the account ID and never with the value; `matches` itself reports nothing.
-- `matches` accepts bcrypt with cost 4 to 14. Whoever raises the cost of new hashes above 14 must raise this border too.
+| Scenario | Done | Open |
+|---|---|---|
+| ID-03 | Login with both forms, 72 and 73 bytes, spaces, a password shorter than the present rule | The same count in JavaScript (M2-08) |
+| ID-04 | Same status, body and headers for an unknown address and a wrong password; exactly one calculation, also for a damaged hash | Time is not measured in CI |
+| ID-05 | Invented and prepared session ID; second login; two browsers | After a password change (M2-06) |
+| ID-06 | Logout, 30 minutes, 12 hours, changed version, lock; logout and second login against a running request | — |
+| ID-07 | New token after login and logout, missing and old token | Repeating once in the client (M2-08) |
+| ID-08 | RL-1, RL-2, RL-3a, RL-3b: border, end of window, cleaning, 50 guesses at once, letter case, forged header, restart, late success | RL-5 to RL-7 (M2-05, M2-06) |
+| ID-22 | A change that is undone ends no session | With the real password change and reset |
+| ID-24 | `user_account`, `spring_session` or `auth_throttle` cannot be read: 500, no session, no guest | — |
+| ID-27 | 50 logins at once never calculate more than there are processors | — |
+| ID-30 | All outcomes of login, logout and `/auth/me` in the logs of backend, Hibernate, PostgreSQL and nginx | All later flows |
 
-M2-03 needs the merge of M2-02, decisions D7, D8, the limits RL-1 to RL-3, the session library of D4, the login part of D11, and the owner's request.
+Differences from the plan above, for the review:
+
+| Difference | Reason |
+|---|---|
+| `spring_session_attributes` has only INSERT, not UPDATE and DELETE | Nothing needs more now. M2-06 may need UPDATE for the renewal after a password change, with a migration |
+| Login creates a **new session** instead of changing the ID | Spring Session finds the row by another key when it stores. A running request would write the old ID back |
+| No transaction joins the last check of the account and the new session | Not needed: the session carries the version from before bcrypt (V7) |
+| An attempt that is refused by RL-1, RL-2 or RL-9 stays counted in the counters before it | Only a correct password gives back. Nobody knows whether this one was correct |
+| A correct password for a locked account gives the attempt back; a login that lost against a change does not | The first was no guess. The second may have used the old password |
+| Error pages do not use the session, and Spring MVC sends no event after a request | Both read the account again; with a failed database the client got half an answer |
+| Local setup uses the profile `local-http` | One place for the two settings of plain HTTP; the profile `dev` includes it |
+
+The rest of section 9 needs the merge of M2-03. M2-04 also needs the owner's request.

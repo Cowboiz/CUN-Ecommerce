@@ -7,7 +7,7 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 | Requirement | Module | Milestone | Acceptance criterion |
 |---|---|---|---|
 | FR-ID-01 | identity | M2 | Valid data creates a Customer; a duplicate email (case-insensitive) returns 409; the password is stored only as a hash |
-| FR-ID-02 | identity | M2 | Login changes the session ID; after logout the old session returns 401 |
+| FR-ID-02 | identity | M2 | Login changes the session ID; after logout the old session returns 401. Backend implemented in M2-03 (`LoginTests`, `SessionTests`, `FailedLoginLimitTests`); screen in M2-08 |
 | FR-ID-03 | identity | M2 | Changing the password requires the current one and ends the user's other sessions |
 | FR-ID-04 | identity | M2 | At most one default address; another user's address returns 404 |
 | FR-ID-05 | identity | M2 | Same response and similar timing for known and unknown emails; a link works once, expires, and ends all sessions when used; the database holds no usable token |

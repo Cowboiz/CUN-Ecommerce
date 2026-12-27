@@ -3,8 +3,6 @@ package com.cun.ecommerce.identity.internal.application;
 import com.cun.ecommerce.identity.internal.domain.Role;
 import com.cun.ecommerce.identity.internal.domain.UserAccount;
 import com.cun.ecommerce.identity.internal.persistence.UserAccountRepository;
-import java.util.Set;
-import java.util.UUID;
 import org.springframework.stereotype.Service;
 
 /**
@@ -24,14 +22,12 @@ public class RegistrationService {
         this.accounts = accounts;
     }
 
-    public record Registered(UUID id, String email, String displayName, Set<Role> roles) {}
-
     /** Expects checked values in their normal form. There is no parameter for a role: everybody starts as a customer. */
-    public Registered register(String email, String password, String displayName, String clientAddress) {
+    public AccountDetails register(String email, String password, String displayName, String clientAddress) {
         limit.count(clientAddress);
         var account = new UserAccount(email, passwords.hash(password), displayName, Role.CUSTOMER);
         // No question before "does it exist": two requests could both get "no". The database decides once, here.
         var id = accounts.insertIfEmailIsFree(account).orElseThrow(EmailTakenException::new);
-        return new Registered(id, email, displayName, account.getRoles());
+        return new AccountDetails(id, email, displayName, account.getRoles());
     }
 }

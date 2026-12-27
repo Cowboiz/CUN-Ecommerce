@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.identity.internal.application.EmailAddress;
 import com.cun.ecommerce.identity.internal.application.PasswordPolicy;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.AccessMode;
@@ -18,7 +19,7 @@ record RegisterRequest(
                 example = "an@example.com")
         @NotNull(message = "is required")
         @Size(min = 3, max = 254, message = "must have 3 to 254 characters")
-        @Pattern(regexp = EMAIL, message = "must be an email address")
+        @Pattern(regexp = EmailAddress.PATTERN, message = "must be an email address")
         String email,
 
         @Schema(
@@ -36,27 +37,13 @@ record RegisterRequest(
         @Pattern(regexp = NAME, message = "must have 1 to 100 characters and no control characters")
         String displayName) {
 
-    /** Printable ASCII with exactly one @. Whether the address exists, only an email could show. */
-    static final String EMAIL = "^[!-?A-~]+@[!-?A-~]+$";
     /** Java and PostgreSQL both count code points here. A half surrogate cannot be stored. */
     static final String NAME = "^[^\\p{Cc}\\p{Cs}]{1,100}$";
 
     RegisterRequest {
-        email = email == null ? null : lowerCase(email.strip());
+        email = email == null ? null : EmailAddress.normalize(email);
         password = password == null ? null : PasswordPolicy.normalize(password);
         displayName = displayName == null ? null : withoutSpacesAtTheEnds(displayName);
-    }
-
-    /** Only A to Z. toLowerCase() also turns the Kelvin sign into "k", and another address would pass as this one. */
-    private static String lowerCase(String text) {
-        var result = new StringBuilder(text);
-        for (int i = 0; i < result.length(); i++) {
-            char letter = result.charAt(i);
-            if (letter >= 'A' && letter <= 'Z') {
-                result.setCharAt(i, (char) (letter + ('a' - 'A')));
-            }
-        }
-        return result.toString();
     }
 
     /** strip() leaves some spaces of Unicode. No regular expression: it would need very long for many spaces in the middle. */

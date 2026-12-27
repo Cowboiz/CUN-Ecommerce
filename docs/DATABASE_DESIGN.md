@@ -28,7 +28,7 @@ UQ = unique, FK = foreign key.
 | identity | `auth_throttle` | PK (scope, key_hash); window_start, attempts. Counts for limits, see below |
 | identity | `address` | user_id FK, recipient, phone, address fields, is_default. Partial UQ (user_id) where is_default |
 | identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
-| identity | Spring Session tables | Defined by Spring Session, created through Flyway |
+| identity | `spring_session`, `spring_session_attributes` | Defined by Spring Session, created through Flyway, see below |
 | seller | `shop` | owner_user_id FK UQ, name, slug UQ, description, status, decision_reason, decided_by, decided_at |
 | catalog | `category` | parent_id FK, name, slug UQ, sort_order |
 | catalog | `category_attribute` | category_id FK, code, label, type (TEXT, NUMBER, BOOLEAN, SELECT), required, allowed_values (code, label, retired), variant_option, position. UQ (category_id, code) |
@@ -84,14 +84,26 @@ Implemented by [V3](../backend/src/main/resources/db/migration/V3__create_auth_t
 
 | Column | Rule in the database |
 |---|---|
-| `scope` | What is limited, 1 to 40 characters. Now only `REGISTRATION_ADDRESS` |
-| `key_hash` | SHA-256, exactly 32 bytes. A pseudonym: somebody with the table could try all IPv4 addresses |
+| `scope` | What is limited, 1 to 40 characters: `REGISTRATION_ADDRESS`, `LOGIN_ADDRESS`, `LOGIN_ACCOUNT`, `LOGIN_ACCOUNT_AND_ADDRESS` |
+| `key_hash` | SHA-256 of the network address, the normalised email, or both; exactly 32 bytes. A pseudonym: somebody with the table could try all IPv4 addresses |
 | `window_start` | Time of the first attempt |
 | `attempts` | Positive |
 
 - The application may INSERT, UPDATE and DELETE. The rows are temporary; losing them only resets the limits.
-- [AttemptCounter](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AttemptCounter.java) counts with one `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`. PostgreSQL locks the row, so parallel attempts get different numbers. It refuses to run inside a transaction, because a rollback would undo the count.
-- There is no index on `window_start`: the hourly job reads the whole table, which holds about two hours of addresses. Reconsider when more limits use it (M2-03).
+- [AttemptCounter](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AttemptCounter.java) counts with one `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`. PostgreSQL locks the row, so parallel attempts get different numbers. Login uses `reserve`, which changes nothing once the limit is reached, and gives an attempt back with one `MERGE`. The condition contains `window_start`, so a late login cannot change the next window. It refuses to run inside a transaction, because a rollback would undo the count.
+- There is no index on `window_start`: the hourly jobs read the whole table, which holds about two hours of attempts. Looked at again in M2-03: login adds at most three rows per attempt, nginx lets one address through about 600 times per hour, and one address stops at 100 failures. Measure in M8.
+
+### Sessions
+
+Implemented by [V4](../backend/src/main/resources/db/migration/V4__create_sessions.sql), which contains the unchanged script of Spring Session 4.2.0; a test compares them. The library, not Flyway, decides about the columns: a new version can need a migration.
+
+| Table | Content | The application may |
+|---|---|---|
+| `spring_session` | ID, times, end. `principal_name` stays empty | SELECT, INSERT, UPDATE, DELETE |
+| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session |
+
+- No foreign key to `user_account`: the library does not know it. A session whose account is missing is refused.
+- Rollback: the application of M2-02 starts on this database and ignores both tables ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping them only logs everybody out.
 
 ### Registration
 

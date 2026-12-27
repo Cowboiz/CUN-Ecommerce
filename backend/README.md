@@ -1,6 +1,6 @@
 # CUN Backend
 
-Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check, registers customers and denies everything else. Nobody can log in yet.
+Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check, registers customers, logs them in and out, and denies everything else.
 
 ## Commands
 
@@ -29,7 +29,7 @@ On Linux and macOS use `./mvnw`. Health answers `200` with `{"status":"UP"}`, or
 
 ## Registration
 
-`POST /api/v1/auth/register` is the only public change. It needs a CSRF token, which any `GET` puts into a cookie. Try it in PowerShell with made-up data, while the backend runs:
+`POST /api/v1/auth/register` is open to everybody, but needs a CSRF token, which any `GET` puts into a cookie. Try it in PowerShell with made-up data, while the backend runs:
 
 ```powershell
 $page = Invoke-WebRequest http://localhost:8080/api/v1/auth/me -SessionVariable guest -SkipHttpErrorCheck
@@ -53,6 +53,39 @@ The first request gives 401, which is normal for a guest. After 10 valid registr
 | `server.forward-headers-strategy` | `none` | `native` only behind nginx ([why](../docs/SECURITY.md#6-implemented-baseline)) |
 
 Rules, order and reasons: [M2_PLAN.md](../docs/M2_PLAN.md#registration).
+
+## Login
+
+Continue in the same window after the registration above:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/v1/auth/login -Method Post -WebSession $guest -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType application/json -Body '{"email":"an@example.com","password":"violet-kettle-on-a-boat"}'
+```
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/v1/auth/me -WebSession $guest
+```
+
+Login removes the CSRF token, and the second request brings a new one. Read `$token` again before the logout:
+
+```powershell
+$token = $guest.Cookies.GetCookies('http://localhost:8080')['XSRF-TOKEN'].Value
+```
+
+```powershell
+Invoke-WebRequest http://localhost:8080/api/v1/auth/logout -Method Post -WebSession $guest -Headers @{ 'X-XSRF-TOKEN' = $token }
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `cun.identity.failed-logins.per-account-and-address` | `5` in `15m` | Wrong passwords for one account from one address |
+| `cun.identity.failed-logins.per-account` | `20` in `1h` | Wrong passwords for one account |
+| `cun.identity.failed-logins.per-address` | `100` in `1h` | Wrong passwords from one address |
+| `spring.session.timeout` | `30m` | End without a request |
+| `cun.identity.session-max-age` | `12h` | End after the login, however active |
+| `server.servlet.session.cookie.secure`, `.name` | `true`, `__Host-CUN_SESSION` | Plain HTTP needs the profile `local-http`, which `dev` includes |
+
+Rules and reasons: [M2_PLAN.md](../docs/M2_PLAN.md#4-sessions-and-authorization).
 
 ## API document
 

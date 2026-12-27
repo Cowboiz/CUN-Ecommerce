@@ -48,18 +48,30 @@ public class PasswordPolicy {
         return Normalizer.normalize(password, Normalizer.Form.NFC);
     }
 
-    /** What is wrong, as a text for the client, or nothing. Expects both values in their normal form. */
-    public Optional<String> problemOf(String password, String email) {
+    /**
+     * Why no account can have this password, as a text for the client, or nothing. Bcrypt would ignore a part of it, so
+     * another password would match. Expects the normal form.
+     */
+    public static Optional<String> whyImpossible(String password) {
         // Half of a character outside the basic plane. UTF-8 cannot express it, so Java would hash a "?" instead.
         if (password.codePoints().anyMatch(character -> Character.getType(character) == Character.SURROGATE)) {
             return Optional.of("contains invalid characters");
         }
-        if (password.codePointCount(0, password.length()) < MIN_CHARACTERS) {
-            return Optional.of("must have at least " + MIN_CHARACTERS + " characters");
-        }
         // Without a number: how many letters fit depends on the letters.
         if (password.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
             return Optional.of("is too long");
+        }
+        return Optional.empty();
+    }
+
+    /** What is wrong with a new password, as a text for the client, or nothing. Expects both values in their normal form. */
+    public Optional<String> problemOf(String password, String email) {
+        var impossible = whyImpossible(password);
+        if (impossible.isPresent()) {
+            return impossible;
+        }
+        if (password.codePointCount(0, password.length()) < MIN_CHARACTERS) {
+            return Optional.of("must have at least " + MIN_CHARACTERS + " characters");
         }
         return isEasyToGuess(password.toLowerCase(Locale.ROOT), email)
                 ? Optional.of("is too easy to guess")

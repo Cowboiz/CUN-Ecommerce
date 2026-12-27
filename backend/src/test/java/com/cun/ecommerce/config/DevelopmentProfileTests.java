@@ -33,7 +33,8 @@ class DevelopmentProfileTests {
                         "SETTING CUN_DB_PORT",
                         "DATASOURCE inventedApp",
                         "FLYWAY inventedMigration",
-                        "ADDRESS localhost")
+                        "ADDRESS localhost",
+                        "COOKIE CUN_SESSION false")
                 .doesNotContain("CUN_DB_ADMIN_PASSWORD", "inventedAdmin");
     }
 
@@ -57,6 +58,8 @@ class DevelopmentProfileTests {
                 System.out.println("DATASOURCE " + environment.getProperty("spring.datasource.password"));
                 System.out.println("FLYWAY " + environment.getProperty("spring.flyway.password"));
                 System.out.println("ADDRESS " + environment.getProperty("server.address"));
+                System.out.println("COOKIE " + environment.getProperty("server.servlet.session.cookie.name") + " "
+                        + environment.getProperty("server.servlet.session.cookie.secure"));
             }
         }
     }

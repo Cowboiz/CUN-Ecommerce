@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 49 : 8
+$expectedChecks = $Part -eq 'All' ? 55 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -179,7 +179,7 @@ try {
         $network = "$($project)_web"
         $address = @{}
         foreach ($name in 'backend', 'web') { $address[$name] = (Get-Container $name).NetworkSettings.Networks.$network.IPAddress }
-        function Get-Counter { (Invoke-Sql admin "SELECT attempts || ' ' || encode(key_hash, 'hex') FROM cun.auth_throttle ORDER BY attempts DESC") -split '\s*\n' }
+        function Get-Counter { (Invoke-Sql admin "SELECT attempts || ' ' || encode(key_hash, 'hex') FROM cun.auth_throttle WHERE scope = '$($args[0] ?? 'REGISTRATION_ADDRESS')' ORDER BY attempts DESC") -split '\s*\n' }
         function Get-Key([string] $Address) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Net.IPAddress]::Parse($Address).GetAddressBytes())).ToLower() }
         $counters = @(Get-Counter)
         Add-Check 'forged addresses do not give a new counter, and the counter is not that of nginx' ($counters.Count -eq 1 -and $counters[0] -match '^2 [0-9a-f]{64}$' -and
@@ -220,6 +220,29 @@ try {
         $counters = @(Get-Counter)
         Add-Check 'too large or broken bodies create no account and are not counted' ($stored -eq "mail$person second" -and "$($counters[0])" -match '^5 ') "$stored $counters"
 
+        # Login of the same person. Every answer to a GET request gives a token when the browser has none.
+        function Get-Cookie([object] $Answer, [string] $Name) { "$(@($Answer.Headers['Set-Cookie']) -match "^$Name=[^;]")" -replace '^[^=]+=([^;]+).*', '$1' }
+        function Send-Login([string] $Password, [string[]] $More = @()) {
+            [IO.File]::WriteAllText("$work/login.json", (@{ email = "MAIL$person@example.test"; password = $Password } | ConvertTo-Json -Compress))
+            Get-Page '/api/v1/auth/login' (@('-H', 'Expect:', '-H', 'Content-Type: application/json', '--data-binary', "@$work/login.json", '-H', "Cookie: XSRF-TOKEN=$token", '-H', "X-XSRF-TOKEN: $token") + $More)
+        }
+        $wrong = Send-Login "x$person" @('-H', 'X-Forwarded-For: 203.0.113.9')
+        $counters = @(Get-Counter 'LOGIN_ADDRESS')
+        Add-Check 'wrong password is 401 and counted under the real address' ($wrong.Status -eq '401' -and ($wrong.Body | ConvertFrom-Json).code -eq 'INVALID_CREDENTIALS' -and $counters.Count -eq 1 -and
+            $counters[0] -match '^1 ' -and ($counters[0] -split ' ')[1] -notin (Get-Key '203.0.113.9'), (Get-Key $address.web), (Get-Key '127.0.0.1')) "$($wrong.Status) $($wrong.Body) $counters"
+        $login = Send-Login "pass$person"
+        $session = Get-Cookie $login 'CUN_SESSION'
+        $me = Get-Page '/api/v1/auth/me' @('-H', "Cookie: CUN_SESSION=$session")
+        $userToken = Get-Cookie $me 'XSRF-TOKEN'
+        foreach ($value in $token, $session, $userToken) { if ($value) { $secrets.Add($value) } }
+        $accountId = ($login.Body | ConvertFrom-Json).id
+        Add-Check 'login gives a session cookie for this computer, and the session knows the user' ($login.Status -eq '200' -and $me.Status -eq '200' -and $me.Body -ceq $login.Body -and $login.Headers['Cache-Control'] -match 'no-store' -and
+            "$(@($login.Headers['Set-Cookie']) -match '^CUN_SESSION=')" -cmatch '^CUN_SESSION=[0-9a-f-]{36}; Path=/; HttpOnly; SameSite=Lax$' -and "$($login.Headers['Set-Cookie'])" -match 'XSRF-TOKEN=;' -and
+            $userToken -and $userToken -cne $token) "$($login.Status) $($me.Status) $($login.Headers['Set-Cookie'])"
+        $large = Send-Login ('x' * $limit) @('-H', 'X-Request-ID: size-test-2')
+        Add-Check 'login has the same limit for the body' ($large.Status -eq '413' -and $large.Body -ceq (($expected -replace 'register', 'login') + 'size-test-2"}')) "$($large.Status) $($large.Body)"
+        $large = $form -replace "mail$person", 'large'
+
         $history = Invoke-Sql migration "SELECT string_agg(DISTINCT installed_by, ',') FROM flyway_schema_history"
         $sessions = Invoke-Sql admin "SELECT string_agg(DISTINCT usename, ',') FROM pg_stat_activity WHERE client_addr IS NOT NULL AND client_addr <> '127.0.0.1'"
         Add-Check 'migrations ran as cun_migration, the application works as cun_app' ($history -eq 'cun_migration' -and $sessions -eq 'cun_app') "$history $sessions"
@@ -250,8 +273,24 @@ try {
         $gateway = Get-Page '/api/actuator/health'
         Add-Check 'backend stopped: nginx even starts, the page opens, the API is 502 without request ID' ($ready -and $gateway.Status -eq '502' -and -not $gateway.Headers['X-Request-ID'] -and $gateway.Body -notmatch 'backend|nginx/\d') "$ready $($gateway.Status) $($gateway.Body)"
         $web = Get-Container web
+        # The logs of a container disappear with it. This one has registered and logged in.
+        $log = Invoke-Compose logs --no-log-prefix backend
         $null = Invoke-Compose up -d --wait --force-recreate --no-deps backend
         Add-Check 'new backend container: nginx finds it without a restart' ((Wait-Until { Test-Health $up } 15) -and (Get-Container web).State.StartedAt -eq $web.State.StartedAt)
+
+        # The session is in the database. Afterwards only the cookie of the ended session is left, as if somebody had copied it.
+        $me = Get-Page '/api/v1/auth/me' @('-H', "Cookie: CUN_SESSION=$session")
+        Add-Check 'session survives a new container' ($me.Status -eq '200' -and ($me.Body | ConvertFrom-Json).id -eq $accountId) "$($me.Status)"
+        $cookies = '-H', "Cookie: CUN_SESSION=$session; XSRF-TOKEN=$userToken", '-H', "X-XSRF-TOKEN: $userToken"
+        $logout = Get-Page '/api/v1/auth/logout' (@('-X', 'POST') + $cookies)
+        $replay = (Get-Page '/api/v1/auth/me' $cookies), (Get-Page '/api/v1/auth/logout' (@('-X', 'POST') + $cookies))
+        Add-Check 'logout ends the session, also for a copy of its cookies' ($logout.Status -eq '204' -and "$($replay.Status)" -eq '401 401' -and
+            "$(@($logout.Headers['Set-Cookie']) -match '^CUN_SESSION=;')" -match 'Max-Age=0' -and (Invoke-Sql admin 'SELECT count(*) FROM cun.spring_session') -eq '0') "$($logout.Status) $($replay.Status) $($logout.Headers['Set-Cookie'])"
+        # Eleven at once. One more may pass if this takes longer than six seconds.
+        $flood = 1..14 | ForEach-Object { Get-Page '/api/v1/auth/l%6Fgin?token=probe-in-query' ($json + @('-H', "X-Request-ID: login-flood-$_")) }
+        $problem = $flood[-1].Body | ConvertFrom-Json
+        Add-Check 'nginx stops a flood of logins after the first request and ten more' ("$($flood[0..10].Status)" -eq ((@('403') * 11) -join ' ') -and $flood[-1].Status -eq '429' -and $flood[-1].Headers['Retry-After'] -eq '6' -and
+            $problem.code -eq 'RATE_LIMITED' -and $problem.instance -eq '/api/v1/auth/login' -and $problem.requestId -eq 'login-flood-14') "$($flood.Status) $($flood[-1].Body)"
 
         # nginx has forgotten its counts at its restart above; the database has not. Without a CSRF token the requests end before
         # the counter of the backend.
@@ -277,7 +316,7 @@ try {
         $first = (Get-Page '/api/v1/auth/register' $data), (Get-Page '/api/v1/auth/register' ($data + $chunked))
         Add-Check 'announced size is checked before the limit for floods, a body in chunks after it' ("$($first.Status)" -eq '413 429') "$($first.Status)"
 
-        $log = Invoke-Compose logs --no-log-prefix
+        $log += Invoke-Compose logs --no-log-prefix
         $null = Invoke-Compose down
         $null = Invoke-Compose up -d --wait
         Add-Check 'data survives removing all containers' ((Invoke-Sql migration 'SELECT value FROM probe') -eq 'kept' -and (Test-Health $up) -and (Get-Container db).Id -ne $containers[0].Id)
@@ -310,8 +349,18 @@ try {
         $log += Invoke-Compose logs --no-log-prefix
         $text = $log + $build + (Invoke-Compose config) + (Invoke-Docker inspect @((Invoke-Compose ps -aq) -split '\s+')) + (Invoke-Docker history --no-trunc "$project-backend") + (Invoke-Docker history --no-trunc "$project-web")
         $lines = $log -split "`n"
-        Add-Check 'logs, settings and images show no password, token or query string' ((Hide-Secret $text) -ceq $text -and $text -notmatch 'probe-in-query' -and
-            $lines -match '"requestId":"stack-test-1".*"path":"/api/v1/unknown","status":"401"' -and $lines -match '"requestId":"flood-test-8".*"path":"/api/v1/auth/%72egister","status":"429"' -and $lines -match '"requestId":"size-test-1".*"path":"/api/v1/auth/register","status":"413","upstreamStatus":""' -and $text -notmatch '\$2a\$12') ($lines -match 'probe-in-query' -join "`n      ")
+        $wrong = [ordered]@{
+            'a secret' = (Hide-Secret $text) -cne $text
+            'a hash' = $text -match '\$2a\$'
+            'a query string' = $text -match 'probe-in-query'
+            'no line of the denied request' = -not ($lines -match '"requestId":"stack-test-1".*"path":"/api/v1/unknown","status":"401"')
+            'no line of the flood' = -not ($lines -match '"requestId":"flood-test-8".*"path":"/api/v1/auth/%72egister","status":"429"')
+            'no line of the large body' = -not ($lines -match '"requestId":"size-test-1".*"path":"/api/v1/auth/register","status":"413","upstreamStatus":""')
+            'no line of the login with the account' = -not ($lines -match 'Login succeeded' -match $accountId)
+            'a forged address at a login' = [bool] ($lines -match 'Login (failed|succeeded)' -match '203\.0\.113')
+        }
+        $found = @($wrong.Keys | Where-Object { $wrong[$_] })
+        Add-Check 'logs, settings and images show no password, token or query string' (-not $found) "$($found -join ', ')`n      $($lines -match 'probe-in-query|\$2a\$' -join "`n      ")"
     }
 }
 catch { Add-Check 'test ran to the end' $false "$_" }

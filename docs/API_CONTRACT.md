@@ -114,14 +114,17 @@ body returns the existing order with 200; the same key with another body returns
 Access: Public, User (any logged-in account), Seller (own shop, which must be active: otherwise 403 `SHOP_SUSPENDED`), Admin.
 
 ### M2 — Identity
-The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented for registration, with `EMAIL_TAKEN` (409) and `RATE_LIMITED` (429); the rest is Proposed.
+The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented: registration, login, logout and `/auth/me`, with `EMAIL_TAKEN` (409), `RATE_LIMITED` (429), `INVALID_CREDENTIALS` (401) and `ACCOUNT_LOCKED` (403). The rest is Proposed. Exact types: [openapi.json](openapi.json).
 
 Registration answers with 201 and the `User`, **without `Location`** (revised by the owner on 2026-12-26): `/auth/me` belongs to whoever is logged in and does not name the new account, and there is no public address for one account. It creates no session.
+
+Login answers with 200 and the `User`, logout with 204. Both remove the cookie `XSRF-TOKEN`, so the client calls `GET /auth/me` afterwards, every time. Its 401 is normal for a guest and gives a token too. Logout without a session is 401 `UNAUTHENTICATED`; the client treats it as logged out.
+At login the password has no minimum length; it must only be present and have at most 72 bytes after NFC.
 
 | Endpoint | Access | Requirement |
 |---|---|---|
 | `POST /auth/register` | Public | FR-ID-01 |
-| `POST /auth/login`, `POST /auth/logout` | Public, User | FR-ID-02 |
+| `POST /auth/login`, `POST /auth/logout` | Public, User. Both need the CSRF token | FR-ID-02 |
 | `GET /auth/me` | Public; 401 when not logged in. Also issues the CSRF cookie | FR-ID-02 |
 | `POST /auth/password-reset-requests` | Public; always 202 | FR-ID-05 |
 | `POST /auth/password-resets` | Public; token in the body | FR-ID-05 |

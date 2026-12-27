@@ -1,10 +1,11 @@
 package com.cun.ecommerce.identity;
 
 import com.cun.ecommerce.identity.internal.persistence.UserAccountRepository;
-import org.mockito.Mockito;
+import java.lang.reflect.Proxy;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -20,6 +21,15 @@ class NoDatabaseConfiguration {
 
     @Bean
     UserAccountRepository withoutAccounts() {
-        return Mockito.mock(UserAccountRepository.class);
+        // Not Mockito: it prints a line of its own, and JsonLogTests reads everything that the program prints.
+        return (UserAccountRepository) Proxy.newProxyInstance(
+                UserAccountRepository.class.getClassLoader(),
+                new Class<?>[] {UserAccountRepository.class},
+                (proxy, method, arguments) -> switch (method.getName()) {
+                    case "toString" -> "no accounts";
+                    case "hashCode" -> System.identityHashCode(proxy);
+                    case "equals" -> proxy == arguments[0];
+                    default -> throw new DataAccessResourceFailureException("No database");
+                });
     }
 }

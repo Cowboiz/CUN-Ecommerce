@@ -1,6 +1,8 @@
 package com.cun.ecommerce.identity.internal.persistence;
 
 import java.time.Duration;
+import java.time.OffsetDateTime;
+import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
@@ -46,6 +48,75 @@ public class AttemptCounter {
                 .param("window", window.toSeconds())
                 .query((row, number) -> new Count(row.getInt("attempts"), Duration.ofSeconds(row.getLong("seconds"))))
                 .single();
+    }
+
+    /** One attempt that was counted. The start tells its window from a later one with the same key. */
+    public record Reservation(String scope, byte[] keyHash, OffsetDateTime windowStart) {}
+
+    /**
+     * Counts one attempt if there is one left, otherwise changes nothing. Unlike with {@link #add}, the number is then exactly
+     * that of the granted attempts, so one can be given back.
+     */
+    public Optional<Reservation> reserve(String scope, byte[] keyHash, int limit, Duration window) {
+        return sql.sql("""
+                        INSERT INTO auth_throttle AS counter (scope, key_hash, window_start, attempts)
+                        VALUES (:scope, :key, now(), 1)
+                        ON CONFLICT (scope, key_hash) DO UPDATE SET
+                            window_start = CASE WHEN counter.window_start <= now() - make_interval(secs => :window)
+                                THEN now() ELSE counter.window_start END,
+                            attempts = CASE WHEN counter.window_start <= now() - make_interval(secs => :window)
+                                THEN 1 ELSE counter.attempts + 1 END
+                        WHERE counter.window_start <= now() - make_interval(secs => :window) OR counter.attempts < :limit
+                        RETURNING window_start""")
+                .param("scope", scope)
+                .param("key", keyHash)
+                .param("limit", limit)
+                .param("window", window.toSeconds())
+                .query((row, number) ->
+                        new Reservation(scope, keyHash, row.getObject("window_start", OffsetDateTime.class)))
+                .optional();
+    }
+
+    /** Zero or less if the window has ended meanwhile. */
+    public Duration untilWindowEnds(String scope, byte[] keyHash, Duration window) {
+        return sql.sql("""
+                        SELECT ceil(extract(epoch FROM window_start - now()) + :window)::bigint FROM auth_throttle
+                         WHERE scope = :scope AND key_hash = :key""")
+                .param("scope", scope)
+                .param("key", keyHash)
+                .param("window", window.toSeconds())
+                .query(Long.class)
+                .optional()
+                .map(Duration::ofSeconds)
+                .orElse(Duration.ZERO);
+    }
+
+    /**
+     * Uncounts one attempt, but only in its own window. The row disappears with the last one, because the table has no zero.
+     * MERGE decides between the two again when it had to wait for another request; two statements could miss a change.
+     */
+    public void giveBack(Reservation attempt) {
+        sql.sql("""
+                        MERGE INTO auth_throttle AS counter
+                        USING (SELECT CAST(:scope AS text) AS scope, CAST(:key AS bytea) AS key_hash,
+                                      CAST(:start AS timestamptz) AS window_start) AS mine
+                           ON counter.scope = mine.scope AND counter.key_hash = mine.key_hash
+                              AND counter.window_start = mine.window_start
+                        WHEN MATCHED AND counter.attempts > 1 THEN UPDATE SET attempts = counter.attempts - 1
+                        WHEN MATCHED THEN DELETE""")
+                .param("scope", attempt.scope())
+                .param("key", attempt.keyHash())
+                .param("start", attempt.windowStart())
+                .update();
+    }
+
+    /** Deletes the whole counter, if it still counts the window of this attempt. */
+    public void forget(Reservation attempt) {
+        sql.sql("DELETE FROM auth_throttle WHERE scope = :scope AND key_hash = :key AND window_start = :start")
+                .param("scope", attempt.scope())
+                .param("key", attempt.keyHash())
+                .param("start", attempt.windowStart())
+                .update();
     }
 
     /** Deletes at most the given number of ended windows and returns how many. Leaves out rows that are in use right now. */

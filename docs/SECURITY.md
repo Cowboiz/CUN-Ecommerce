@@ -1,7 +1,7 @@
 # Security Architecture
 
-Status: session-based approach **Accepted** on 2026-12-24. Only the baseline in
-[section 6](#6-implemented-baseline) is implemented.
+Status: session-based approach **Accepted** on 2026-12-24. What exists is in
+[section 6](#6-implemented-baseline): registration, login, logout and sessions. Rules for roles, password change and reset are not implemented.
 
 ## 1. Authentication
 
@@ -18,7 +18,7 @@ problem it has. Reconsider when a mobile app or third-party client is approved (
 ### Session settings
 
 - Cookie: `HttpOnly`, `Secure`, `SameSite=Lax`, path `/`. `Lax` still sends it when VNPay redirects the browser back.
-- Stored through Spring Session JDBC. New session ID on login. Idle timeout 30 minutes, to be reviewed for usability.
+- Stored through Spring Session JDBC. A new session at each login. It ends after 30 minutes without a request, and 12 hours after the login in any case (accepted 2026-12-27).
 - Changing or resetting a password, or locking an account ends that user's sessions: a `security_version` on the account changes in the same transaction and every request compares it. Deleting the session rows is only cleaning ([rules](M2_PLAN.md#rules-for-security_version), accepted 2026-12-26).
 - Requests that are already running are not stopped. Sensitive operations check the account again in their own transaction ([table](M2_PLAN.md#requests-that-are-already-running)).
 
@@ -109,17 +109,16 @@ completion and setting changes.
 
 ## 6. Implemented baseline
 
-Since M1-03 the filter chain denies every request except `GET /api/actuator/health`, which returns only the status.
+Since M1-03 the filter chain denies every request that is not listed in [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java).
 
-| Now | Revisit in M2 |
+| Now | Later |
 |---|---|
-| Everything else is denied, even for a hypothetical logged-in user. Exception since M2-02: exactly `POST /api/v1/auth/register` | Public, customer, seller and admin rules |
-| Accounts can be created, but nobody can log in; the default user with a generated password is switched off | Login (M2-03) |
-| 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Login errors that do not reveal whether an account exists |
-| CSRF is active with `csrf.spa()`. A change without a token gets 403 before the login is checked | Token renewal after login and logout |
-| The CSRF cookie has no `Secure` flag over plain HTTP | `Secure` behind nginx with HTTPS, together with the session cookie |
-| Denied requests create no session | Session settings of section 1 |
-| No logout endpoint | `POST /auth/logout` |
+| Open to everybody: `GET /api/actuator/health` (only the status), `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | Public pages of the shop (M3) |
+| With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | Customer, seller and admin rules (M2-04) |
+| Everything else is denied: 401 for a guest, 403 with a login | Stays |
+| 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Stays |
+| CSRF is active with `csrf.spa()`. A change without a token gets 403 before the login is checked | Stays |
+| Both cookies are `Secure` unless the profile `local-http` is active | HTTPS in nginx (M9) |
 | CORS is off | Stays off |
 
 Since M1-05, for errors and logs:
@@ -166,6 +165,18 @@ Since M2-02, for registration ([flow and limits](M2_PLAN.md#registration)):
 - **Tested with made-up values** in the logs of backend, Hibernate, PostgreSQL and nginx: email, name, password and hash are in none of them.
 - **Limits.** 409 reveals that an address has an account. A fixed window allows up to twice the number around its border. nginx counts each IPv6 address, while the backend counts /64 networks. The processor limit applies to one backend process. Many addresses together are limited only by it.
   Somebody can register the address of another person until email verification exists (PG-1), and bcrypt's 72 bytes remain (PG-4).
+
+Since M2-03, for login and sessions ([design](M2_PLAN.md#4-sessions-and-authorization), [limits](M2_PLAN.md#5-limits)):
+
+- **A session holds three plain values:** account ID, `security_version`, time of the login. [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) reads status, version and roles from the database in every request that needs a login. There is no cache. If the database fails, the request ends with 500: neither the old rights nor those of a guest.
+- **Login creates a new session and deletes the one of this browser.** Changing only the ID is not enough: a running request would write the old one back. Guests never have a session.
+- **The session gets the version that belongs to the checked password.** Hash, status and version come from one query; after bcrypt they are read again. A change in between refuses the login; a change after it makes the session useless at its first request.
+- **Unknown address, wrong password and damaged hash** give the same answer and cost exactly one bcrypt calculation. `ACCOUNT_LOCKED` appears only after the correct password.
+- **A password over 72 bytes never matches**, not even when `PasswordHasher` is called directly.
+- **Limits** count before bcrypt and in their own transaction. Only a correct password gives an attempt back, and only in the window in which it was counted.
+- **Logs** name the account by its ID, taken from the verified login or the found account, never from the client. A failed login with an unknown address is logged without the address. Password, email, hash, session ID and CSRF token are in no log and no error answer ([LoginPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/LoginPrivacyTests.java), `test-stack.ps1`).
+- **Error pages do not touch the session** (`spring.session.servlet.filter-dispatcher-types`). Otherwise a failed database would fail again there, and the client would get half an answer.
+- **Limits of this protection.** Spring Session stores the session ID as plain text, so whoever can read the database can take over open sessions. The CSRF token is not tied to the session: an old token with its own cookie still forms a valid pair, but without a session it reaches nothing that needs a login. Whoever copies a cookie can use it until the session ends; HTTPS (M9), `HttpOnly` and the time limits reduce this. Requests that are already running finish with their old rights. There is no list of open sessions for the user.
 
 Since M1-04, for the database:
 
