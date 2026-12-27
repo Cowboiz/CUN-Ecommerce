@@ -218,6 +218,8 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | CSRF: cookie compared instead of the token of the session; session without a token treated as a guest; parameter accepted; token cookie not repaired. Late 401 deletes or writes a cookie. Impossible password reaches bcrypt (M2-03.1) | `SessionCsrfTests`, `PasswordHasherTests` |
 | One of the three login limits is missing; an attempt is given back in the next window (M2-03) | `FailedLoginLimitTests` |
 | No calculation for an unknown account or damaged hash; a password over 72 bytes matches or is accepted; the lock is shown before the password is checked; email in a log line (M2-03) | `PasswordHasherTests`, `LoginTests`, `LoginRequestTests`, `LoginPrivacyTests` |
+| Endpoint without a rule, or a rule for `/**`; no role check; role from a header; roles kept in the session; roles that include each other; rules in the wrong order (M2-04) | `EndpointRulesTests`, `RoleTests` |
+| `UPDATE` or `DELETE` allowed on `audit_log`; audit with `REQUIRED` or `REQUIRES_NEW`; a failed entry is ignored; a text in an event, also with personal data (M2-04) | `AccountSchemaTests`, `AuditTests`, `AuditEventTests`, `AuditPrivacyTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

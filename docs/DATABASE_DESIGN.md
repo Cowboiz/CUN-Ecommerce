@@ -2,7 +2,7 @@
 
 Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
 milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), since M2-01 the tables `user_account` and `user_role`
-([details](#user_account-and-user_role)), and since M2-02 [`auth_throttle`](#auth_throttle). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
+([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), and since M2-04 [`audit_log`](#audit_log). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
 ## 1. Conventions
 
@@ -49,7 +49,7 @@ UQ = unique, FK = foreign key.
 | payment | `payment` | customer_order_id FK UQ, provider, amount_vnd, status (PENDING, PAID, EXPIRED, CANCELLED), expires_at. Online payments only; COD is recorded on the seller order |
 | payment | `payment_attempt` | payment_id FK, gateway_ref UQ, status (CREATED, SUCCEEDED, FAILED, UNRESOLVED), gateway_created_at, gateway_transaction_no, response_code, last_checked_at |
 | payment | `refund` | payment_attempt_id FK, seller_order_id FK nullable, amount_vnd > 0, reason, status (REQUIRED, COMPLETED), completed_by, completed_at. UQ NULLS NOT DISTINCT (payment_attempt_id, seller_order_id) |
-| audit | `audit_log` | actor_id, action, target_type, target_id, details jsonb, request_id, created_at. Append-only: the application's database user may only insert and read |
+| audit | `audit_log` | actor_type, actor_id, action, target_type, target_id, details jsonb, request_id, created_at. Append-only: the application's database user may only insert and read, see below |
 
 ### `user_account` and `user_role`
 
@@ -104,6 +104,23 @@ Implemented by [V4](../backend/src/main/resources/db/migration/V4__create_sessio
 
 - No foreign key to `user_account`: the library does not know it. A session whose account is missing is refused.
 - Rollback: the application of M2-02 starts on this database and ignores both tables ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping them only logs everybody out.
+
+### `audit_log`
+
+Implemented by [V5](../backend/src/main/resources/db/migration/V5__create_audit_log.sql). Only [AuditLog](../backend/src/main/java/com/cun/ecommerce/audit/internal/AuditLog.java) writes it, always in the transaction of the action.
+
+| Column | Content |
+|---|---|
+| `id`, `created_at` | Set by the database. The application has no right to write them, so it cannot backdate an entry. `created_at` is the start of the transaction |
+| `actor_type`, `actor_id` | `ACCOUNT` with its ID, or `COMMAND` without one (owner, 2026-12-27). A constraint refuses an account without ID |
+| `action`, `target_type`, `target_id` | Fixed names and an ID. A new name needs a migration |
+| `details` | JSON object with the values that one kind of event has, such as `{"role": "ADMIN"}`; often empty |
+| `request_id` | As in the log; empty for a command. A client can choose it, so it helps to search and proves nothing |
+
+- No foreign key: entries must not depend on other rows, and `target_id` will name rows of many tables.
+- Rights of `cun_app`: SELECT, and INSERT only on the columns that it may set.
+- Never an email address, name, phone number, IP address or text from a request ([SECURITY.md](SECURITY.md#5-security-logging)).
+- Rollback: the application of M2-03 starts on this database and ignores the table ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Never drop it once it has real entries.
 
 ### Registration
 
@@ -255,7 +272,7 @@ Rules for migrations:
 - Default privileges work only for objects created by `cun_migration`. Never create objects as `cun_admin`.
 - Reading is the only default. Grant writes for each table, for example `GRANT INSERT, UPDATE ON shop TO cun_app`. A forgotten grant fails
   at once; a grant that is too wide would never be noticed.
-- Append-only tables (`audit_log`, `stock_movement`, the history tables) get `GRANT INSERT` and nothing more.
+- Append-only tables (`audit_log`, `stock_movement`, the history tables) get `GRANT INSERT` and nothing more besides the reading by default. `audit_log` gets it only for the columns that the application may set.
 - An extension such as `pg_trgm` (M3) needs `CREATE` on the database, which `cun_migration` does not have. Decide then between a grant and a
   step in the first setup.
 

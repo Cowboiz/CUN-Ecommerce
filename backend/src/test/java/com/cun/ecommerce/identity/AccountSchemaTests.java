@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -44,6 +45,15 @@ class AccountSchemaTests {
 
     /** All rights of cun_app on tables that belong to CUN. A new table must be added here on purpose. */
     static final List<String> RIGHTS = List.of(
+            "audit_log SELECT",
+            // Not id and created_at: the application cannot write an entry for another time.
+            "audit_log.action INSERT",
+            "audit_log.actor_id INSERT",
+            "audit_log.actor_type INSERT",
+            "audit_log.details INSERT",
+            "audit_log.request_id INSERT",
+            "audit_log.target_id INSERT",
+            "audit_log.target_type INSERT",
             "auth_throttle DELETE",
             "auth_throttle INSERT",
             "auth_throttle SELECT",
@@ -208,7 +218,8 @@ class AccountSchemaTests {
         asOwner.executeWithoutResult(status -> {
             status.setRollbackOnly();
             owner.execute("GRANT DELETE ON user_role TO cun_app");
-            assertThat(rights(owner)).contains("user_role DELETE");
+            owner.execute("GRANT UPDATE (details) ON audit_log TO cun_app");
+            assertThat(rights(owner)).contains("user_role DELETE", "audit_log.details UPDATE");
         });
     }
 
@@ -237,7 +248,22 @@ class AccountSchemaTests {
                 "ALTER TABLE spring_session ADD COLUMN forbidden int",
                 "UPDATE spring_session_attributes SET attribute_bytes = ''",
                 "DELETE FROM spring_session_attributes",
-                "DROP TABLE spring_session_attributes"
+                "DROP TABLE spring_session_attributes",
+                // ID-19
+                "UPDATE audit_log SET actor_id = NULL",
+                "UPDATE audit_log SET created_at = now()",
+                "DELETE FROM audit_log",
+                "TRUNCATE audit_log",
+                "ALTER TABLE audit_log DROP CONSTRAINT audit_log_actor_complete",
+                "ALTER TABLE audit_log DISABLE TRIGGER ALL",
+                "ALTER TABLE audit_log OWNER TO cun_app",
+                "CREATE RULE forbidden AS ON INSERT TO audit_log DO INSTEAD NOTHING",
+                "DROP INDEX audit_log_target_idx",
+                "DROP TABLE audit_log",
+                "INSERT INTO audit_log (created_at, actor_type, action, target_type, target_id, details)"
+                        + " VALUES (now() - interval '1 year', 'COMMAND', 'PASSWORD_RESET', 'ACCOUNT', uuidv7(), '{}')",
+                "INSERT INTO audit_log (id, actor_type, action, target_type, target_id, details)"
+                        + " VALUES (uuidv7(), 'COMMAND', 'PASSWORD_RESET', 'ACCOUNT', uuidv7(), '{}')"
             })
     void applicationMayNotRun(String sql) {
         var error = catchThrowableOfType(DataAccessException.class, () -> app.execute(sql));
@@ -285,12 +311,12 @@ class AccountSchemaTests {
     /** From the state of M2-02, with data. Then the application of M2-02 again, which does not know V4. */
     @Test
     void databaseOfRegistrationCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) throws Exception {
-        owner.execute("DROP TABLE spring_session, spring_session_attributes");
-        owner.update("DELETE FROM flyway_schema_history WHERE version = '4'");
+        owner.execute("DROP TABLE spring_session, spring_session_attributes, audit_log");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5')");
         app.update("INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)");
         var before = owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id");
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
 
         assertThat(owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id"))
                 .isEqualTo(before);
@@ -298,15 +324,41 @@ class AccountSchemaTests {
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
-        for (var file :
-                new PathMatchingResourcePatternResolver().getResources("classpath:db/migration/V[123]__*.sql")) {
-            Files.write(older.resolve(file.getFilename()), file.getContentAsByteArray());
+        assertThatCode(() -> startOlder(older, "[123]", 5)).doesNotThrowAnyException();
+    }
+
+    /** From the state of M2-03, with somebody logged in. Then the migrations of M2-03 again, which do not know V5. */
+    @Test
+    void databaseOfLoginCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
+        owner.execute("DROP TABLE audit_log");
+        owner.update("DELETE FROM flyway_schema_history WHERE version = '5'");
+        app.update("INSERT INTO spring_session VALUES (uuidv7(), uuidv7(), 1, 1, 1, 1, NULL)");
+        var before = List.of(content("user_account"), content("user_role"), content("spring_session"));
+
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+
+        assertThat(List.of(content("user_account"), content("user_role"), content("spring_session")))
+                .isEqualTo(before);
+        assertThat(app.update("DELETE FROM spring_session")).isEqualTo(1);
+        assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
+        assertThatCode(() -> startOlder(older, "[1234]", 5)).doesNotThrowAnyException();
+    }
+
+    private List<Map<String, Object>> content(String table) {
+        return owner.queryForList("SELECT * FROM " + table);
+    }
+
+    /** What Flyway does when an application starts that has only the given migrations. */
+    private void startOlder(Path directory, String versions, int applied) throws Exception {
+        for (var file : new PathMatchingResourcePatternResolver()
+                .getResources("classpath:db/migration/V" + versions + "__*.sql")) {
+            Files.write(directory.resolve(file.getFilename()), file.getContentAsByteArray());
         }
         var previous = Flyway.configure()
                 .configuration(flyway.getConfiguration())
-                .locations("filesystem:" + older)
+                .locations("filesystem:" + directory)
                 .load();
-        assertThat(previous.info().applied()).hasSize(4);
+        assertThat(previous.info().applied()).hasSize(applied);
         assertThatCode(previous::validate).doesNotThrowAnyException();
         assertThat(previous.migrate().migrationsExecuted).isZero();
     }
@@ -323,12 +375,20 @@ class AccountSchemaTests {
     }
 
     private static List<String> rights(JdbcTemplate connection) {
+        // The second half finds rights on single columns.
         return connection.queryForList("""
-                SELECT c.relname || ' ' || p.name
+                SELECT c.relname || ' ' || p.name AS found
                   FROM pg_class c,
                        unnest(ARRAY['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER','MAINTAIN']) AS p (name)
                  WHERE c.relnamespace = 'cun'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm')
                    AND has_table_privilege('cun_app', c.oid, p.name)
+                UNION ALL
+                SELECT c.relname || '.' || a.attname || ' ' || p.name
+                  FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped,
+                       unnest(ARRAY['SELECT','INSERT','UPDATE','REFERENCES']) AS p (name)
+                 WHERE c.relnamespace = 'cun'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm')
+                   AND NOT has_table_privilege('cun_app', c.oid, p.name)
+                   AND has_column_privilege('cun_app', c.oid, a.attnum, p.name)
                  ORDER BY 1""", String.class);
     }
 

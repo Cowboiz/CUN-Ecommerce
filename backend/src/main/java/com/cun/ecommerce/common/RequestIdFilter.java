@@ -55,6 +55,11 @@ public class RequestIdFilter extends OncePerRequestFilter {
         return (String) request.getAttribute(ID_ATTRIBUTE);
     }
 
+    /** The ID of the request that this thread works for, or null if there is none, as in a command. */
+    public static String currentRequestId() {
+        return MDC.get(MDC_KEY);
+    }
+
     /**
      * For a failure after a part of the response is sent. The status can no longer change, so the connection is closed
      * when the request leaves this filter. Only that tells the client that the rest is missing.

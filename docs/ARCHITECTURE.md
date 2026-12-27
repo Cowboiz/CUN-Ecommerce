@@ -44,7 +44,7 @@ Base package `com.cun.ecommerce`.
 | `payment` | Online payments, attempts, IPN, refunds | audit |
 | `order` | Checkout, customer and seller orders, state machine, COD collection, commission rate, shipping fee | identity, seller, catalog, inventory, cart, payment, audit |
 | `settlement` | Read-only settlement report | order, seller |
-| `common` | Error model, paging, `Money`, current-user access. No business rules | — |
+| `common` | Error model, paging, `Money`, current-user access, names of the roles. No business rules | — |
 | `config` | Spring wiring, security filter chain | any module's public API |
 
 Every business module may use `common`. The graph has **no cycles**.
@@ -108,8 +108,8 @@ or a database.
 | | Modules |
 |---|---|
 | Designed (table above) | 11: 9 business, `common`, `config` |
-| Exist in code | 3: `common`, `config`, and since M2-01 `identity`, which has only `internal` types and no public API yet. Two dependencies: `config` → `common`, and since M2-02 `identity` → `common` |
-| Rules proven in production code | Those 3. Nothing uses `identity` yet; for calls between business modules only small examples in the test sources prove that violations are found |
+| Exist in code | 4: `common`, `config`, since M2-01 `identity`, which has only `internal` types and no public API yet, and since M2-04 `audit` with [AuditApi](../backend/src/main/java/com/cun/ecommerce/audit/AuditApi.java). Three dependencies: `config`, `identity` and `audit` → `common`. `identity` → `audit` comes with the first audited action (M2-05) |
+| Rules proven in production code | Those 4. Nothing uses `identity` or `audit` yet; for calls between business modules only small examples in the test sources prove that violations are found |
 
 | Refused | Found by |
 |---|---|

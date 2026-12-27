@@ -49,7 +49,7 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 | FR-ADM-02 | catalog | M3 (cart check in M4, checkout in M5) | A suspended product disappears at once and cannot be bought, even if already in a cart; reinstating follows BR-20 (MS-01 to MS-03) |
 | FR-ADM-03 | order, payment | M7 | A refund can be completed once and records who completed it |
 | FR-ADM-04 | order | M7 | Only Admin; the change is audited; it applies to new orders only |
-| FR-ADM-05 | audit | M7 (recording from M2) | Each action listed in SECURITY section 5 creates one entry with actor, target and time; entries cannot be edited through the application |
+| FR-ADM-05 | audit | M7 (recording from M2) | Each action listed in SECURITY section 5 creates one entry with actor, target and time; entries cannot be edited through the application. Recording implemented in M2-04 (`AuditTests`), the first real action in M2-05 |
 
 Non-functional requirements: NFR-01 M5–M6; NFR-02 M8; NFR-03 every milestone; NFR-04 and NFR-05 every
 UI milestone and M8; NFR-06 M1; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.

@@ -47,6 +47,8 @@ A locked account receives no link. Mailpit captures email in development; nothin
 Two separate questions, both answered on the server:
 
 1. **Role**: may this kind of user call this endpoint? Deny by default in the filter chain.
+   The roles are independent: an admin is not also a seller, and one user can have several. Each endpoint has one line in
+   [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java); wildcards are refused, so a new endpoint stays closed, also for an admin, until somebody has decided.
 2. **Ownership**: is this particular record theirs? The owner is part of the query, such as
    `findByIdAndShopId(id, currentShopId)`. The shop ID comes from the session user, never from the request.
 
@@ -99,13 +101,18 @@ command using environment variables, never by a default password in code.
 ## 5. Security logging
 
 Log login success and failure, lockout, password change and reset, denied access, shop and product decisions, account
-locks, admin actions on orders, refund completion, setting changes (old and new value) and rejected IPNs, each with time, actor, target, IP and request ID. Never log passwords,
-session IDs, CSRF tokens, signatures or full addresses.
+locks, admin actions on orders, refund completion, setting changes (old and new value) and rejected IPNs, each with time, actor, target and request ID. Never log passwords,
+session IDs, CSRF tokens, signatures or full addresses. The IP address is only in the application log, never in the audit log
+(owner, 2026-12-27): audit entries cannot be deleted, and the retention of personal data is open (OQ-14). The request ID connects the two.
 
 Two destinations: the **audit log** in the database holds completed business actions for admins to search (FR-ADM-05), and
 **application logs** hold technical events, such as failed logins and rejected IPNs, that could arrive in large numbers.
 Audit entries cover shop and product decisions (with reason and content revision), changes to controlled vocabularies, account locks, password changes and resets, admin order actions, refund
 completion and setting changes.
+
+Since M2-04 the module `audit` writes the audit log ([table and rights](DATABASE_DESIGN.md#audit_log)). [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) lists what can be recorded.
+Its values are only IDs and fixed names; a test refuses any other type. The reason of a shop or product decision (M3) will be the first text: decide then what it may contain.
+"Append-only" is a promise about the application, not about people: the owner of the table and the database administrator can change every entry.
 
 ## 6. Implemented baseline
 
@@ -114,7 +121,8 @@ Since M1-03 the filter chain denies every request that is not listed in [Securit
 | Now | Later |
 |---|---|
 | Open to everybody: `GET /api/actuator/health` (only the status), `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | Public pages of the shop (M3) |
-| With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | Customer, seller and admin rules (M2-04) |
+| With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | — |
+| Rules for customer, seller and admin exist and are tested (M2-04), but no endpoint needs one yet | With each endpoint, first in M3 |
 | Everything else is denied: 401 for a guest, 403 with a login | Stays |
 | 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Stays |
 | A change without a valid CSRF token gets 403 before the login is checked. Only the header counts | Stays |

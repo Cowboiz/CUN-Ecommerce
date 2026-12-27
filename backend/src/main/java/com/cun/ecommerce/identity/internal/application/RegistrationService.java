@@ -1,6 +1,6 @@
 package com.cun.ecommerce.identity.internal.application;
 
-import com.cun.ecommerce.identity.internal.domain.Role;
+import com.cun.ecommerce.common.Role;
 import com.cun.ecommerce.identity.internal.domain.UserAccount;
 import com.cun.ecommerce.identity.internal.persistence.UserAccountRepository;
 import org.springframework.stereotype.Service;
