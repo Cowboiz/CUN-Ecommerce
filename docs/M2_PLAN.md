@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1, D2 and D3 Accepted; D4, D5, D6 and D11 Accepted for registration; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings). Implemented and in review: M2-02 (registration). Everything else is a plan.
+Status: **D1, D2 and D3 Accepted; D4, D5, D6 and D11 Accepted for registration; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
