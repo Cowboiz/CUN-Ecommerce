@@ -277,8 +277,8 @@ class RegistrationRequestTests {
                             .status())
                     .isEqualTo(401);
         }
-        for (var path :
-                List.of(PATH + "/", PATH + "/x", "/api/v1/auth", "/api/v1/auth/Register", "/api/v1/auth/login")) {
+        for (var path : List.of(
+                PATH + "/", PATH + "/x", "/api/v1/auth", "/api/v1/auth/Register", "/api/v1/auth/password-resets")) {
             assertThat(api.post(path, "{}", "Content-Type", "application/json").status())
                     .as(path)
                     .isEqualTo(401);

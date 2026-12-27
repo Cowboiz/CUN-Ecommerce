@@ -771,7 +771,7 @@ Mục này dùng code thật trong [frontend/](../frontend/README.md). Chỗ nà
 ### 19.14 Session cookie và CSRF
 
 - **Là gì:** Trình duyệt tự gửi cookie, kể cả khi trang khác gây ra request. CSRF token chứng minh request đến từ trang của mình.
-- **Ở CUN:** cookie `XSRF-TOKEN` **đã** xuất hiện, do `csrf.spa()` của Spring. Sau này (M2) client đọc nó và gửi header `X-XSRF-TOKEN`; cookie session thì `HttpOnly`, JavaScript không đọc được.
+- **Ở CUN:** cookie `XSRF-TOKEN` **đã** xuất hiện, do Spring Security. Sau này (M2-08) client đọc nó và gửi header `X-XSRF-TOKEN`; cookie session thì `HttpOnly`, JavaScript không đọc được.
 - **Lỗi thường gặp:** Để token đăng nhập trong `localStorage`: một lỗi XSS là mất.
 - **Xem:** [SECURITY.md](SECURITY.md#1-authentication)
 - **Phỏng vấn:** "Cookie CSRF cố ý đọc được bằng JavaScript; trang khác origin không đọc được nên không gửi đúng header."
@@ -2068,3 +2068,187 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 - **`permitAll` không có nghĩa là không bảo vệ.** Endpoint công khai cần nhiều lớp hơn: nginx, CSRF, kích thước, bộ đếm, CPU.
 
 **Tự kiểm tra:** vì sao đếm trước khi băm, và vì sao lượt đếm không nằm chung transaction với tài khoản?
+
+## 28. Đăng nhập và phiên (M2-03)
+
+**Đã có:** đăng nhập, đăng xuất, "tôi là ai", phiên trong PostgreSQL, giới hạn đăng nhập. **Chưa có:** quy tắc theo role (M2-04), đặt lại mật khẩu (M2-05), đổi mật khẩu (M2-06), màn hình (M2-08). Thiết kế: [M2_PLAN.md](M2_PLAN.md#4-sessions-and-authorization).
+
+Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/SessionController.java) → [LoginService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/LoginService.java) → [LoginLimit](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/LoginLimit.java) → [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java).
+
+### 28.1 Authentication và authorization
+
+- **Là gì:** authentication trả lời "bạn là ai"; authorization trả lời "bạn được làm gì".
+- **CUN áp dụng:** `LoginService` xác định tài khoản. `SecurityConfiguration` quyết định địa chỉ nào cần đăng nhập. Thiếu cái đầu là 401, thiếu cái sau là 403.
+- **Đánh đổi:** hiện chỉ có "đã đăng nhập hay chưa". Quy tắc theo role và chủ sở hữu đến ở M2-04.
+- **Hỏi:** "Vì sao 401 tên là Unauthorized mà lại nói về authentication?" **Đáp:** "Tên lịch sử của HTTP. Hiểu là "chưa biết bạn là ai"; 403 mới là "biết rồi, nhưng không được"."
+
+### 28.2 Stateful và stateless
+
+- **Là gì:** stateful thì server nhớ ai đang đăng nhập; stateless thì mọi thông tin nằm trong thứ client gửi lên.
+- **CUN áp dụng:** stateful, nhưng trạng thái ở PostgreSQL chứ không trong bộ nhớ của Java. Test khởi động một ứng dụng thứ hai và dùng lại phiên của ứng dụng thứ nhất.
+- **Đánh đổi:** mỗi request cần đăng nhập phải hỏi database. Đổi lại, thu hồi quyền có hiệu lực ở request kế tiếp.
+- **Hỏi:** "Stateful thì có chạy nhiều server được không?" **Đáp:** "Được, nếu trạng thái ở nơi chung. Chỉ session trong RAM mới bị dính vào một server."
+
+### 28.3 Session phía server và JWT
+
+- **Là gì:** session là một mã ngẫu nhiên trỏ tới dữ liệu ở server. JWT là dữ liệu có chữ ký, tự nó đã đủ.
+- **CUN áp dụng:** session ([ADR-0006](adr/0006-session-authentication.md)). CUN có một trình duyệt, một backend, một origin.
+- **Đánh đổi:** JWT không cần tra cứu, nhưng khoá tài khoản thì JWT vẫn đúng chữ ký tới khi hết hạn. Muốn thu hồi ngay phải có danh sách chặn, tức là lại có trạng thái.
+- **Hỏi:** "Khi nào chọn JWT?" **Đáp:** "Khi nhiều dịch vụ độc lập cần kiểm tra danh tính mà không gọi về một nơi, và chấp nhận thu hồi chậm."
+
+### 28.4 Vòng đời của Spring Session JDBC
+
+- **Là gì:** một filter thay `HttpSession` của Tomcat bằng bản lưu trong database.
+- **CUN áp dụng:** `request.getSession()` tạo phiên; filter ghi nó **trước khi** câu trả lời được gửi đi; request sau đọc lại theo cookie và cập nhật thời điểm dùng; job mỗi phút xoá phiên hết hạn. Bảng do Flyway tạo ở [V4](../backend/src/main/resources/db/migration/V4__create_sessions.sql), không phải do thư viện.
+- **Đánh đổi:** nâng phiên bản thư viện có thể cần migration. Một test so V4 với script trong thư viện để không quên.
+- **Hỏi:** "Client nhận 200 mà phiên chưa lưu được không?" **Đáp:** "Không. Lưu lỗi thì client nhận 500 và không có cookie. Có test đổi tên bảng để chứng minh."
+
+### 28.5 SecurityContextRepository
+
+- **Là gì:** nơi Spring Security hỏi "request này là của ai". Mặc định nó cất cả object `SecurityContext` vào session.
+- **CUN áp dụng:** [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) chỉ cất bốn giá trị: ID, `security_version`, giờ đăng nhập, token CSRF. Tài khoản và role đọc lại từ database.
+- **Đánh đổi:** phải tự viết khoảng 40 dòng. Đổi lại không có role cũ trong session.
+- **Hỏi:** "Đọc database ở mọi request sao?" **Đáp:** "Chỉ khi có ai hỏi người dùng là ai. Spring gọi `loadContext` lười biếng, nên trang công khai không tốn câu lệnh nào."
+
+### 28.6 Chuỗi filter của Spring Security
+
+- **Là gì:** các bước chạy lần lượt trước controller. Bước nào từ chối thì các bước sau không chạy.
+- **CUN áp dụng:** request ID → Spring Session → đọc danh tính → CSRF → phân quyền → controller. Vì CSRF đứng trước phân quyền, `POST /logout` thiếu token là 403 dù bạn là khách.
+- **Đánh đổi:** lỗi trong filter không tới được `@RestControllerAdvice`. CUN phải có trang lỗi riêng cùng định dạng.
+- **Hỏi:** "Trang lỗi có chạy lại filter không?" **Đáp:** "Có, và đó là một lỗi thật ở task này: database hỏng, trang lỗi lại đọc session, hỏng lần hai, client nhận câu trả lời cụt. Giờ Spring Session bỏ qua lần chạy đó."
+
+### 28.7 HttpOnly, Secure, SameSite và `__Host-`
+
+- **Là gì:** `HttpOnly`: JavaScript không đọc được. `Secure`: chỉ gửi qua HTTPS. `SameSite=Lax`: trang khác gửi `POST` thì không kèm cookie. `__Host-`: trình duyệt chỉ nhận nếu có `Secure`, path `/` và không có domain.
+- **CUN áp dụng:** mặc định là `__Host-CUN_SESSION` với đủ cờ. Chỉ profile `local-http` đổi tên và tắt `Secure`. Quên cấu hình ở server thì an toàn, không phải ngược lại.
+- **Đánh đổi:** máy local phải bật profile đó. `XSRF-TOKEN` cố ý không có `HttpOnly`, vì JavaScript phải đọc nó.
+- **Hỏi:** "`HttpOnly` có chống XSS không?" **Đáp:** "Không. Nó chỉ chặn việc lấy cookie mang đi. Mã độc trong trang vẫn gửi request được ngay tại đó."
+
+### 28.8 CSRF trong SPA
+
+- **Là gì:** server đặt token vào cookie đọc được; JavaScript chép nó sang header. Trang khác không đọc được cookie nên không chép được.
+- **CUN áp dụng:** đăng nhập và đăng xuất đều xoá token cũ. Client **luôn** gọi `GET /auth/me` ngay sau đó để nhận token mới. Chỉ header được tính; tham số trên URL thì không, vì URL hay nằm trong log.
+- **Đánh đổi:** thêm một request. Đổi lại, token cũ hết giá trị cùng với phiên của nó (mục 28.23).
+- **Hỏi:** "Vì sao đăng nhập cũng cần CSRF?" **Đáp:** "Nếu không, trang lạ có thể đăng nhập bạn vào tài khoản của kẻ tấn công, rồi bạn nhập địa chỉ nhà vào đó."
+
+### 28.9 Session fixation và hijacking
+
+- **Là gì:** fixation: kẻ xấu đặt sẵn mã cho nạn nhân rồi chờ họ đăng nhập. Hijacking: lấy trộm mã đang dùng.
+- **CUN áp dụng:** đăng nhập luôn tạo phiên **mới hoàn toàn**. Khách không bao giờ có phiên, nên không có gì để đặt sẵn.
+- **Đánh đổi:** `changeSessionId()` ngắn hơn, nhưng với Spring Session nó giữ nguyên dòng trong bảng. Một request đang chạy với mã cũ sẽ ghi mã cũ trở lại. Test `runningRequestDoesNotBringAReplacedSessionBack` bắt đúng lỗi này.
+- **Hỏi:** "Đổi mã có chống hijacking không?" **Đáp:** "Không. Chống hijacking là việc của HTTPS, `HttpOnly`, không ghi mã vào log, và thời hạn ngắn."
+
+### 28.10 Hết hạn do không dùng và hết hạn tuyệt đối
+
+- **Là gì:** idle đếm từ request cuối; absolute đếm từ lúc đăng nhập.
+- **CUN áp dụng:** 30 phút và 12 giờ. Idle do Spring Session lo. Absolute do `AccountSession` so với giờ đăng nhập, request không kéo dài được.
+- **Đánh đổi:** người làm việc cả ngày phải đăng nhập lại. Nếu chỉ có idle, kẻ trộm cookie giữ phiên mãi mãi bằng cách gửi request đều đặn.
+- **Hỏi:** "Test 12 giờ kiểu gì?" **Đáp:** "Không chờ. Sửa giờ đăng nhập trong bảng thành quá khứ rồi gửi request."
+
+### 28.11 Kết thúc logic và kết thúc vật lý
+
+- **Là gì:** logic: phiên không còn giá trị. Vật lý: dòng trong bảng bị xoá.
+- **CUN áp dụng:** đổi `security_version` là kết thúc logic, ngay khi commit. Xoá dòng chỉ là dọn dẹp, chậm hay lỗi cũng không sao.
+- **Đánh đổi:** bảng có thể còn dòng vô dụng một lúc.
+- **Hỏi:** "Sao không xoá thẳng mọi phiên khi đổi mật khẩu?" **Đáp:** "Spring Session dùng transaction riêng. Đổi mật khẩu bị rollback thì phiên vẫn mất, và tám lần đổi cùng lúc có thể cạn connection."
+
+### 28.12 `security_version` và race condition
+
+- **Là gì:** một số tăng lên mỗi khi quyền thay đổi; phiên giữ số lúc đăng nhập.
+- **CUN áp dụng:** băm mất khoảng 0,2 giây, đủ để tài khoản đổi. Nên: đọc hash và version **cùng một câu lệnh**, băm, đọc lại, khác thì từ chối. Phiên mang số **đọc lần đầu**.
+- **Đánh đổi:** thêm một câu SELECT.
+- **Hỏi:** "Nếu tài khoản đổi ngay sau lần đọc lại?" **Đáp:** "Phiên mang số cũ nên request đầu tiên đã bị từ chối. Nếu lấy số mới nhất thì phiên của mật khẩu cũ sẽ sống tiếp; đó là lỗi cố ý số 2 trong bộ thử."
+
+### 28.13 Dò tài khoản và kênh thời gian
+
+- **Là gì:** lấy thông tin từ câu trả lời khác nhau, hoặc từ thời gian khác nhau.
+- **CUN áp dụng:** email lạ và mật khẩu sai trả cùng mã, cùng nội dung, cùng header, và cùng tốn một lần băm. `ACCOUNT_LOCKED` chỉ hiện sau khi mật khẩu đúng.
+- **Đánh đổi:** đăng ký vẫn trả 409 cho email đã có, nên việc dò chỉ bị làm chậm chứ chưa hết ([PG-1](RISK_REGISTER.md)).
+- **Hỏi:** "Sao CI không đo thời gian?" **Đáp:** "Máy CI chạy nhanh chậm thất thường. Test đếm số lần băm và băm với cái gì; đó mới là nguyên nhân."
+
+### 28.14 Dummy bcrypt
+
+- **Là gì:** băm với một giá trị giả khi không có giá trị thật để so.
+- **CUN áp dụng:** [PasswordHasher](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordHasher.java) luôn băm **đúng một lần**, cost 12, kể cả khi hash trong database hỏng hoặc có cost nguy hiểm. Mật khẩu quá 72 byte cũng vậy và không bao giờ khớp.
+- **Đánh đổi:** tốn CPU cho người không tồn tại. Giới hạn đăng nhập và RL-9 giữ mức đó trong tầm kiểm soát.
+- **Hỏi:** "Hash giả có thể bị đoán trúng không?" **Đáp:** "Dù khớp cũng vô ích: kết quả còn phải qua điều kiện "hash đọc được" và "mật khẩu hợp lệ"."
+
+### 28.15 Giới hạn tần suất dùng chung qua database
+
+- **Là gì:** mọi bản của backend đếm vào một nơi.
+- **CUN áp dụng:** ba bộ đếm: theo IP, theo cặp tài khoản + IP, theo tài khoản. Dừng ở bộ đầu tiên hết lượt, để kẻ bị chặn không dùng hết lượt của nạn nhân.
+- **Đánh đổi:** mỗi lần đăng nhập thêm vài câu lệnh ghi. nginx chặn lũ request trước để database không phải chịu.
+- **Hỏi:** "Sao không khoá hẳn tài khoản sau 5 lần sai?" **Đáp:** "Vì khi đó ai cũng khoá được tài khoản của bạn. CUN chỉ làm chậm, theo từng địa chỉ trước."
+
+### 28.16 Cửa sổ cố định và giữ chỗ đồng thời
+
+- **Là gì:** trừ lượt **trước** khi băm, đúng mật khẩu thì trả lại.
+- **CUN áp dụng:** `reserve` là một câu `INSERT ... ON CONFLICT DO UPDATE ... WHERE attempts < limit`. Hết lượt thì câu lệnh không đổi gì. Kết quả kèm thời điểm bắt đầu cửa sổ; `giveBack` chỉ trừ khi thời điểm đó còn khớp.
+- **Đánh đổi:** quanh ranh giới hai cửa sổ có thể thử gấp đôi. Backend chết giữa chừng thì lượt mất luôn; đó là phía an toàn.
+- **Hỏi:** "Không kiểm tra cửa sổ khi trả lượt thì sao?" **Đáp:** "Đăng nhập chậm của cửa sổ cũ sẽ xoá lượt sai của cửa sổ mới. Kẻ tấn công được thử thêm."
+
+### 28.17 Connection khi tính toán nặng
+
+- **Là gì:** connection là tài nguyên ít (10); giữ nó khi đang tốn CPU là lãng phí.
+- **CUN áp dụng:** `LoginService` không có `@Transactional`. Mỗi câu lệnh mượn rồi trả connection. Test kiểm tra số connection đang dùng là 0 ngay lúc băm.
+- **Đánh đổi:** các bước không cùng transaction, nên mới cần đọc lại version.
+- **Hỏi:** "Thêm `@Transactional` cho chắc thì sao?" **Đáp:** "Mười người đăng nhập là hết connection, cả trang đứng. Và lượt đếm sẽ bị rollback cùng lỗi."
+
+### 28.18 Fail closed
+
+- **Là gì:** khi không kiểm tra được thì từ chối, không cho qua.
+- **CUN áp dụng:** không đọc được tài khoản thì request kết thúc bằng 500. Không coi là đã đăng nhập, cũng không coi là khách.
+- **Đánh đổi:** database hỏng thì không ai đăng nhập được.
+- **Hỏi:** "Sao không coi là khách cho nhẹ nhàng?" **Đáp:** "Frontend sẽ tưởng bạn đã đăng xuất và xoá dữ liệu trên màn hình. Lỗi tạm thời không được giả làm câu trả lời."
+
+### 28.19 Tương thích khi serialize session
+
+- **Là gì:** session được ghi thành byte. Class đổi thì bản mới có thể không đọc được byte cũ.
+- **CUN áp dụng:** chỉ có `String`, `Integer`, `Long`. Phiên của bản cũ thiếu token CSRF thì phải đăng nhập lại, không được xử lý như khách. Test giải mã từng giá trị và tìm tên class của CUN hay Spring trong byte: không có. Kiểu lạ thì coi như chưa đăng nhập.
+- **Đánh đổi:** không cất được object cho tiện.
+- **Hỏi:** "Cất cả `UserAccount` thì hại gì?" **Đáp:** "Có hash và email trong bảng session, role thì cũ, và deploy bản mới có thể làm mọi người gặp lỗi."
+
+### 28.20 Test đồng thời với barrier và latch
+
+- **Là gì:** barrier cho nhiều luồng xuất phát cùng lúc; latch giữ một luồng tại đúng điểm cần giữ.
+- **CUN áp dụng:** [SessionTests](../backend/src/test/java/com/cun/ecommerce/identity/SessionTests.java) giữ `GET /auth/me` sau khi nó đã đọc phiên, đăng xuất, rồi mới thả. 50 lần đoán cùng lúc trong [FailedLoginLimitTests](../backend/src/test/java/com/cun/ecommerce/identity/FailedLoginLimitTests.java) chỉ được đúng 5.
+- **Đánh đổi:** test phải biết điểm dừng bên trong code.
+- **Hỏi:** "Dùng `sleep` thì sao?" **Đáp:** "Máy nhanh thì xanh nhầm, máy chậm thì đỏ nhầm. Latch cho cùng một thứ tự ở mọi máy."
+
+### 28.21 Quyền tối thiểu trên bảng session
+
+- **Là gì:** ứng dụng chỉ có đúng quyền nó cần.
+- **CUN áp dụng:** bảng phiên: thêm, sửa, xoá. Bảng giá trị: chỉ đọc và thêm. Khi phiên bị xoá, PostgreSQL xoá giá trị theo bằng quyền của chủ bảng.
+- **Đánh đổi:** M2-06 cần đổi version trong phiên đang dùng, nên có thể phải thêm quyền UPDATE. Khi đó là một migration mới, có lý do.
+- **Hỏi:** "Đã bị chiếm ứng dụng thì quyền này còn ích gì?" **Đáp:** "Kẻ đó vẫn không đổi được cấu trúc bảng, và không sửa được phiên của người khác tại chỗ. Mỗi lớp chặn thêm một việc."
+
+### 28.22 Dọn phiên và tải lên database
+
+- **Là gì:** phiên hết hạn phải được xoá, nếu không bảng lớn mãi.
+- **CUN áp dụng:** Spring Session xoá mỗi phút, có index theo thời điểm hết hạn. Khách không tạo phiên, nên bot không làm đầy bảng.
+- **Đánh đổi:** mỗi request có đăng nhập ghi lại thời điểm dùng: một `UPDATE`. M8 sẽ đo.
+- **Hỏi:** "Job dừng một ngày thì sao?" **Đáp:** "Không ai vào được bằng phiên cũ: khi đọc vẫn kiểm tra hạn. Chỉ tốn chỗ."
+
+### 28.23 Double submit và synchronizer token
+
+- **Là gì:** double submit: server chỉ so cookie với header. Synchronizer token: server **nhớ** token đúng của từng phiên.
+- **CUN áp dụng:** có phiên thì so header với token trong phiên ([CsrfTokens](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/CsrfTokens.java)); cookie chỉ để chở token tới JavaScript. Khách không có phiên nên vẫn dùng double submit.
+- **Đánh đổi:** thêm một giá trị trong phiên. Cách khác là ký token bằng HMAC: không phải nhớ, nhưng phải giữ thêm một secret.
+- **Hỏi:** "Trang lạ không đọc được cookie, vậy double submit thiếu gì?" **Đáp:** "Nó không đọc được nhưng có thể **ghi**. Một subdomain bị chiếm đặt được cookie cho cả domain, rồi gửi header giống hệt. `SameSite` không chặn, vì hai subdomain là cùng site."
+
+### 28.24 Response về sai thứ tự
+
+- **Là gì:** gửi trước không có nghĩa là về trước. `Set-Cookie` chỉ nói tên cookie, không nói của phiên nào.
+- **CUN áp dụng:** phiên bị thu hồi thì chỉ xoá dòng trong database, không gửi lệnh xoá cookie. Đăng xuất vẫn xoá cookie, nên frontend phải chờ xong mới đăng nhập (M2-08).
+- **Đánh đổi:** trình duyệt giữ một cookie chết, vô hại.
+- **Hỏi:** "Người dùng bị văng ra sau khi đăng nhập lại, database lại không có lỗi. Tìm ở đâu?" **Đáp:** "Xem `Set-Cookie` của các response về **sau** lần đăng nhập. Phiên trong database và cookie trong trình duyệt là hai trạng thái khác nhau."
+
+### Bài học từ lần làm này
+
+- **Test đúng câu hỏi.** Test cũ thử token cũ khi cookie đã mất, nên bị từ chối vì thiếu cookie, không phải vì token cũ. Nó xanh nhưng không chứng minh điều cần chứng minh. Review tìm ra bằng cách gửi **cả cặp**.
+- **Kết quả đúng chưa đủ.** `matches` trả `false` cho mật khẩu quá dài, nhưng vẫn đưa nó vào bcrypt. Phải kiểm tra cả thứ được chuyển đi.
+- **Mặc định của framework cũng là code.** Spring MVC phát một sự kiện sau mỗi request và hỏi tên người dùng, tức là đọc lại tài khoản. Không ai dùng sự kiện đó. Nó làm hỏng câu trả lời lỗi, và chỉ lộ ra khi test đổi tên bảng.
+- **Test phải thử cả lúc hỏng.** Mọi test đường thẳng đều xanh trong khi trang lỗi bị cụt.
+- **Cùng một việc, hai cách viết.** Tomcat xoá cookie bằng ngày 1970, Spring Session bằng `Max-Age=0`. Trình duyệt hiểu cả hai; trình duyệt giả trong test thì phải dạy.
+
+**Tự kiểm tra:** vì sao phiên mang version đọc **trước** khi băm? Vì sao đăng nhập lại phải tạo phiên mới thay vì chỉ đổi mã?

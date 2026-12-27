@@ -12,7 +12,7 @@ version, and section "Compatibility" separates what was checked from what only a
 | Spring Boot | 4.2.x (4.2.1) | Accepted | Newest supported line; 4.0 support ends 2026-12-31, 3.5 already ended |
 | Maven Wrapper | 3.3.4 with Maven 3.9.16 | Accepted | Boot needs 3.6.3 or later; wrapper gives everyone the same version and checks its SHA-256 |
 | Spring Web MVC, Validation, Data JPA (Hibernate 7.4), Security 7.2 | Managed by Boot | Accepted | Standard, well-documented stack |
-| Spring Session JDBC | Managed by Boot | Proposed | Sessions survive a redeploy without adding Redis |
+| Spring Session JDBC | Managed by Boot (4.2.0) | Accepted | Sessions survive a redeploy without adding Redis |
 | Flyway | Managed by Boot (12.11) | Accepted | Versioned schema changes. Do not override with 13.x |
 | springdoc-openapi | 3.3.1, only `springdoc-openapi-starter-webmvc-api`, test scope | Accepted | Generates [openapi.json](openapi.json) in a test. Not in the JAR, so there is no documentation page or address that could be public by mistake |
 | Swagger annotations | 3.0.0, `swagger-annotations` | Accepted with springdoc | Descriptions on endpoints and types. The only part in the JAR; contains no logic |
@@ -77,12 +77,12 @@ Tags name exact versions, never `latest`. Update them together with the versions
 
 ## Reviewed updates
 
-Recommendations of the review on 2026-12-27. The owner decides; until then the versions above stay.
+Decided by the owner on 2026-12-27, as the review recommended. The versions above stay.
 
-| Update | Recommendation | Why | Look again |
+| Update | Decision | Why | Look again |
 |---|---|---|---|
-| nginx 1.30.9 to 1.31 ([PR 12](https://github.com/Cowboiz/CUN-Ecommerce/pull/12)) | Reject | 1.31 is the development line. 1.30.9 has the same security fixes of the same day, and CUN needs no new function. The proposed tag has no patch version. 1.31.11 passed all system checks | When a stable 1.32 appears, or a fix is missing in 1.30 |
-| Maven 3.9.16 to 3.10.3 ([PR 13](https://github.com/Cowboiz/CUN-Ecommerce/pull/13)) | Defer | Works, but 3.9 is still maintained and 3.10 changes more than the build tool: the order of all 88 libraries in the class path of the JAR, and requests to other repositories that the POM of Flyway names. The pull request also stores `mvnw.cmd` with CRLF, against `.gitattributes` | When Maven 4.0 is released, because then 3.9 is no longer one of the two maintained lines; or when a security fix exists only in 3.10 |
+| nginx 1.30.9 to 1.31 ([PR 12](https://github.com/Cowboiz/CUN-Ecommerce/pull/12)) | Rejected | 1.31 is the development line. 1.30.9 has the same security fixes of the same day, and CUN needs no new function. The proposed tag has no patch version. 1.31.11 passed all system checks | When a stable 1.32 appears, or a fix is missing in 1.30 |
+| Maven 3.9.16 to 3.10.3 ([PR 13](https://github.com/Cowboiz/CUN-Ecommerce/pull/13)) | Deferred | Works, but 3.9 is still maintained and 3.10 changes more than the build tool: the order of all 88 libraries in the class path of the JAR, and requests to other repositories that the POM of Flyway names. The pull request also stores `mvnw.cmd` with CRLF, against `.gitattributes` | When Maven 4.0 is released, because then 3.9 is no longer one of the two maintained lines; or when a security fix exists only in 3.10 |
 
 ## Compatibility
 
@@ -95,7 +95,7 @@ Recommendations of the review on 2026-12-27. The owner decides; until then the v
 | Security 7.2, JUnit 6 | Versions managed together by Boot 4.2.1 | **Verified** in M1-03: Security 7.2.1, JUnit 6.1.3 |
 | Hibernate 7.4, HikariCP 7.1, PostgreSQL JDBC 42.7 | Versions managed together by Boot 4.2.1 | **Verified** in M1-04 with PostgreSQL 18.7: Hibernate 7.4.18, HikariCP 7.1.0, JDBC 42.7.15 |
 | Testcontainers 2 | Version managed by Boot 4.2.1; also the latest release | **Verified** in M1-10: 2.0.5 with Docker Engine 28.2 and PostgreSQL 18.7, on Windows and Linux |
-| Session | Version managed by Boot 4.2.1 | Its first use, in M2 |
+| Spring Session JDBC | Version managed by Boot 4.2.1 | **Verified** in M2-03: 4.2.0 with PostgreSQL 18.7, tables from Flyway |
 | Flyway 12.11 and PostgreSQL 18 | Not confirmed from documentation | **Verified** in M1-04: migration on PostgreSQL 18.7, no version warning. The fallback to 17 is not needed |
 | React 19.3, Vite 8.4, React Router 8.5, TanStack Query 5.108, Tailwind 4.3 | Peer dependency ranges match | **Verified** in M1-07: `npm ci` without peer conflicts, build, and run in Chrome with the real backend |
 | React Hook Form 7, Zod 4 | Peer dependency ranges match | Their first use, in M2 |

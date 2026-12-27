@@ -2,19 +2,29 @@ package com.cun.ecommerce.identity.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.Timeout.ThreadMode;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.security.crypto.bcrypt.BCrypt;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -23,8 +33,8 @@ class PasswordHasherTests {
     private static final String PASSWORD = "violet-kettle-on-a-boat";
     private static final Duration LONG = Duration.ofSeconds(30);
 
-    private final PasswordHasher bcrypt = new PasswordHasher(new IdentityProperties(
-            new IdentityProperties.Limit(10, Duration.ofHours(1)), new IdentityProperties.PasswordHashing(null, LONG)));
+    private final PasswordHasher bcrypt = new PasswordHasher(
+            RegistrationLimitTests.settings(new IdentityProperties.PasswordHashing(null, LONG), Duration.ofHours(12)));
 
     @Test
     void hashNamesItsAlgorithmAndCostAndHasItsOwnSalt() {
@@ -48,8 +58,134 @@ class PasswordHasherTests {
         assertThat(bcrypt.matches(start + "!", hash)).isTrue();
         assertThat(bcrypt.matches(start + "?", hash)).isFalse();
         assertThatThrownBy(() -> bcrypt.hash(start + "!!")).isInstanceOf(IllegalArgumentException.class);
-        // Known: when comparing, bcrypt ignores the rest. Login must refuse such a password before (docs/M2_PLAN.md).
-        assertThat(bcrypt.matches(start + "!!", hash)).isTrue();
+        // Bcrypt itself ignores the rest when it compares.
+        assertThat(new BCryptPasswordEncoder().matches(start + "!!", hash.substring("{bcrypt}".length())))
+                .isTrue();
+        assertThat(bcrypt.matches(start + "!!", hash)).isFalse();
+        assertThat(bcrypt.matches(start + "!" + "x".repeat(10_000), hash)).isFalse();
+    }
+
+    /** Java would hash "?" instead of half a character. */
+    @Test
+    void halfACharacterMatchesNothing() {
+        var hash = "{bcrypt}" + new BCryptPasswordEncoder(4).encode("violet-kettle-?");
+
+        assertThat(bcrypt.matches("violet-kettle-?", hash)).isTrue();
+        assertThat(bcrypt.matches("violet-kettle-\uD83D", hash)).isFalse();
+    }
+
+    static Stream<Arguments> passwordsForTheEncoder() {
+        var longest = "x".repeat(72);
+        var hash = "{bcrypt}" + new BCryptPasswordEncoder(4).encode(PASSWORD);
+        var madeUp = PasswordHasher.MADE_UP_HASH;
+        var other = PasswordHasher.MADE_UP_PASSWORD;
+        return Stream.of(
+                Arguments.of("usual", PASSWORD, hash, PASSWORD, hash),
+                Arguments.of("empty", "", hash, "", hash),
+                Arguments.of("72 bytes", longest, hash, longest, hash),
+                Arguments.of("72 bytes in 18 characters", "😀".repeat(18), hash, "😀".repeat(18), hash),
+                Arguments.of("73 bytes", longest + "x", hash, other, hash),
+                Arguments.of("73 bytes in 37 characters", "é".repeat(36) + "x", hash, other, hash),
+                Arguments.of("very long", "x".repeat(100_000), hash, other, hash),
+                Arguments.of("first half of a character", "violet-\uD83D", hash, other, hash),
+                Arguments.of("second half of a character", "\uDE00-violet", hash, other, hash),
+                Arguments.of("halves in the wrong order", "\uDE00\uD83D", hash, other, hash),
+                Arguments.of("no account", PASSWORD, null, PASSWORD, madeUp),
+                Arguments.of("damaged hash", PASSWORD, hash + "x", PASSWORD, madeUp),
+                Arguments.of("73 bytes, no account", longest + "x", null, other, madeUp),
+                Arguments.of("half a character, damaged hash", "\uD83D", hash + "x", other, madeUp));
+    }
+
+    /**
+     * What bcrypt really gets: never a password that it would cut or change, but always one calculation. The encoder says yes
+     * to everything, so only the class itself can refuse.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void passwordsForTheEncoder(String name, String password, String stored, String usedPassword, String usedHash) {
+        var encoder = mock(PasswordEncoder.class);
+        when(encoder.matches(any(), any())).thenReturn(true);
+
+        var result = new PasswordHasher(encoder, 1, Duration.ZERO).matches(password, stored);
+
+        // Not with verify: a failure would print the password.
+        var calls = mockingDetails(encoder).getInvocations();
+        assertThat(calls).hasSize(1);
+        var arguments = calls.iterator().next().getArguments();
+        assertThat(usedPassword.contentEquals((CharSequence) arguments[0]))
+                .as("expected password for the encoder")
+                .isTrue();
+        assertThat(arguments[1]).isEqualTo(usedHash);
+        assertThat(result).isEqualTo(password.equals(usedPassword) && usedHash.equals(stored));
+    }
+
+    @Test
+    void madeUpPasswordIsPossible() {
+        assertThat(PasswordPolicy.whyImpossible(PasswordHasher.MADE_UP_PASSWORD))
+                .isEmpty();
+    }
+
+    /** A new password is checked before. If somebody forgets it, nothing is stored that another password would match. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\uD83D", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"})
+    void impossiblePasswordIsNotHashed(String password) {
+        var encoder = mock(PasswordEncoder.class);
+        var hasher = new PasswordHasher(encoder, 1, Duration.ZERO);
+
+        assertThatThrownBy(() -> hasher.hash(password))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageNotContaining(password);
+
+        verifyNoInteractions(encoder);
+    }
+
+    static Stream<Arguments> comparisons() {
+        var hash = "{bcrypt}" + new BCryptPasswordEncoder(4).encode(PASSWORD);
+        var madeUp = PasswordHasher.MADE_UP_HASH;
+        return Stream.of(
+                Arguments.of("correct", PASSWORD, hash, hash, true),
+                Arguments.of("wrong", "x", hash, hash, false),
+                Arguments.of("no account", PASSWORD, null, madeUp, false),
+                Arguments.of("damaged", PASSWORD, hash + "x", madeUp, false),
+                Arguments.of("dangerous cost", PASSWORD, hash.replace("$04$", "$31$"), madeUp, false),
+                Arguments.of("unknown algorithm", PASSWORD, "{unknown}x", madeUp, false),
+                Arguments.of("too long", "x".repeat(73), hash, hash, false),
+                Arguments.of("too long, no account", "x".repeat(73), null, madeUp, false));
+    }
+
+    /** ID-04: whatever is wrong, the work is the same. A login adds nothing to it. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void comparisons(String name, String password, String stored, String compared, boolean result) {
+        var calculations = new ArrayList<String>();
+        var encoder = new PasswordEncoder() {
+            @Override
+            public String encode(CharSequence raw) {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public boolean matches(CharSequence raw, String hash) {
+                calculations.add(hash);
+                // As if everything matched, except what is wrong by itself.
+                return !name.equals("wrong");
+            }
+        };
+
+        assertThat(new PasswordHasher(encoder, 1, Duration.ZERO).matches(password, stored))
+                .isEqualTo(result);
+
+        assertThat(calculations).containsExactly(compared);
+    }
+
+    /** Otherwise the comparison with it would end at once, without the work. */
+    @Test
+    void madeUpHashIsRealWorkWithTheUsualCost() {
+        assertThat(PasswordHasher.isReadable(PasswordHasher.MADE_UP_HASH)).isTrue();
+        assertThat(PasswordHasher.MADE_UP_HASH)
+                .startsWith(bcrypt.hash(PASSWORD).substring(0, "{bcrypt}$2a$12$".length()));
+        var salt = PasswordHasher.MADE_UP_HASH.substring("{bcrypt}".length(), "{bcrypt}$2a$12$".length() + 22);
+        assertThat(BCrypt.hashpw(PASSWORD, salt)).startsWith(salt).hasSize(60);
     }
 
     /** Also no plain text: a stored password without a hash never matches. */
@@ -136,7 +272,8 @@ class PasswordHasherTests {
         var encoder = new HeldEncoder(2);
         var hasher = new PasswordHasher(encoder, 2, Duration.ZERO);
         var first = CompletableFuture.supplyAsync(() -> hasher.hash(PASSWORD));
-        var second = CompletableFuture.supplyAsync(() -> hasher.matches(PASSWORD, "x"));
+        var second = CompletableFuture.supplyAsync(
+                () -> hasher.matches(PASSWORD, PasswordHasher.MADE_UP_HASH.replace("$12$", "$04$")));
         encoder.awaitAllRunning();
 
         assertThatThrownBy(() -> hasher.hash(PASSWORD))

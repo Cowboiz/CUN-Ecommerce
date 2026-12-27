@@ -29,6 +29,11 @@ public final class OpenApiContract {
         for (var header : response.path("headers").propertyNames()) {
             assertThat(answer.headers().getFirst(header)).as(header).isNotBlank();
         }
+        if (answer.status() == 204) {
+            assertThat(answer.body()).isNull();
+            assertThat(response.has("content")).isFalse();
+            return answer;
+        }
         var type = answer.headers().getContentType();
         assertThat(type).isNotNull();
         var schema = response.path("content")

@@ -13,6 +13,8 @@ services:
     <<: *application
     build: ../backend
     environment:
+      # Cookies without "Secure", because nginx listens with plain HTTP on this computer only. Not for a server (M9).
+      SPRING_PROFILES_ACTIVE: local-http
       CUN_DB_HOST: db
       CUN_DB_PORT: 5432
       # Every file in this folder becomes a setting with the name of the file.

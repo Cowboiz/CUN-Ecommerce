@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import jakarta.servlet.FilterChain;
 import java.io.IOException;
+import java.util.UUID;
 import org.apache.catalina.connector.ClientAbortException;
 import org.apache.coyote.CloseNowException;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +47,21 @@ class RequestIdFilterTests {
 
         assertThat(response.getStatus()).isEqualTo(500);
         assertThat(MDC.get("requestId")).isNull();
+    }
+
+    @Test
+    void accountOfARequestIsNotLeftForTheNext() throws Exception {
+        var account = UUID.randomUUID();
+        for (var failure : new RuntimeException[] {null, new IllegalStateException()}) {
+            new RequestIdFilter().doFilter(new MockHttpServletRequest(), new MockHttpServletResponse(), (req, res) -> {
+                RequestIdFilter.logAccount(account);
+                assertThat(MDC.get("accountId")).isEqualTo(account.toString());
+                if (failure != null) {
+                    throw failure;
+                }
+            });
+            assertThat(MDC.get("accountId")).isNull();
+        }
     }
 
     /** Spring Security wraps an Error of its own filters, but other filters are outside. The container would log it raw. */

@@ -2,7 +2,9 @@ package com.cun.ecommerce.identity.internal.web;
 
 import com.cun.ecommerce.common.ErrorCode;
 import com.cun.ecommerce.common.Problems;
+import com.cun.ecommerce.identity.internal.application.AccountLockedException;
 import com.cun.ecommerce.identity.internal.application.EmailTakenException;
+import com.cun.ecommerce.identity.internal.application.InvalidCredentialsException;
 import com.cun.ecommerce.identity.internal.application.RateLimitedException;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.Ordered;
@@ -25,6 +27,25 @@ class IdentityExceptionHandler {
         return problem(
                 Problems.create(
                         HttpStatus.CONFLICT, "EMAIL_TAKEN", "This email address already has an account.", request),
+                new HttpHeaders());
+    }
+
+    /** Not UNAUTHENTICATED, which tells the client to show the login. */
+    @ExceptionHandler(InvalidCredentialsException.class)
+    ResponseEntity<ProblemDetail> invalidCredentials(HttpServletRequest request) {
+        return problem(
+                Problems.create(
+                        HttpStatus.UNAUTHORIZED,
+                        "INVALID_CREDENTIALS",
+                        "The email address or the password is wrong.",
+                        request),
+                new HttpHeaders());
+    }
+
+    @ExceptionHandler(AccountLockedException.class)
+    ResponseEntity<ProblemDetail> accountLocked(HttpServletRequest request) {
+        return problem(
+                Problems.create(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "This account is locked.", request),
                 new HttpHeaders());
     }
 

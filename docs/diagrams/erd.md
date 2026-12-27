@@ -1,11 +1,12 @@
 # Entity Relationship Diagram
 
-Logical model. In the database: `user_account` and `user_role` (M2-01), `auth_throttle` (M2-02). The last one has no relation on purpose: it knows only hashes. Everything else is not implemented. Only key columns are shown; full constraints are in
+Logical model. In the database: `user_account` and `user_role` (M2-01), `auth_throttle` (M2-02), `spring_session` and `spring_session_attributes` (M2-03). `auth_throttle` has no relation on purpose: it knows only hashes. A session names its account inside a value, so the database knows no relation. Everything else is not implemented. Only key columns are shown; full constraints are in
 [DATABASE_DESIGN.md](../DATABASE_DESIGN.md#2-tables).
 
 ```mermaid
 erDiagram
     user_account ||--|{ user_role : has
+    spring_session ||--|{ spring_session_attributes : holds
     user_account ||--o{ address : saves
     user_account ||--o| shop : owns
     user_account ||--o{ cart_item : holds
@@ -58,6 +59,20 @@ erDiagram
         bytea key_hash PK
         timestamptz window_start
         integer attempts
+    }
+    spring_session {
+        char primary_id PK
+        char session_id UK
+        bigint creation_time
+        bigint last_access_time
+        integer max_inactive_interval
+        bigint expiry_time
+        varchar principal_name
+    }
+    spring_session_attributes {
+        char session_primary_id PK, FK
+        varchar attribute_name PK
+        bytea attribute_bytes
     }
     password_reset_token {
         uuid id PK

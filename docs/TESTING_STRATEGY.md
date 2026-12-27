@@ -147,7 +147,7 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 | Fast backend tests | `mvnw test` | Rules, error format, logs, security baseline, module boundaries, and that the guard refuses | No |
 | Full backend build | `mvnw verify` | All of the above, then migrations, roles, privileges and Hibernate on PostgreSQL, formatting, the JAR | Yes; fails without it |
 | Compose setup | `scripts/test-database.ps1` | What Testcontainers cannot show: Compose files, passwords, port, restart, volume, recovery of the packaged JAR, cleanup. Runs the PostgreSQL tests once on that database | Yes |
-| Complete system | `scripts/test-stack.ps1` | What reaches the builds and images, file rights, nginx, networks, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend. Registration through nginx: real and forged addresses, flood, size of the body, private values in all logs | Yes |
+| Complete system | `scripts/test-stack.ps1` | What reaches the builds and images, file rights, nginx, networks, passwords, faults and recovery, data after replacing containers. Errors and cut answers through nginx, with a substitute backend. Registration and login through nginx: real and forged addresses, floods, size of the body, cookies, session after a new container, logout, private values in all logs | Yes |
 | Test of that script | `scripts/test-stack-failures.ps1` | The script notices each of 12 weakened build inputs and file rights, and only that one | Yes |
 | Test of the database script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
 | Copies of the repository | `scripts/test-workspaces.ps1` | Two copies have their own containers and data; missing or foreign identity and wrong resets are refused; an old copy keeps its database. 21 checks with disposable projects, never `cun` | Yes |
@@ -213,7 +213,11 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Numbers and booleans accepted as text (M2-02.1) | `RegistrationRequestTests`, `RegistrationTests` |
 | Registration sends `Location` (M2-02.1) | `RegistrationTests` |
 | A stored hash with an impossible cost is calculated (M2-02.1) | `PasswordHasherTests` |
-| nginx without the size limit, or without its own 413 answer (M2-02.1) | `test-stack.ps1` |
+| nginx without the size limit, or without its own 413 answer (M2-02.1); without the limit for login (M2-03) | `test-stack.ps1` |
+| Session is accepted without comparing the version, status or age; the version is read after bcrypt; no second look at the account; the ID of the session stays or only the ID changes; roles come from the session; a database error counts as a guest; no CSRF check; cookies without `Secure`; cookie value decoded from base64; error pages use the session again; an unused event reads the account again (M2-03) | `SessionTests`, `LoginTests` |
+| CSRF: cookie compared instead of the token of the session; session without a token treated as a guest; parameter accepted; token cookie not repaired. Late 401 deletes or writes a cookie. Impossible password reaches bcrypt (M2-03.1) | `SessionCsrfTests`, `PasswordHasherTests` |
+| One of the three login limits is missing; an attempt is given back in the next window (M2-03) | `FailedLoginLimitTests` |
+| No calculation for an unknown account or damaged hash; a password over 72 bytes matches or is accepted; the lock is shown before the password is checked; email in a log line (M2-03) | `PasswordHasherTests`, `LoginTests`, `LoginRequestTests`, `LoginPrivacyTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

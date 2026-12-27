@@ -26,6 +26,23 @@ spring:
       ddl-auto: validate
     # Database access ends with the use case, not after the response is written.
     open-in-view: false
+  session:
+    # Without a request. The limit since the login is cun.identity.session-max-age.
+    timeout: 30m
+    jdbc:
+      # Flyway creates the tables (V4). The application may not.
+      initialize-schema: never
+    servlet:
+      # Not for error pages. After a failed database, they would read or store the session again and fail again, and the
+      # client would get half an answer instead of the error.
+      filter-dispatcher-types: request, async
+  mvc:
+    # Nobody listens. The event asks for the name of the user, so the account would be read again after every answer.
+    publish-request-handled-events: false
+  profiles:
+    group:
+      # Development uses plain HTTP.
+      dev: local-http
   web:
     # Validation messages do not depend on the language of the browser. The frontend writes its own texts.
     locale: en
@@ -35,6 +52,18 @@ server:
   # X-Forwarded-For and similar headers are ignored: here every client could write them. Only behind nginx, which replaces
   # them, infrastructure/app.yaml switches them on. Without this line Spring Boot decides by itself on some platforms.
   forward-headers-strategy: none
+  servlet:
+    session:
+      # Never in the address, where logs and other pages would see it.
+      tracking-modes: cookie
+      cookie:
+        # Safe by default. Only the profile "local-http" changes the name and "secure"; "secure" also covers XSRF-TOKEN.
+        # Browsers accept this prefix only with Secure, the path "/" and no domain.
+        name: __Host-CUN_SESSION
+        secure: true
+        http-only: true
+        same-site: lax
+        path: /
 
 # Limits against abuse (docs/M2_PLAN.md#5-limits). nginx has its own, coarser limits.
 cun:
@@ -42,6 +71,19 @@ cun:
     registrations-per-address:
       attempts: 10
       window: 1h
+    # Attempts with a wrong password. A correct one gives its attempt back.
+    failed-logins:
+      per-account-and-address:
+        attempts: 5
+        window: 15m
+      per-account:
+        attempts: 20
+        window: 1h
+      per-address:
+        attempts: 100
+        window: 1h
+    # After the login, however active the user is.
+    session-max-age: 12h
     password-hashing:
       # "parallel" is by default the number of processors.
       max-wait: 2s

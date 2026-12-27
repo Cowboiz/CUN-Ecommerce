@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.cun.fixture.ApplicationStart;
 import com.cun.fixture.TestDatabase;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.stream.Stream;
@@ -15,12 +18,15 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.JdbcTransactionManager;
@@ -42,6 +48,12 @@ class AccountSchemaTests {
             "auth_throttle INSERT",
             "auth_throttle SELECT",
             "auth_throttle UPDATE",
+            "spring_session DELETE",
+            "spring_session INSERT",
+            "spring_session SELECT",
+            "spring_session UPDATE",
+            "spring_session_attributes INSERT",
+            "spring_session_attributes SELECT",
             "user_account INSERT",
             "user_account SELECT",
             "user_account UPDATE",
@@ -220,7 +232,12 @@ class AccountSchemaTests {
                 "CREATE INDEX forbidden ON user_account (display_name)",
                 "DROP TABLE user_role",
                 "TRUNCATE auth_throttle",
-                "ALTER TABLE auth_throttle DROP CONSTRAINT auth_throttle_attempts_positive"
+                "ALTER TABLE auth_throttle DROP CONSTRAINT auth_throttle_attempts_positive",
+                "TRUNCATE spring_session CASCADE",
+                "ALTER TABLE spring_session ADD COLUMN forbidden int",
+                "UPDATE spring_session_attributes SET attribute_bytes = ''",
+                "DELETE FROM spring_session_attributes",
+                "DROP TABLE spring_session_attributes"
             })
     void applicationMayNotRun(String sql) {
         var error = catchThrowableOfType(DataAccessException.class, () -> app.execute(sql));
@@ -253,6 +270,45 @@ class AccountSchemaTests {
         assertThatCode(flyway::validate).doesNotThrowAnyException();
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         oneAccount();
+    }
+
+    /** The tables must be those that the library in use expects. A new version of it can need a migration. */
+    @Test
+    void sessionTablesAreThoseOfTheLibrary() throws Exception {
+        var library = new ClassPathResource("org/springframework/session/jdbc/schema-postgresql.sql");
+        var migration = new ClassPathResource("db/migration/V4__create_sessions.sql");
+
+        assertThat(migration.getContentAsString(StandardCharsets.UTF_8))
+                .containsIgnoringWhitespaces(library.getContentAsString(StandardCharsets.UTF_8));
+    }
+
+    /** From the state of M2-02, with data. Then the application of M2-02 again, which does not know V4. */
+    @Test
+    void databaseOfRegistrationCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) throws Exception {
+        owner.execute("DROP TABLE spring_session, spring_session_attributes");
+        owner.update("DELETE FROM flyway_schema_history WHERE version = '4'");
+        app.update("INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)");
+        var before = owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id");
+
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+
+        assertThat(owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id"))
+                .isEqualTo(before);
+        assertThat(app.update("DELETE FROM auth_throttle")).isEqualTo(1);
+        assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+
+        for (var file :
+                new PathMatchingResourcePatternResolver().getResources("classpath:db/migration/V[123]__*.sql")) {
+            Files.write(older.resolve(file.getFilename()), file.getContentAsByteArray());
+        }
+        var previous = Flyway.configure()
+                .configuration(flyway.getConfiguration())
+                .locations("filesystem:" + older)
+                .load();
+        assertThat(previous.info().applied()).hasSize(4);
+        assertThatCode(previous::validate).doesNotThrowAnyException();
+        assertThat(previous.migrate().migrationsExecuted).isZero();
     }
 
     @Test

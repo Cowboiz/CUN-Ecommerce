@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 import com.cun.fixture.OpenApiContract;
 import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.headers.Header;
 import io.swagger.v3.oas.models.info.Info;
 import io.swagger.v3.oas.models.media.ArraySchema;
@@ -16,6 +17,7 @@ import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -78,16 +80,33 @@ class OpenApiDocumentTests {
                 if (document.getComponents() == null) {
                     document.components(new Components());
                 }
+                document.getComponents()
+                        .addSecuritySchemes(
+                                "session",
+                                new SecurityScheme()
+                                        .type(SecurityScheme.Type.APIKEY)
+                                        .in(SecurityScheme.In.COOKIE)
+                                        .name("__Host-CUN_SESSION")
+                                        .description("CUN_SESSION on a local computer without HTTPS."));
                 document.getComponents().addSchemas("Problem", problem()).addSchemas("FieldError", fieldError());
                 document.getPaths()
                         .values()
                         .forEach(path -> path.readOperationsMap().forEach((method, operation) -> {
-                            if (operation.getRequestBody() != null) {
+                            if (method != PathItem.HttpMethod.GET) {
                                 operation.addParametersItem(csrfToken());
-                                COMMON.forEach((status, text) -> operation
-                                        .getResponses()
-                                        .addApiResponse(status, new ApiResponse().description(text)));
                             }
+                            COMMON.forEach((status, text) -> {
+                                var applies = operation.getRequestBody() != null
+                                        || status.equals("500")
+                                        || status.equals("406") && method == PathItem.HttpMethod.GET
+                                        || status.equals("403") && method != PathItem.HttpMethod.GET;
+                                // An endpoint with more reasons for the same status describes all of them itself.
+                                if (applies && !operation.getResponses().containsKey(status)) {
+                                    operation
+                                            .getResponses()
+                                            .addApiResponse(status, new ApiResponse().description(text));
+                                }
+                            });
                             operation.getResponses().forEach((status, response) -> {
                                 response.addHeaderObject(
                                         "X-Request-ID",
@@ -159,7 +178,9 @@ class OpenApiDocumentTests {
         var document = JsonMapper.shared().readTree(generate());
         assertThat(document.path("openapi").asString()).startsWith("3.");
         // Nothing appears here by accident.
-        assertThat(document.path("paths").propertyNames()).containsExactly("/api/v1/auth/register");
+        assertThat(document.path("paths").propertyNames())
+                .containsExactlyInAnyOrder(
+                        "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me");
 
         var register = document.at("/paths/~1api~1v1~1auth~1register/post");
         assertThat(register.path("responses").propertyNames())
@@ -184,6 +205,27 @@ class OpenApiDocumentTests {
                 .containsExactlyInAnyOrder("id", "email", "displayName", "roles");
         assertThat(document.toString())
                 .doesNotContainIgnoringCase("hash", "$2a$", "securityVersion", "security_version");
+    }
+
+    @Test
+    void documentDescribesLoginLogoutAndCurrentUser() throws Exception {
+        var paths = JsonMapper.shared().readTree(generate()).path("paths");
+        var login = paths.at("/~1api~1v1~1auth~1login/post");
+        assertThat(login.path("responses").propertyNames())
+                .containsExactlyInAnyOrder("200", "400", "401", "403", "406", "413", "415", "429", "500");
+        assertThat(login.at("/responses/403/description").asString()).contains("ACCOUNT_LOCKED", "CSRF_TOKEN_INVALID");
+        assertThat(login.at("/responses/429/headers").propertyNames()).contains("Retry-After");
+        assertThat(login.has("security")).isFalse();
+
+        var logout = paths.at("/~1api~1v1~1auth~1logout/post");
+        assertThat(logout.path("responses").propertyNames()).containsExactlyInAnyOrder("204", "401", "403", "500");
+        assertThat(logout.at("/parameters/0/name").asString()).isEqualTo("X-XSRF-TOKEN");
+        assertThat(logout.at("/security/0/session").isArray()).isTrue();
+
+        var me = paths.at("/~1api~1v1~1auth~1me/get");
+        assertThat(me.path("responses").propertyNames()).containsExactlyInAnyOrder("200", "401", "406", "500");
+        assertThat(me.has("parameters")).isFalse();
+        assertThat(me.at("/security/0/session").isArray()).isTrue();
     }
 
     private String generate() throws Exception {

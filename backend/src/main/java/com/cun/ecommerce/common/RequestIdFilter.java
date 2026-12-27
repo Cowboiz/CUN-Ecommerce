@@ -34,12 +34,21 @@ public class RequestIdFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Request-ID";
     static final String MDC_KEY = "requestId";
+    static final String ACCOUNT_KEY = "accountId";
 
     private static final String ID_ATTRIBUTE = RequestIdFilter.class.getName() + ".id";
     private static final String START_ATTRIBUTE = RequestIdFilter.class.getName() + ".start";
     private static final String ABORTED_ATTRIBUTE = RequestIdFilter.class.getName() + ".aborted";
     private static final Pattern ACCEPTED = Pattern.compile("[A-Za-z0-9_-]{8,64}");
     private static final Logger log = LoggerFactory.getLogger(RequestIdFilter.class);
+
+    /**
+     * Adds the account to the following log lines of this request. Only for an account that was just verified, never for an ID
+     * that the client has sent.
+     */
+    public static void logAccount(UUID accountId) {
+        MDC.put(ACCOUNT_KEY, accountId.toString());
+    }
 
     /** The ID of this request, also during error and async dispatches. */
     public static String requestId(HttpServletRequest request) {
@@ -66,7 +75,7 @@ public class RequestIdFilter extends OncePerRequestFilter {
             request.setAttribute(ID_ATTRIBUTE, chooseId(request));
             request.setAttribute(START_ATTRIBUTE, System.nanoTime());
         }
-        // The container reuses threads. Closing removes the ID, so that the next request cannot inherit it.
+        // The container reuses threads. The end removes both IDs, so that the next request cannot inherit them.
         try (var context = MDC.putCloseable(MDC_KEY, requestId(request))) {
             response.setHeader(HEADER, requestId(request));
             try {
@@ -86,6 +95,8 @@ public class RequestIdFilter extends OncePerRequestFilter {
                 // Without the original error, because the container would log it with its message.
                 throw new CloseNowException();
             }
+        } finally {
+            MDC.remove(ACCOUNT_KEY);
         }
     }
 

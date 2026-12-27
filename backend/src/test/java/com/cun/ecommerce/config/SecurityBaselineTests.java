@@ -74,6 +74,8 @@ class SecurityBaselineTests {
                 // The CSRF cookie is expected. A session for a denied request is not.
                 .expectCookie()
                 .doesNotExist("JSESSIONID")
+                .expectCookie()
+                .doesNotExist("__Host-CUN_SESSION")
                 .expectHeader()
                 .doesNotExist(HttpHeaders.LOCATION)
                 .expectHeader()
@@ -115,6 +117,8 @@ class SecurityBaselineTests {
                 .isForbidden()
                 .expectCookie()
                 .doesNotExist("JSESSIONID")
+                .expectCookie()
+                .doesNotExist("__Host-CUN_SESSION")
                 .expectHeader()
                 .contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .expectBody()

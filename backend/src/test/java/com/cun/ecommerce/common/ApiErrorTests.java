@@ -114,15 +114,26 @@ class ApiErrorTests {
         assertProblem(api.get(uri), HttpStatus.BAD_REQUEST, "MALFORMED_REQUEST", uri.replaceAll("\\?.*", ""));
     }
 
-    /** The CSRF filter reads parameters, so this one fails before any controller and without access. */
+    /** A filter that reads parameters fails before any controller. */
     @Test
-    void parameterWithBrokenEncodingIsMalformedForSecurityFiltersToo(CapturedOutput output) {
+    void parameterWithBrokenEncodingIsMalformedForFiltersToo(CapturedOutput output) {
         assertProblem(
-                api.send(HttpMethod.POST, "/api/v1/unknown?token=" + ErrorEndpoints.SECRET + "%FF", null),
+                api.get("/test/ok?token=" + ErrorEndpoints.SECRET + "%FF", ErrorEndpoints.FAIL_HEADER, "parameters"),
                 HttpStatus.BAD_REQUEST,
                 "MALFORMED_REQUEST",
-                "/api/v1/unknown");
+                "/test/ok");
         assertThat(output).doesNotContain(ErrorEndpoints.SECRET, "InvalidParameterException");
+    }
+
+    /** The CSRF filter looks only at the header, so it refuses this request without reading the address. */
+    @Test
+    void csrfFilterReadsNoParameters(CapturedOutput output) {
+        assertProblem(
+                api.send(HttpMethod.POST, "/api/v1/unknown?_csrf=" + ErrorEndpoints.SECRET + "%FF", null),
+                HttpStatus.FORBIDDEN,
+                "CSRF_TOKEN_INVALID",
+                "/api/v1/unknown");
+        assertThat(output).doesNotContain(ErrorEndpoints.SECRET);
     }
 
     @Test

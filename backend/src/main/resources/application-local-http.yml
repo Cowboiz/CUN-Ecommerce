@@ -1,0 +1,10 @@
+# For a local computer without HTTPS: "spring-boot:run" (through the profile "dev") and infrastructure/app.yaml.
+# Never for a server that others can reach: the cookies would travel unencrypted.
+server:
+  servlet:
+    session:
+      cookie:
+        # Browsers accept the prefix __Host- only together with "Secure".
+        name: CUN_SESSION
+        # Also decides about the cookie XSRF-TOKEN.
+        secure: false
