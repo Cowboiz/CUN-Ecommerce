@@ -75,6 +75,15 @@ Both final images of CUN also install the fixes that Alpine published since (`ap
 
 Tags name exact versions, never `latest`. Update them together with the versions of the development environment.
 
+## Reviewed updates
+
+Recommendations of the review on 2026-12-27. The owner decides; until then the versions above stay.
+
+| Update | Recommendation | Why | Look again |
+|---|---|---|---|
+| nginx 1.30.9 to 1.31 ([PR 12](https://github.com/Cowboiz/CUN-Ecommerce/pull/12)) | Reject | 1.31 is the development line. 1.30.9 has the same security fixes of the same day, and CUN needs no new function. The proposed tag has no patch version. 1.31.11 passed all system checks | When a stable 1.32 appears, or a fix is missing in 1.30 |
+| Maven 3.9.16 to 3.10.3 ([PR 13](https://github.com/Cowboiz/CUN-Ecommerce/pull/13)) | Defer | Works, but 3.9 is still maintained and 3.10 changes more than the build tool: the order of all 88 libraries in the class path of the JAR, and requests to other repositories that the POM of Flyway names. The pull request also stores `mvnw.cmd` with CRLF, against `.gitattributes` | When Maven 4.0 is released, because then 3.9 is no longer one of the two maintained lines; or when a security fix exists only in 3.10 |
+
 ## Compatibility
 
 | Combination | Verified from published metadata or documentation | Needs the M1 build |
