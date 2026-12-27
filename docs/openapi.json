@@ -443,7 +443,7 @@
     },
     "/api/v1/auth/me" : {
       "get" : {
-        "description" : "Every answer, also 401, sets the cookie XSRF-TOKEN if the browser has none.",
+        "description" : "With a login, sets the cookie XSRF-TOKEN to the token of this session if the browser has another one or none. For a guest, sets it if there is none. The 401 for a session that has just been ended sets no cookie: ask again.",
         "operationId" : "currentUser",
         "responses" : {
           "200" : {

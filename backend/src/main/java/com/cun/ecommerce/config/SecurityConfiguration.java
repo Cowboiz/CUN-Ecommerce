@@ -1,7 +1,9 @@
 package com.cun.ecommerce.config;
 
 import jakarta.servlet.DispatcherType;
-import org.springframework.beans.factory.annotation.Value;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -9,8 +11,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.context.SecurityContextRepository;
-import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
 
 /** Denies every request that is not listed here. Rules for roles come with M2-04. */
 @Configuration(proxyBeanMethods = false)
@@ -21,15 +24,6 @@ class SecurityConfiguration {
     static final String LOGIN_PATH = "/api/v1/auth/login";
     static final String LOGOUT_PATH = "/api/v1/auth/logout";
     static final String CURRENT_USER_PATH = "/api/v1/auth/me";
-
-    /** The cookie XSRF-TOKEN, which JavaScript must read. One setting makes both cookies secure, so none can be forgotten. */
-    @Bean
-    CsrfTokenRepository csrfTokens(@Value("${server.servlet.session.cookie.secure}") boolean secure) {
-        var tokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
-        tokens.setCookieCustomizer(
-                cookie -> cookie.secure(secure).sameSite("Lax").path("/"));
-        return tokens;
-    }
 
     @Bean
     SecurityFilterChain securityFilterChain(
@@ -58,8 +52,7 @@ class SecurityConfiguration {
                 // An API answers with a problem response, not with a redirect to a login page.
                 .exceptionHandling(
                         errors -> errors.authenticationEntryPoint(problems).accessDeniedHandler(problems))
-                // Token cookie plus X-XSRF-TOKEN header.
-                .csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokens))
+                .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens).csrfTokenRequestHandler(new HeaderOnly()))
                 // Reads the account behind the session in every request that needs a login.
                 .securityContext(context -> context.securityContextRepository(sessions))
                 // Would create a session for every denied request, to return to it after a login page.
@@ -67,5 +60,20 @@ class SecurityConfiguration {
                 // Would add a public /logout that redirects. The real one is a controller of identity.
                 .logout(AbstractHttpConfigurer::disable)
                 .build();
+    }
+
+    /** Spring would also accept a parameter of a form or of the address, and addresses end up in logs. */
+    private static class HeaderOnly implements CsrfTokenRequestHandler {
+
+        /** Asks for the token at once, so a guest gets the cookie with the first GET request. */
+        @Override
+        public void handle(HttpServletRequest request, HttpServletResponse response, Supplier<CsrfToken> token) {
+            token.get();
+        }
+
+        @Override
+        public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken token) {
+            return request.getHeader(token.getHeaderName());
+        }
     }
 }

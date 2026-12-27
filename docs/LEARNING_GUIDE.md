@@ -771,7 +771,7 @@ Mục này dùng code thật trong [frontend/](../frontend/README.md). Chỗ nà
 ### 19.14 Session cookie và CSRF
 
 - **Là gì:** Trình duyệt tự gửi cookie, kể cả khi trang khác gây ra request. CSRF token chứng minh request đến từ trang của mình.
-- **Ở CUN:** cookie `XSRF-TOKEN` **đã** xuất hiện, do `csrf.spa()` của Spring. Sau này (M2) client đọc nó và gửi header `X-XSRF-TOKEN`; cookie session thì `HttpOnly`, JavaScript không đọc được.
+- **Ở CUN:** cookie `XSRF-TOKEN` **đã** xuất hiện, do Spring Security. Sau này (M2-08) client đọc nó và gửi header `X-XSRF-TOKEN`; cookie session thì `HttpOnly`, JavaScript không đọc được.
 - **Lỗi thường gặp:** Để token đăng nhập trong `localStorage`: một lỗi XSS là mất.
 - **Xem:** [SECURITY.md](SECURITY.md#1-authentication)
 - **Phỏng vấn:** "Cookie CSRF cố ý đọc được bằng JavaScript; trang khác origin không đọc được nên không gửi đúng header."
@@ -2106,7 +2106,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 ### 28.5 SecurityContextRepository
 
 - **Là gì:** nơi Spring Security hỏi "request này là của ai". Mặc định nó cất cả object `SecurityContext` vào session.
-- **CUN áp dụng:** [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) chỉ cất ba giá trị: ID, `security_version`, giờ đăng nhập. Tài khoản và role đọc lại từ database.
+- **CUN áp dụng:** [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) chỉ cất bốn giá trị: ID, `security_version`, giờ đăng nhập, token CSRF. Tài khoản và role đọc lại từ database.
 - **Đánh đổi:** phải tự viết khoảng 40 dòng. Đổi lại không có role cũ trong session.
 - **Hỏi:** "Đọc database ở mọi request sao?" **Đáp:** "Chỉ khi có ai hỏi người dùng là ai. Spring gọi `loadContext` lười biếng, nên trang công khai không tốn câu lệnh nào."
 
@@ -2127,8 +2127,8 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 ### 28.8 CSRF trong SPA
 
 - **Là gì:** server đặt token vào cookie đọc được; JavaScript chép nó sang header. Trang khác không đọc được cookie nên không chép được.
-- **CUN áp dụng:** đăng nhập và đăng xuất đều xoá token cũ. Client **luôn** gọi `GET /auth/me` ngay sau đó để nhận token mới, kể cả khi câu trả lời là 401.
-- **Đánh đổi:** thêm một request. Token không gắn với session, nên token cũ đi cùng cookie token cũ vẫn khớp nhau; thứ chặn được replay là session đã mất.
+- **CUN áp dụng:** đăng nhập và đăng xuất đều xoá token cũ. Client **luôn** gọi `GET /auth/me` ngay sau đó để nhận token mới. Chỉ header được tính; tham số trên URL thì không, vì URL hay nằm trong log.
+- **Đánh đổi:** thêm một request. Đổi lại, token cũ hết giá trị cùng với phiên của nó (mục 28.23).
 - **Hỏi:** "Vì sao đăng nhập cũng cần CSRF?" **Đáp:** "Nếu không, trang lạ có thể đăng nhập bạn vào tài khoản của kẻ tấn công, rồi bạn nhập địa chỉ nhà vào đó."
 
 ### 28.9 Session fixation và hijacking
@@ -2204,7 +2204,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 ### 28.19 Tương thích khi serialize session
 
 - **Là gì:** session được ghi thành byte. Class đổi thì bản mới có thể không đọc được byte cũ.
-- **CUN áp dụng:** chỉ có `String`, `Integer`, `Long`. Test giải mã từng giá trị và tìm tên class của CUN hay Spring trong byte: không có. Kiểu lạ thì coi như chưa đăng nhập.
+- **CUN áp dụng:** chỉ có `String`, `Integer`, `Long`. Phiên của bản cũ thiếu token CSRF thì phải đăng nhập lại, không được xử lý như khách. Test giải mã từng giá trị và tìm tên class của CUN hay Spring trong byte: không có. Kiểu lạ thì coi như chưa đăng nhập.
 - **Đánh đổi:** không cất được object cho tiện.
 - **Hỏi:** "Cất cả `UserAccount` thì hại gì?" **Đáp:** "Có hash và email trong bảng session, role thì cũ, và deploy bản mới có thể làm mọi người gặp lỗi."
 
@@ -2229,8 +2229,24 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Đánh đổi:** mỗi request có đăng nhập ghi lại thời điểm dùng: một `UPDATE`. M8 sẽ đo.
 - **Hỏi:** "Job dừng một ngày thì sao?" **Đáp:** "Không ai vào được bằng phiên cũ: khi đọc vẫn kiểm tra hạn. Chỉ tốn chỗ."
 
+### 28.23 Double submit và synchronizer token
+
+- **Là gì:** double submit: server chỉ so cookie với header. Synchronizer token: server **nhớ** token đúng của từng phiên.
+- **CUN áp dụng:** có phiên thì so header với token trong phiên ([CsrfTokens](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/CsrfTokens.java)); cookie chỉ để chở token tới JavaScript. Khách không có phiên nên vẫn dùng double submit.
+- **Đánh đổi:** thêm một giá trị trong phiên. Cách khác là ký token bằng HMAC: không phải nhớ, nhưng phải giữ thêm một secret.
+- **Hỏi:** "Trang lạ không đọc được cookie, vậy double submit thiếu gì?" **Đáp:** "Nó không đọc được nhưng có thể **ghi**. Một subdomain bị chiếm đặt được cookie cho cả domain, rồi gửi header giống hệt. `SameSite` không chặn, vì hai subdomain là cùng site."
+
+### 28.24 Response về sai thứ tự
+
+- **Là gì:** gửi trước không có nghĩa là về trước. `Set-Cookie` chỉ nói tên cookie, không nói của phiên nào.
+- **CUN áp dụng:** phiên bị thu hồi thì chỉ xoá dòng trong database, không gửi lệnh xoá cookie. Đăng xuất vẫn xoá cookie, nên frontend phải chờ xong mới đăng nhập (M2-08).
+- **Đánh đổi:** trình duyệt giữ một cookie chết, vô hại.
+- **Hỏi:** "Người dùng bị văng ra sau khi đăng nhập lại, database lại không có lỗi. Tìm ở đâu?" **Đáp:** "Xem `Set-Cookie` của các response về **sau** lần đăng nhập. Phiên trong database và cookie trong trình duyệt là hai trạng thái khác nhau."
+
 ### Bài học từ lần làm này
 
+- **Test đúng câu hỏi.** Test cũ thử token cũ khi cookie đã mất, nên bị từ chối vì thiếu cookie, không phải vì token cũ. Nó xanh nhưng không chứng minh điều cần chứng minh. Review tìm ra bằng cách gửi **cả cặp**.
+- **Kết quả đúng chưa đủ.** `matches` trả `false` cho mật khẩu quá dài, nhưng vẫn đưa nó vào bcrypt. Phải kiểm tra cả thứ được chuyển đi.
 - **Mặc định của framework cũng là code.** Spring MVC phát một sự kiện sau mỗi request và hỏi tên người dùng, tức là đọc lại tài khoản. Không ai dùng sự kiện đó. Nó làm hỏng câu trả lời lỗi, và chỉ lộ ra khi test đổi tên bảng.
 - **Test phải thử cả lúc hỏng.** Mọi test đường thẳng đều xanh trong khi trang lỗi bị cụt.
 - **Cùng một việc, hai cách viết.** Tomcat xoá cookie bằng ngày 1970, Spring Session bằng `Max-Age=0`. Trình duyệt hiểu cả hai; trình duyệt giả trong test thì phải dạy.

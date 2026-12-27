@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import com.cun.ecommerce.CunApplication;
 import com.cun.fixture.ApiClient;
@@ -26,7 +28,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -44,46 +45,44 @@ class SessionTests extends LoginTestBase {
     // Content and cookies
 
     @Test
-    void sessionHoldsThreePlainValuesAndNothingElse() {
+    void sessionHoldsFourPlainValuesAndNothingElse() {
         var before = Instant.now().toEpochMilli();
         browser.login(EMAIL, PASSWORD);
 
         assertThat(sql.queryForList("SELECT attribute_name FROM spring_session_attributes ORDER BY 1", String.class))
-                .containsExactly("accountId", "loginTime", "securityVersion");
+                .containsExactly("accountId", "csrfToken", "loginTime", "securityVersion");
         assertThat(sessionValue("accountId")).isEqualTo(account.toString());
         assertThat(sessionValue("securityVersion")).isEqualTo(0);
         assertThat((Long) sessionValue("loginTime"))
                 .isBetween(before, Instant.now().toEpochMilli());
+        assertThat(sessionValue("csrfToken") instanceof String token && token.matches(UUID_FORM))
+                .isTrue();
         var row = sql.queryForMap("SELECT * FROM spring_session");
-        assertThat(row).containsEntry("principal_name", null).containsEntry("max_inactive_interval", 1800);
+        assertThat(row.get("principal_name")).isNull();
+        assertThat(row.get("max_inactive_interval")).isEqualTo(1800);
         var stored = new StringBuilder(row.toString());
         sql.queryForList("SELECT attribute_bytes FROM spring_session_attributes", byte[].class)
                 .forEach(bytes -> stored.append(new String(bytes, StandardCharsets.ISO_8859_1)));
-        assertThat(stored)
-                .contains(account.toString())
-                .doesNotContain(EMAIL, PASSWORD, HASH, "bcrypt", "CUSTOMER", "springframework", "com.cun");
+        assertThat(stored.indexOf(account.toString())).isPositive();
+        assertHidden(stored, EMAIL, PASSWORD, HASH, "bcrypt", "CUSTOMER", "springframework", "com.cun");
     }
 
     /** The settings of production. No HTTPS here: the client of the test sends secure cookies anyway. */
     @Test
     void cookiesOfProductionAreSecure() {
-        var guest = browser.me().headers().getOrEmpty(HttpHeaders.SET_COOKIE);
-        assertThat(guest)
-                .singleElement()
-                .asString()
-                .matches("XSRF-TOKEN=" + UUID_FORM + "; Path=/; Secure; SameSite=Lax");
+        assertThat(cookiesOf(browser.me())).containsExactly("XSRF-TOKEN=ID; Path=/; Secure; SameSite=Lax");
 
-        var login = browser.login(EMAIL, PASSWORD).headers().getOrEmpty(HttpHeaders.SET_COOKIE);
+        var login = cookiesOf(browser.login(EMAIL, PASSWORD));
         assertThat(login).hasSize(2);
         assertThat(login)
                 .filteredOn(cookie -> cookie.startsWith(COOKIE))
                 .singleElement()
                 .asString()
-                .matches(COOKIE + "=" + UUID_FORM + "; Path=/; Secure; HttpOnly; SameSite=Lax");
+                .isEqualTo(COOKIE + "=ID; Path=/; Secure; HttpOnly; SameSite=Lax");
         assertThat(login).anyMatch(cookie -> cookie.startsWith("XSRF-TOKEN=; Expires=Thu, 01 Jan 1970"));
 
-        browser.me();
-        var logout = browser.logout().headers().getOrEmpty(HttpHeaders.SET_COOKIE);
+        assertThat(cookiesOf(browser.me())).containsExactly("XSRF-TOKEN=ID; Path=/; Secure; SameSite=Lax");
+        var logout = cookiesOf(browser.logout());
         assertThat(logout).hasSize(2);
         // A browser deletes a cookie with this prefix only if these are the same.
         assertThat(logout)
@@ -112,12 +111,12 @@ class SessionTests extends LoginTestBase {
             var guest = other.me();
             var login = other.login(EMAIL, PASSWORD);
 
-            assertThat(guest.headers().getFirst(HttpHeaders.SET_COOKIE)).doesNotContain("Secure");
-            assertThat(login.headers().getOrEmpty(HttpHeaders.SET_COOKIE))
+            assertThat(cookiesOf(guest)).containsExactly("XSRF-TOKEN=ID; Path=/; SameSite=Lax");
+            assertThat(cookiesOf(login))
                     .filteredOn(cookie -> cookie.startsWith("CUN_SESSION="))
                     .singleElement()
                     .asString()
-                    .matches("CUN_SESSION=" + UUID_FORM + "; Path=/; HttpOnly; SameSite=Lax");
+                    .isEqualTo("CUN_SESSION=ID; Path=/; HttpOnly; SameSite=Lax");
             assertThat(new ApiClient(port)
                             .get("/api/v1/auth/me", "Cookie", "CUN_SESSION=" + browser.session())
                             .status())
@@ -152,8 +151,8 @@ class SessionTests extends LoginTestBase {
         var id = browser.session();
         var api = new ApiClient(port);
 
-        assertThat(answer.body()).doesNotContain(id);
-        assertThat(browser.me().body() + browser.me().headers()).doesNotContain(id);
+        assertHidden(answer.body(), id);
+        assertHidden(browser.me().body() + browser.me().headers(), id);
         assertThat(api.get("/api/v1/auth/me?" + COOKIE + "=" + id).status()).isEqualTo(401);
         assertThat(api.get("/api/v1/auth/me;" + COOKIE + "=" + id).status()).isEqualTo(400);
         assertThat(api.get("/api/v1/auth/me", "X-Auth-Token", id).status()).isEqualTo(401);
@@ -167,7 +166,7 @@ class SessionTests extends LoginTestBase {
         var invented = "11111111-1111-4111-8111-111111111111";
         browser.cookies.put(COOKIE, invented);
         assertLoggedIn(browser.login(EMAIL, PASSWORD));
-        assertThat(browser.session()).isNotEqualTo(invented);
+        assertDifferent(browser.session(), invented);
         assertThat(meWith(invented)).isEqualTo(401);
 
         account("attacker@example.test", HASH);
@@ -178,7 +177,7 @@ class SessionTests extends LoginTestBase {
         victim.cookies.put(COOKIE, prepared);
         assertThat(victim.login(EMAIL, PASSWORD).json()).containsEntry("email", EMAIL);
 
-        assertThat(victim.session()).isNotEqualTo(prepared);
+        assertDifferent(victim.session(), prepared);
         assertThat(meWith(prepared)).isEqualTo(401);
     }
 
@@ -191,7 +190,7 @@ class SessionTests extends LoginTestBase {
 
         assertLoggedIn(browser.login(EMAIL, PASSWORD));
 
-        assertThat(browser.session()).isNotEqualTo(first);
+        assertDifferent(browser.session(), first);
         assertThat(meWith(first)).isEqualTo(401);
         assertLoggedIn(browser.me());
         assertLoggedIn(other.me());
@@ -224,13 +223,13 @@ class SessionTests extends LoginTestBase {
 
         assertThat(answer.status()).isEqualTo(204);
         assertThat(answer.body()).isNull();
-        assertThat(browser.cookies).isEmpty();
+        assertThat(browser.cookies.keySet()).isEmpty();
         assertRefused(copy.logout(), 401, "UNAUTHENTICATED");
         assertRefused(copy.me(), 401, "UNAUTHENTICATED");
         assertLoggedIn(other.me());
         assertThat(sessions()).isEqualTo(1);
         assertThat(sql.queryForObject("SELECT count(*) FROM spring_session_attributes", Integer.class))
-                .isEqualTo(3);
+                .isEqualTo(4);
     }
 
     /** A request has read the session, then the logout deletes it, then the request ends and saves the session. */
@@ -290,7 +289,6 @@ class SessionTests extends LoginTestBase {
         setSessionValue("loginTime", Instant.now().minus(Duration.ofHours(12)).toEpochMilli());
         assertRefused(browser.me(), 401, "UNAUTHENTICATED");
         assertThat(sessions()).isZero();
-        assertThat(browser.session()).isNull();
     }
 
     @Test
@@ -331,6 +329,17 @@ class SessionTests extends LoginTestBase {
         assertLoggedIn(browser.me());
     }
 
+    /** Also Spring itself must not ask again, for example after the answer has been written. */
+    @Test
+    void accountIsReadOnceInARequestAndNotAtLogin() {
+        browser.login(EMAIL, PASSWORD);
+        browser.me();
+        verify(logins, times(1)).accountOfSession(any(), anyInt());
+
+        browser.logout();
+        verify(logins, times(2)).accountOfSession(any(), anyInt());
+    }
+
     @Test
     void rolesComeFromTheDatabaseInEveryRequest() {
         browser.login(EMAIL, PASSWORD);
@@ -347,16 +356,20 @@ class SessionTests extends LoginTestBase {
     @ValueSource(strings = {"user_account", "spring_session"})
     void databaseErrorEndsTheRequest(String table, CapturedOutput output) {
         browser.login(EMAIL, PASSWORD);
+        browser.me();
         owner.execute("ALTER TABLE " + table + " RENAME TO gone");
         try {
             assertRefused(browser.me(), 500, "INTERNAL_ERROR");
+            // With the token of the session, and with the pair that would be enough for a guest.
+            assertRefused(browser.send(HttpMethod.POST, "/api/v1/auth/logout", null), 500, "INTERNAL_ERROR");
             var unknown = new ApiClient(port).get("/api/v1/unknown", "Cookie", COOKIE + "=" + browser.session());
             assertThat(unknown.status()).isEqualTo(500);
             assertThat(unknown.json()).containsEntry("code", "INTERNAL_ERROR");
         } finally {
             owner.execute("ALTER TABLE gone RENAME TO " + table);
         }
-        assertThat(output).contains("SQLState 42P01").doesNotContain(browser.session());
+        assertThat(output.toString().contains("SQLState 42P01")).isTrue();
+        assertHidden(output, browser.session(), browser.token());
         assertLoggedIn(browser.me());
     }
 
@@ -371,33 +384,6 @@ class SessionTests extends LoginTestBase {
     }
 
     // CSRF
-
-    /** ID-07 */
-    @Test
-    void csrfTokenIsNewAfterLoginAndAfterLogout() {
-        browser.me();
-        var ofGuest = browser.token();
-        browser.login(EMAIL, PASSWORD);
-        assertThat(browser.token()).isNull();
-
-        // Without a token, and with the old one, which the browser no longer has as a cookie.
-        assertRefused(browser.send(HttpMethod.POST, "/api/v1/auth/logout", null), 403, "CSRF_TOKEN_INVALID");
-        browser.cookies.remove("XSRF-TOKEN");
-        assertRefused(
-                browser.send(HttpMethod.POST, "/api/v1/auth/logout", null, "X-XSRF-TOKEN", ofGuest),
-                403,
-                "CSRF_TOKEN_INVALID");
-
-        browser.cookies.remove("XSRF-TOKEN");
-        assertLoggedIn(browser.me());
-        var ofUser = browser.token();
-        assertThat(ofUser).isNotNull().isNotEqualTo(ofGuest);
-        assertThat(browser.logout().status()).isEqualTo(204);
-
-        assertRefused(browser.me(), 401, "UNAUTHENTICATED");
-        assertThat(browser.token()).isNotNull().isNotIn(ofGuest, ofUser);
-        assertThat(sessions()).isZero();
-    }
 
     @Test
     void loginNeedsACsrfToken() {

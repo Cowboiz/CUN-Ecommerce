@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -63,6 +64,8 @@ class LoginPrivacyTests {
                 .containsExactly(
                         "accepted 200",
                         "me 200",
+                        "old-token 403",
+                        "token-in-address 403",
                         "logout 204",
                         "wrong 401",
                         "unknown 401",
@@ -74,12 +77,14 @@ class LoginPrivacyTests {
                         "no-account 500",
                         "too-many 429");
         var secrets = new ArrayList<>(Files.readAllLines(directory.resolve("secrets.txt")));
-        // Session ID, CSRF tokens before and after the login, hash.
-        assertThat(secrets).hasSize(4).doesNotContain("", "null");
+        // Session ID, CSRF tokens before, during and after the login, hash. A failure must not print them either.
+        assertThat(secrets.size()).isEqualTo(5);
+        assertThat(secrets.contains("") || secrets.contains("null")).isFalse();
         secrets.add(canary);
         for (var secret : secrets) {
-            assertThat(log).doesNotContainIgnoringCase(secret);
-            assertThat(serverLog).doesNotContainIgnoringCase(secret);
+            assertThat((log + serverLog).toLowerCase(Locale.ROOT).contains(secret.toLowerCase(Locale.ROOT)))
+                    .as("secret %d is in a log", secrets.indexOf(secret))
+                    .isFalse();
         }
 
         // What happened can still be explained.
@@ -163,10 +168,29 @@ class LoginPrivacyTests {
                 secrets.add(browser.session());
                 keep("me", browser.me("X-Request-ID", "privacy-me"), null);
                 secrets.add(browser.token());
+                var ofUser = browser.token();
+                browser.cookies.put("XSRF-TOKEN", secrets.get(1));
+                keep(
+                        "old-token",
+                        browser.send(HttpMethod.POST, "/api/v1/auth/logout", null, "X-Request-ID", "privacy-old-token"),
+                        canary);
+                browser.cookies.remove("XSRF-TOKEN");
+                keep(
+                        "token-in-address",
+                        browser.send(
+                                HttpMethod.POST,
+                                "/api/v1/auth/logout?_csrf=" + ofUser,
+                                null,
+                                "X-Request-ID",
+                                "privacy-token-in-address"),
+                        ofUser);
+                browser.cookies.put("XSRF-TOKEN", ofUser);
                 keep(
                         "logout",
                         browser.send(HttpMethod.POST, "/api/v1/auth/logout", null, "X-Request-ID", "privacy-logout"),
                         canary);
+                browser.me();
+                secrets.add(browser.token());
                 Files.write(Path.of("secrets.txt"), secrets);
 
                 keep("wrong", browser.login(email, "x" + password, "X-Request-ID", "privacy-wrong"), canary);

@@ -25,10 +25,12 @@ class SessionController {
 
     private final LoginService logins;
     private final AccountSession session;
+    private final CsrfTokens csrfTokens;
 
-    SessionController(LoginService logins, AccountSession session) {
+    SessionController(LoginService logins, AccountSession session, CsrfTokens csrfTokens) {
         this.logins = logins;
         this.session = session;
+        this.csrfTokens = csrfTokens;
     }
 
     @Operation(
@@ -96,12 +98,19 @@ class SessionController {
             operationId = "currentUser",
             tags = "Authentication",
             summary = "Who is logged in",
-            description = "Every answer, also 401, sets the cookie XSRF-TOKEN if the browser has none.",
+            description =
+                    "With a login, sets the cookie XSRF-TOKEN to the token of this session if the browser has another one"
+                            + " or none. For a guest, sets it if there is none. The 401 for a session that has just been ended"
+                            + " sets no cookie: ask again.",
             security = @SecurityRequirement(name = "session"))
     @ApiResponse(responseCode = "200", description = "The user of this session.")
     @ApiResponse(responseCode = "401", description = "UNAUTHENTICATED: nobody. Normal for a guest.")
     @GetMapping(path = "/api/v1/auth/me", produces = MediaType.APPLICATION_JSON_VALUE)
-    UserResponse me(@Parameter(hidden = true) @AuthenticationPrincipal AccountDetails account) {
+    UserResponse me(
+            @Parameter(hidden = true) @AuthenticationPrincipal AccountDetails account,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        csrfTokens.give(request, response);
         return UserResponse.of(account);
     }
 }

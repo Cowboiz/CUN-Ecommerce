@@ -13,7 +13,7 @@ For implemented endpoints the generated document [openapi.json](openapi.json) is
 | Methods | GET reads (except the VNPay IPN, whose method VNPay fixes), POST creates or acts, PUT replaces, PATCH updates part, DELETE removes |
 | IDs and time | UUID strings; ISO 8601 UTC |
 | Money | Integer VND, field suffix `Vnd` |
-| Authentication | Session cookie; `X-XSRF-TOKEN` header on every unsafe method ([SECURITY.md](SECURITY.md)) |
+| Authentication | Session cookie; `X-XSRF-TOKEN` header on every unsafe method, never a parameter ([SECURITY.md](SECURITY.md)) |
 
 ### Status codes
 
@@ -60,7 +60,7 @@ Codes that any endpoint can return. Codes with a business meaning come with thei
 | `VALIDATION_FAILED` | 400 | Missing value (also `null`), broken rule, or a parameter of the wrong type; with `errors` |
 | `UNAUTHENTICATED` | 401 | Not logged in |
 | `ACCESS_DENIED` | 403 | Logged in without the needed role |
-| `CSRF_TOKEN_INVALID` | 403 | CSRF token missing or outdated. Checked before the login; the client can get a new token and repeat |
+| `CSRF_TOKEN_INVALID` | 403 | CSRF token missing, outdated or of another session. Checked before the login; the client can get a new token and repeat |
 | `NOT_FOUND` | 404 | Nothing here. Without access the answer is 401 or 403, so unknown addresses are not revealed |
 | `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` | 405, 406, 415 | See the status codes |
 | `CONTENT_TOO_LARGE` | 413 | Body over the [limit](#request-body), from nginx or the backend |
@@ -118,7 +118,7 @@ The complete contract with types, seven error codes and the CSRF flow is in [M2_
 
 Registration answers with 201 and the `User`, **without `Location`** (revised by the owner on 2026-12-26): `/auth/me` belongs to whoever is logged in and does not name the new account, and there is no public address for one account. It creates no session.
 
-Login answers with 200 and the `User`, logout with 204. Both remove the cookie `XSRF-TOKEN`, so the client calls `GET /auth/me` afterwards, every time. Its 401 is normal for a guest and gives a token too. Logout without a session is 401 `UNAUTHENTICATED`; the client treats it as logged out.
+Login answers with 200 and the `User`, logout with 204. Both remove the cookie `XSRF-TOKEN`, so the client calls `GET /auth/me` afterwards, every time. Its 401 is normal for a guest and gives a token too, except the first 401 for a session that has just been revoked: it changes no cookie. With a session only the token of this session is valid ([rules](M2_PLAN.md#csrf-for-the-client)). Logout without a session is 401 `UNAUTHENTICATED`; the client treats it as logged out.
 At login the password has no minimum length; it must only be present and have at most 72 bytes after NFC.
 
 | Endpoint | Access | Requirement |

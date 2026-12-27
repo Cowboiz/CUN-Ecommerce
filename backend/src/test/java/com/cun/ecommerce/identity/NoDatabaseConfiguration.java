@@ -2,12 +2,16 @@ package com.cun.ecommerce.identity;
 
 import com.cun.ecommerce.identity.internal.persistence.UserAccountRepository;
 import java.lang.reflect.Proxy;
+import java.util.HashMap;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.session.MapSession;
+import org.springframework.session.MapSessionRepository;
+import org.springframework.session.SessionRepository;
 
 /** For the profile "nodb": the beans exist, as in the application, but behave as if the database were unreachable. */
 @Configuration(proxyBeanMethods = false)
@@ -17,6 +21,11 @@ class NoDatabaseConfiguration {
     @Bean
     JdbcClient withoutDatabase() {
         return JdbcClient.create(new DriverManagerDataSource());
+    }
+
+    @Bean
+    SessionRepository<MapSession> withoutSessions() {
+        return new MapSessionRepository(new HashMap<>());
     }
 
     @Bean

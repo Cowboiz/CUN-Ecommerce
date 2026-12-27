@@ -18,11 +18,11 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.HttpRequestResponseHolder;
 import org.springframework.security.web.context.SecurityContextRepository;
-import org.springframework.security.web.csrf.CsrfTokenRepository;
+import org.springframework.session.SessionRepository;
 import org.springframework.stereotype.Component;
 
 /**
- * Between the session and Spring Security. The session holds only three plain values, never an account, a role or an object
+ * Between the session and Spring Security. The session holds only four plain values, never an account, a role or an object
  * of Spring Security: those would be old copies, and a new release might not be able to read them. Who is logged in is asked
  * from the database in every request that needs to know, and only then.
  */
@@ -35,12 +35,15 @@ class AccountSession implements SecurityContextRepository {
     static final String LOGIN_TIME = "loginTime";
 
     private final LoginService logins;
-    private final CsrfTokenRepository csrfTokens;
+    private final CsrfTokens csrfTokens;
+    private final SessionRepository<?> stored;
     private final Duration maxAge;
 
-    AccountSession(LoginService logins, CsrfTokenRepository csrfTokens, IdentityProperties properties) {
+    AccountSession(
+            LoginService logins, CsrfTokens csrfTokens, SessionRepository<?> stored, IdentityProperties properties) {
         this.logins = logins;
         this.csrfTokens = csrfTokens;
+        this.stored = stored;
         this.maxAge = properties.sessionMaxAge();
     }
 
@@ -54,10 +57,11 @@ class AccountSession implements SecurityContextRepository {
         session.setAttribute(ACCOUNT_ID, login.account().id().toString());
         session.setAttribute(SECURITY_VERSION, login.securityVersion());
         session.setAttribute(LOGIN_TIME, Instant.now().toEpochMilli());
+        csrfTokens.start(session, request);
         RequestIdFilter.logAccount(login.account().id());
     }
 
-    /** The CSRF token ends too. The next GET request gives a new one. */
+    /** The CSRF token ends too. The next GET /auth/me gives a new one. */
     void end(HttpServletRequest request, HttpServletResponse response) {
         var session = request.getSession(false);
         if (session != null) {
@@ -78,7 +82,9 @@ class AccountSession implements SecurityContextRepository {
         var account = accountOf(session);
         if (account.isEmpty()) {
             // Useless from now on. Deleting it is only cleaning: the values above are what ends a session.
-            session.invalidate();
+            // Not with invalidate(), which also deletes the cookie: if this answer arrives after another login, the
+            // browser would lose its new session.
+            stored.deleteById(session.getId());
             return context;
         }
         RequestIdFilter.logAccount(account.get().id());
@@ -94,6 +100,8 @@ class AccountSession implements SecurityContextRepository {
         if (session.getAttribute(ACCOUNT_ID) instanceof String id
                 && session.getAttribute(SECURITY_VERSION) instanceof Integer version
                 && session.getAttribute(LOGIN_TIME) instanceof Long loginTime
+                // From a release without it: no change could ever be allowed.
+                && session.getAttribute(CsrfTokens.ATTRIBUTE) instanceof String
                 // Requests extend the idle time, but never this.
                 && Instant.now().isBefore(Instant.ofEpochMilli(loginTime).plus(maxAge))) {
             return logins.accountOfSession(UUID.fromString(id), version);

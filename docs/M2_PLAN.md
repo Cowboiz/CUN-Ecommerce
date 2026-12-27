@@ -6,7 +6,7 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 
 | State | What |
 |---|---|
-| Accepted | FR-ID-01 to 05, BR-18, sessions in PostgreSQL, CSRF with `csrf.spa()`, bcrypt through `DelegatingPasswordEncoder`, 72 bytes at most, reset rules, three roles, module table, visual direction |
+| Accepted | FR-ID-01 to 05, BR-18, sessions in PostgreSQL, CSRF protection (since M2-03.1 with the token in the session, accepted 2026-12-27), bcrypt through `DelegatingPasswordEncoder`, 72 bytes at most, reset rules, three roles, module table, visual direction |
 | Accepted with this plan | D1 task order, D2 log settings and canary tests, D3 `security_version` instead of deleted sessions as the guarantee |
 | Accepted for registration (M2-02) | Springdoc (D4), password policy with 15 instead of 12 characters (D5), RL-4a, RL-4b, RL-9 and the life of a counter (D6), contract of `POST /auth/register` with `EMAIL_TAKEN` and `RATE_LIMITED` (D11) |
 | Accepted for login (M2-03) | Spring Session JDBC (D4), RL-1, RL-2, RL-3a, RL-3b and the life of their counters (D6), session length (D7), locked account (D8), contract of login, logout and `/auth/me` with `INVALID_CREDENTIALS` and `ACCOUNT_LOCKED` (D11) |
@@ -290,7 +290,7 @@ An admin approves the shop in another session, so the change has to happen at th
 
 ### Session details
 
-- The session holds three plain values: account ID, version, login time. No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
+- The session holds four plain values: account ID, version, login time, CSRF token (the fourth accepted 2026-12-27). No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
 - The check costs one short query for each request with a login. M8 measures it. Public pages do not need it.
 - **New session** at login; new ID after a password change. A session exists only after login, so nobody can prepare one for a victim.
 - **End:** logout; 30 minutes without a request; 12 hours after login; password change (other sessions); reset, lock, removed role or new ADMIN (all). Spring Session removes expired rows every minute.
@@ -362,7 +362,7 @@ Base `/api/v1`, JSON. This is the complete design for M2, accepted for registrat
 | `POST /auth/register` | Public | `RegisterRequest` | 201 `User`, no `Location` | 409 `EMAIL_TAKEN`, 429 |
 | `POST /auth/login` | Public | `LoginRequest` | 200 `User`, session cookie | 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_LOCKED`, 429 |
 | `POST /auth/logout` | User | — | 204, session cookie removed | 401: the client treats it as done |
-| `GET /auth/me` | Public | — | 200 `User` | 401 `UNAUTHENTICATED`. Both answers set `XSRF-TOKEN` |
+| `GET /auth/me` | Public | — | 200 `User` | 401 `UNAUTHENTICATED`. Sets `XSRF-TOKEN` if the browser has none, or not the one of its session |
 | `POST /auth/password-reset-requests` | Public | `{ email }` | 202 without body, always | 429 (per IP only) |
 | `POST /auth/password-resets` | Public | `{ token, newPassword }` | 204, no login | 400 `RESET_LINK_INVALID`, 429 |
 | `PATCH /me` | User | `{ displayName }` | 200 `User` | — |
@@ -427,6 +427,17 @@ nginx must send exactly this form too, with its own request ID; otherwise the cl
 
 ### CSRF for the client
 
+**Accepted 2026-12-27 (M2-03.1):** with a session, only the token stored in this session is valid. The cookie only carries it to JavaScript. A guest has no session, so there the header is compared with the cookie.
+
+| Request with a change | Valid token |
+|---|---|
+| With a session | The one stored in this session. Not one from the time as a guest, from another session, or an invented pair |
+| Without a session (registration, login) | Cookie and header are the same |
+| Session without a stored token | None. `GET /auth/me` answers 401 and ends the session; the user logs in again |
+| Database cannot be read | 500, never the rule for guests |
+
+Only the header counts. A parameter in the address, a form or the body is no token.
+
 Every `POST`, `PUT`, `PATCH` and `DELETE` needs the header `X-XSRF-TOKEN` with the value of the cookie, also the public ones. Tried: login **removes** the cookie and gives no new one, so the next change without step 3 gets 403. Logout does the same by design of Spring Security.
 
 1. When the application starts: `GET /auth/me`. 401 is normal for a guest; the cookie is there now.
@@ -434,6 +445,18 @@ Every `POST`, `PUT`, `PATCH` and `DELETE` needs the header `X-XSRF-TOKEN` with t
 3. **Always** `GET /auth/me` afterwards. It gives the user and the new token.
 4. `POST /auth/logout`, empty all cached data, then `GET /auth/me` again.
 5. On `CSRF_TOKEN_INVALID`: `GET /auth/me`, then repeat the request **once**. The first try had no effect, because the check comes before everything else.
+6. **One after the other:** login, logout and the `GET /auth/me` after them never overlap with each other, also not between tabs.
+
+Step 6 exists because a `Set-Cookie` names a cookie, not a session. Answers can arrive in the wrong order:
+
+| Late answer of the old session, after a new login | Effect on the browser |
+|---|---|
+| `GET /auth/me` 200, token cookie was right | None |
+| `GET /auth/me` 401, because the session was revoked | None: the server deletes only the row and sends no cookie |
+| `GET /auth/me` 200, token cookie was missing | Token of the old session. Refused with 403, then repaired by step 5 |
+| Logout 204 | The new session cookie is gone. The new session stays in the database until its 30 minutes end, and the user must log in again |
+
+The server cannot prevent the last two. In no case does an old session work again.
 
 After registration the page logs in with a second request, so only one place creates sessions.
 
@@ -509,7 +532,7 @@ In the backend, these loggers can print bound values by design. Tried in M2-01, 
 | `org.postgresql` | TRACE; nothing at DEBUG | **Bound values** | Same |
 | `org.springframework.web` | DEBUG and TRACE | **Bodies of requests** | Same |
 | `org.hibernate.orm.jdbc.extract` | TRACE | Nothing, but the test reads no account; by design it prints results | Same |
-| `org.springframework.security`, `org.springframework.session` | TRACE | None of the made-up values, no session ID and no CSRF token in the flows of M2-03 | Off, because it floods the log. Not proven for later versions |
+| `org.springframework.security`, `org.springframework.session` | TRACE | No password, email, hash, session ID or CSRF token of a normal request. But Spring Security writes the **whole address with its parameters**, so a value that a client wrongly puts there is in the log | Off. The application itself logs only the path. Never put a secret into an address |
 | Mail debugging | DEBUG, TRACE | Nothing yet; there is no mail. Try in M2-05 | Same |
 | `org.hibernate.SQL`, `show_sql` | DEBUG | `?` instead of values | Off, because it floods the log |
 
@@ -597,7 +620,7 @@ flowchart LR
 | M2-05 | Reset request and use; worker; email text; Mailpit in local Compose; command for the first admin | Link from Mailpit works once in the complete system; the command works in a container with a terminal | FR-ID-05, BR-18, roadmap | `feat/M2-05-password-recovery` |
 | M2-06 | Profile, password change, addresses | Address of another user gives 404 for read and write | FR-ID-03, FR-ID-04 | `feat/M2-06-profile-addresses` |
 | M2-07 | One search for synthetic secrets through every flow and every log; review of grants | Each protection removed on a copy is noticed | NFR-03, NFR-06 | `test/M2-07-privacy-verification` |
-| M2-08 | CSRF and error handling in the API client; route guard; SF-13 to SF-16; Content Security Policy in nginx | Keyboard check, axe, 360 / 768 / 1280 px | FR-ID-01, 02, 05, NFR-04, 05 | `feat/M2-08-auth-screens` |
+| M2-08 | CSRF and error handling in the API client; login, logout and `GET /auth/me` one after the other, also between tabs; late answers of an ended session change neither the user nor cached data; route guard; SF-13 to SF-16; Content Security Policy in nginx | Keyboard check, axe, 360 / 768 / 1280 px | FR-ID-01, 02, 05, NFR-04, 05 | `feat/M2-08-auth-screens` |
 | M2-09 | Account layout; SF-11, SF-12 | Same | FR-ID-03, 04, NFR-04, 05 | `feat/M2-09-account-screens` |
 | M2-10 | Complete run from a fresh clone, report | Every criterion of FR-ID in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) has evidence | FR-ID-01 to 05 | `docs/M2-10-acceptance` |
 
@@ -715,7 +738,7 @@ Additions to the plan, for the review:
 | ID-04 | Same status, body and headers for an unknown address and a wrong password; exactly one calculation, also for a damaged hash | Time is not measured in CI |
 | ID-05 | Invented and prepared session ID; second login; two browsers | After a password change (M2-06) |
 | ID-06 | Logout, 30 minutes, 12 hours, changed version, lock; logout and second login against a running request | — |
-| ID-07 | New token after login and logout, missing and old token | Repeating once in the client (M2-08) |
+| ID-07 | Token of guest, other session, ended session and an invented pair, each as a complete pair; only the header; restart; session without a token; late answers (`SessionCsrfTests`) | Repeating once, and one after the other, in the client (M2-08) |
 | ID-08 | RL-1, RL-2, RL-3a, RL-3b: border, end of window, cleaning, 50 guesses at once, letter case, forged header, restart, late success | RL-5 to RL-7 (M2-05, M2-06) |
 | ID-22 | A change that is undone ends no session | With the real password change and reset |
 | ID-24 | `user_account`, `spring_session` or `auth_throttle` cannot be read: 500, no session, no guest | — |
@@ -733,5 +756,16 @@ Differences from the plan above, for the review:
 | A correct password for a locked account gives the attempt back; a login that lost against a change does not | The first was no guess. The second may have used the old password |
 | Error pages do not use the session, and Spring MVC sends no event after a request | Both read the account again; with a failed database the client got half an answer |
 | Local setup uses the profile `local-http` | One place for the two settings of plain HTTP; the profile `dev` includes it |
+
+**M2-03.1, after the independent review (2026-12-27):**
+
+| Finding | Before | Now |
+|---|---|---|
+| CSRF token of another session | A complete old or invented pair was accepted with a session (204) | 403. The token is stored in the session |
+| CSRF token as a parameter | The masked form of Spring was accepted, also in the address | 403. Only the header |
+| Password over 72 bytes or with half a character | Reached bcrypt, although the result was then refused | A made-up password is calculated instead, so the time stays the same |
+| Late 401 of a revoked session | Deleted the cookie of a newer session | Changes no cookie |
+
+The review also approved the new session at login, the INSERT-only right on the attributes, and the counted attempts of earlier limits.
 
 The rest of section 9 needs the merge of M2-03. M2-04 also needs the owner's request.

@@ -30,6 +30,9 @@ public class PasswordHasher {
     /** Valid, with the usual cost, and belongs to no known password: compared when there is nothing else to compare. */
     static final String MADE_UP_HASH = "{bcrypt}$2a$" + COST + "$" + ".".repeat(53);
 
+    /** Calculated instead of a password that bcrypt would cut or change. It may match; the answer is no in any case. */
+    static final String MADE_UP_PASSWORD = "not-the-password-of-anybody";
+
     private static final Duration RETRY_AFTER = Duration.ofSeconds(5);
 
     private final PasswordEncoder encoder;
@@ -54,6 +57,9 @@ public class PasswordHasher {
 
     /** With the name of the algorithm in front and a new random salt inside. Expects an accepted password. */
     public String hash(String password) {
+        PasswordPolicy.whyImpossible(password).ifPresent(reason -> {
+            throw new IllegalArgumentException("The password " + reason);
+        });
         return limited(() -> encoder.encode(password));
     }
 
@@ -65,7 +71,9 @@ public class PasswordHasher {
     public boolean matches(String password, String storedHash) {
         var readable = isReadable(storedHash);
         var possible = PasswordPolicy.whyImpossible(password).isEmpty();
-        return limited(() -> encoder.matches(password, readable ? storedHash : MADE_UP_HASH)) && readable && possible;
+        var matches = limited(
+                () -> encoder.matches(possible ? password : MADE_UP_PASSWORD, readable ? storedHash : MADE_UP_HASH));
+        return matches && readable && possible;
     }
 
     /**

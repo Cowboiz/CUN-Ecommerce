@@ -2,6 +2,11 @@ package com.cun.ecommerce.identity.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -67,6 +72,71 @@ class PasswordHasherTests {
 
         assertThat(bcrypt.matches("violet-kettle-?", hash)).isTrue();
         assertThat(bcrypt.matches("violet-kettle-\uD83D", hash)).isFalse();
+    }
+
+    static Stream<Arguments> passwordsForTheEncoder() {
+        var longest = "x".repeat(72);
+        var hash = "{bcrypt}" + new BCryptPasswordEncoder(4).encode(PASSWORD);
+        var madeUp = PasswordHasher.MADE_UP_HASH;
+        var other = PasswordHasher.MADE_UP_PASSWORD;
+        return Stream.of(
+                Arguments.of("usual", PASSWORD, hash, PASSWORD, hash),
+                Arguments.of("empty", "", hash, "", hash),
+                Arguments.of("72 bytes", longest, hash, longest, hash),
+                Arguments.of("72 bytes in 18 characters", "😀".repeat(18), hash, "😀".repeat(18), hash),
+                Arguments.of("73 bytes", longest + "x", hash, other, hash),
+                Arguments.of("73 bytes in 37 characters", "é".repeat(36) + "x", hash, other, hash),
+                Arguments.of("very long", "x".repeat(100_000), hash, other, hash),
+                Arguments.of("first half of a character", "violet-\uD83D", hash, other, hash),
+                Arguments.of("second half of a character", "\uDE00-violet", hash, other, hash),
+                Arguments.of("halves in the wrong order", "\uDE00\uD83D", hash, other, hash),
+                Arguments.of("no account", PASSWORD, null, PASSWORD, madeUp),
+                Arguments.of("damaged hash", PASSWORD, hash + "x", PASSWORD, madeUp),
+                Arguments.of("73 bytes, no account", longest + "x", null, other, madeUp),
+                Arguments.of("half a character, damaged hash", "\uD83D", hash + "x", other, madeUp));
+    }
+
+    /**
+     * What bcrypt really gets: never a password that it would cut or change, but always one calculation. The encoder says yes
+     * to everything, so only the class itself can refuse.
+     */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource
+    void passwordsForTheEncoder(String name, String password, String stored, String usedPassword, String usedHash) {
+        var encoder = mock(PasswordEncoder.class);
+        when(encoder.matches(any(), any())).thenReturn(true);
+
+        var result = new PasswordHasher(encoder, 1, Duration.ZERO).matches(password, stored);
+
+        // Not with verify: a failure would print the password.
+        var calls = mockingDetails(encoder).getInvocations();
+        assertThat(calls).hasSize(1);
+        var arguments = calls.iterator().next().getArguments();
+        assertThat(usedPassword.contentEquals((CharSequence) arguments[0]))
+                .as("expected password for the encoder")
+                .isTrue();
+        assertThat(arguments[1]).isEqualTo(usedHash);
+        assertThat(result).isEqualTo(password.equals(usedPassword) && usedHash.equals(stored));
+    }
+
+    @Test
+    void madeUpPasswordIsPossible() {
+        assertThat(PasswordPolicy.whyImpossible(PasswordHasher.MADE_UP_PASSWORD))
+                .isEmpty();
+    }
+
+    /** A new password is checked before. If somebody forgets it, nothing is stored that another password would match. */
+    @ParameterizedTest
+    @ValueSource(strings = {"\uD83D", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"})
+    void impossiblePasswordIsNotHashed(String password) {
+        var encoder = mock(PasswordEncoder.class);
+        var hasher = new PasswordHasher(encoder, 1, Duration.ZERO);
+
+        assertThatThrownBy(() -> hasher.hash(password))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageNotContaining(password);
+
+        verifyNoInteractions(encoder);
     }
 
     static Stream<Arguments> comparisons() {

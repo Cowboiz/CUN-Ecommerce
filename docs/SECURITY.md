@@ -70,7 +70,7 @@ command using environment variables, never by a default password in code.
 
 | Threat | Control |
 |---|---|
-| CSRF | Spring Security `csrf.spa()`: token cookie plus `X-XSRF-TOKEN` header. Only the IPN is outside the browser model; it is a GET verified by signature |
+| CSRF | Token stored in the session, sent back in the header `X-XSRF-TOKEN`; for guests, header and cookie are compared. Only the IPN is outside the browser model; it is a GET verified by signature |
 | CORS misuse | One origin, so CORS stays disabled. The Vite dev server proxies `/api` |
 | SQL injection | Bound parameters only; sort fields from an allowlist |
 | XSS | React escaping; no `dangerouslySetInnerHTML`; descriptions are plain text; Content Security Policy from nginx |
@@ -117,7 +117,7 @@ Since M1-03 the filter chain denies every request that is not listed in [Securit
 | With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | Customer, seller and admin rules (M2-04) |
 | Everything else is denied: 401 for a guest, 403 with a login | Stays |
 | 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Stays |
-| CSRF is active with `csrf.spa()`. A change without a token gets 403 before the login is checked | Stays |
+| A change without a valid CSRF token gets 403 before the login is checked. Only the header counts | Stays |
 | Both cookies are `Secure` unless the profile `local-http` is active | HTTPS in nginx (M9) |
 | CORS is off | Stays off |
 
@@ -168,7 +168,9 @@ Since M2-02, for registration ([flow and limits](M2_PLAN.md#registration)):
 
 Since M2-03, for login and sessions ([design](M2_PLAN.md#4-sessions-and-authorization), [limits](M2_PLAN.md#5-limits)):
 
-- **A session holds three plain values:** account ID, `security_version`, time of the login. [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) reads status, version and roles from the database in every request that needs a login. There is no cache. If the database fails, the request ends with 500: neither the old rights nor those of a guest.
+- **A session holds four plain values:** account ID, `security_version`, time of the login, CSRF token. [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) reads status, version and roles from the database in every request that needs a login. There is no cache. If the database fails, the request ends with 500: neither the old rights nor those of a guest.
+- **The CSRF token belongs to the session** ([CsrfTokens](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/CsrfTokens.java)), the synchronizer token pattern of [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html). Comparing only cookie and header would accept any pair that somebody has planted, and other hosts of the same domain can plant cookies; `SameSite` does not stop them. No signature and so no further secret is needed, because the session is on the server.
+- **A revoked session is deleted in the database only.** The answer does not delete the cookie: it could arrive after a new login and delete the new one.
 - **Login creates a new session and deletes the one of this browser.** Changing only the ID is not enough: a running request would write the old one back. Guests never have a session.
 - **The session gets the version that belongs to the checked password.** Hash, status and version come from one query; after bcrypt they are read again. A change in between refuses the login; a change after it makes the session useless at its first request.
 - **Unknown address, wrong password and damaged hash** give the same answer and cost exactly one bcrypt calculation. `ACCOUNT_LOCKED` appears only after the correct password.
@@ -176,7 +178,7 @@ Since M2-03, for login and sessions ([design](M2_PLAN.md#4-sessions-and-authoriz
 - **Limits** count before bcrypt and in their own transaction. Only a correct password gives an attempt back, and only in the window in which it was counted.
 - **Logs** name the account by its ID, taken from the verified login or the found account, never from the client. A failed login with an unknown address is logged without the address. Password, email, hash, session ID and CSRF token are in no log and no error answer ([LoginPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/LoginPrivacyTests.java), `test-stack.ps1`).
 - **Error pages do not touch the session** (`spring.session.servlet.filter-dispatcher-types`). Otherwise a failed database would fail again there, and the client would get half an answer.
-- **Limits of this protection.** Spring Session stores the session ID as plain text, so whoever can read the database can take over open sessions. The CSRF token is not tied to the session: an old token with its own cookie still forms a valid pair, but without a session it reaches nothing that needs a login. Whoever copies a cookie can use it until the session ends; HTTPS (M9), `HttpOnly` and the time limits reduce this. Requests that are already running finish with their old rights. There is no list of open sessions for the user.
+- **Limits of this protection.** Spring Session stores the session ID as plain text, so whoever can read the database can take over open sessions. A guest's CSRF token is tied to nothing: whoever can write cookies for the domain, for example from another host of it, could make a guest register or log in. A late answer to a logout removes the cookie of a newer session ([order for the client](M2_PLAN.md#csrf-for-the-client)). Whoever copies a cookie can use it until the session ends; HTTPS (M9), `HttpOnly` and the time limits reduce this. Requests that are already running finish with their old rights. There is no list of open sessions for the user.
 
 Since M1-04, for the database:
 

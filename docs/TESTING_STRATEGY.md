@@ -215,6 +215,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | A stored hash with an impossible cost is calculated (M2-02.1) | `PasswordHasherTests` |
 | nginx without the size limit, or without its own 413 answer (M2-02.1); without the limit for login (M2-03) | `test-stack.ps1` |
 | Session is accepted without comparing the version, status or age; the version is read after bcrypt; no second look at the account; the ID of the session stays or only the ID changes; roles come from the session; a database error counts as a guest; no CSRF check; cookies without `Secure`; cookie value decoded from base64; error pages use the session again; an unused event reads the account again (M2-03) | `SessionTests`, `LoginTests` |
+| CSRF: cookie compared instead of the token of the session; session without a token treated as a guest; parameter accepted; token cookie not repaired. Late 401 deletes or writes a cookie. Impossible password reaches bcrypt (M2-03.1) | `SessionCsrfTests`, `PasswordHasherTests` |
 | One of the three login limits is missing; an attempt is given back in the next window (M2-03) | `FailedLoginLimitTests` |
 | No calculation for an unknown account or damaged hash; a password over 72 bytes matches or is accepted; the lock is shown before the password is checked; email in a log line (M2-03) | `PasswordHasherTests`, `LoginTests`, `LoginRequestTests`, `LoginPrivacyTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |

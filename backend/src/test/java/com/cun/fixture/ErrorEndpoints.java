@@ -106,6 +106,7 @@ public class ErrorEndpoints {
             if (request.getHeader(FAIL_HEADER) != null) {
                 switch (request.getHeader(FAIL_HEADER)) {
                     case "no" -> {}
+                    case "parameters" -> request.getParameterMap();
                     case "io" -> throw new IOException(SECRET, failure());
                     case "servlet" -> throw new ServletException(SECRET, failure());
                     case "error" -> throw new AssertionError(SECRET, failure());

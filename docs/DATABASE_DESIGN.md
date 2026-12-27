@@ -100,7 +100,7 @@ Implemented by [V4](../backend/src/main/resources/db/migration/V4__create_sessio
 | Table | Content | The application may |
 |---|---|---|
 | `spring_session` | ID, times, end. `principal_name` stays empty | SELECT, INSERT, UPDATE, DELETE |
-| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session |
+| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime`, `csrfToken` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session |
 
 - No foreign key to `user_account`: the library does not know it. A session whose account is missing is refused.
 - Rollback: the application of M2-02 starts on this database and ignores both tables ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping them only logs everybody out.

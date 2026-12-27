@@ -25,6 +25,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.core.serializer.support.SerializingConverter;
+import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -132,9 +133,10 @@ abstract class LoginTestBase {
                 .isEqualTo(1);
     }
 
-    /** Scope and number, in the order of the scopes. */
+    /** Scope and number, in this order. */
     List<String> attempts() {
-        return sql.queryForList("SELECT scope || ' ' || attempts FROM auth_throttle ORDER BY scope", String.class);
+        return sql.queryForList(
+                "SELECT scope || ' ' || attempts FROM auth_throttle ORDER BY scope, attempts", String.class);
     }
 
     static void assertLoggedIn(Answer answer) {
@@ -145,6 +147,29 @@ abstract class LoginTestBase {
     static void assertRefused(Answer answer, int status, String code) {
         assertThat(answer.status()).as(answer.body()).isEqualTo(status);
         assertThat(answer.json()).containsEntry("code", code).containsEntry("requestId", answer.requestId());
+    }
+
+    /** The Set-Cookie headers with "ID" instead of session IDs and tokens, so that no failure prints one. */
+    static List<String> cookiesOf(Answer answer) {
+        return answer.headers().getOrEmpty(HttpHeaders.SET_COOKIE).stream()
+                .map(cookie -> cookie.replaceAll("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "ID"))
+                .toList();
+    }
+
+    /** Without printing the text or the secrets. */
+    static void assertHidden(CharSequence text, String... secrets) {
+        for (int i = 0; i < secrets.length; i++) {
+            assertThat(secrets[i]).as("secret %d exists", i).isNotNull();
+            assertThat(text.toString().contains(secrets[i]))
+                    .as("secret %d is visible", i)
+                    .isFalse();
+        }
+    }
+
+    /** Without printing the values. */
+    static void assertDifferent(String first, String second) {
+        assertThat(first != null && second != null).as("both exist").isTrue();
+        assertThat(first.equals(second)).as("same value").isFalse();
     }
 
     interface Numbered<T> {

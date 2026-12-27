@@ -278,9 +278,8 @@ class LoginTests extends LoginTestBase {
         browser.login("nobody@example.test", PASSWORD);
         browser.login(EMAIL, PASSWORD);
 
-        assertThat(output)
-                .contains("Login failed: wrong password", "Login failed: unknown address", "Login succeeded")
-                .doesNotContain(EMAIL, "nobody@", PASSWORD, "another-violet-kettle", HASH, browser.session());
+        assertHidden(output, EMAIL, "nobody@", PASSWORD, "another-violet-kettle", HASH, browser.session());
+        assertThat(output).contains("Login failed: wrong password", "Login failed: unknown address", "Login succeeded");
     }
 
     private void afterTheCalculation(Runnable change) {
