@@ -1,6 +1,6 @@
 # Entity Relationship Diagram
 
-Logical model. In the database since M2-01: `user_account` and `user_role`. Everything else is not implemented. Only key columns are shown; full constraints are in
+Logical model. In the database: `user_account` and `user_role` (M2-01), `auth_throttle` (M2-02). The last one has no relation on purpose: it knows only hashes. Everything else is not implemented. Only key columns are shown; full constraints are in
 [DATABASE_DESIGN.md](../DATABASE_DESIGN.md#2-tables).
 
 ```mermaid
@@ -52,6 +52,12 @@ erDiagram
         uuid user_id PK, FK
         text role PK
         timestamptz created_at
+    }
+    auth_throttle {
+        text scope PK
+        bytea key_hash PK
+        timestamptz window_start
+        integer attempts
     }
     password_reset_token {
         uuid id PK

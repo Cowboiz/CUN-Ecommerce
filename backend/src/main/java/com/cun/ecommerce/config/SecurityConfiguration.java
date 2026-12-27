@@ -14,6 +14,7 @@ import org.springframework.security.web.SecurityFilterChain;
 class SecurityConfiguration {
 
     static final String HEALTH_PATH = "/api/actuator/health";
+    static final String REGISTRATION_PATH = "/api/v1/auth/register";
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityProblemHandler problems) throws Exception {
@@ -23,6 +24,9 @@ class SecurityConfiguration {
                         .dispatcherTypeMatchers(DispatcherType.ERROR)
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, HEALTH_PATH)
+                        .permitAll()
+                        // Without a login, but not without the CSRF token.
+                        .requestMatchers(HttpMethod.POST, REGISTRATION_PATH)
                         .permitAll()
                         .anyRequest()
                         .denyAll())

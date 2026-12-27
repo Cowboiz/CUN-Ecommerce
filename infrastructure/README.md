@@ -90,11 +90,16 @@ Nothing starts together with Docker Desktop.
 | Address | Answer |
 |---|---|
 | `/api` and below | From the backend, unchanged: path, status, body, cookies, CSRF header, request ID |
+| `/api/v1/auth/register` | The same, but at most 6 requests at once and then one every 12 seconds per address. Bodies have at most 64 KiB. Over that, nginx answers 429 or 413 itself, in the [error format](../docs/API_CONTRACT.md#errors) |
 | `/assets/...` | File with a hash in its name; browsers keep it for a year. Missing: 404 |
 | Other file names, such as `/x.js` | The file, or 404. Never the start page |
 | Everything else | `index.html`, which browsers check each time. React Router shows the page or "not found" |
 
 - **502** without `X-Request-ID` comes from nginx: the backend is not running. The page itself still opens.
+- **429** comes from nginx (`Retry-After: 12`) or from the backend, which counts registrations per hour. In the access log, `upstreamStatus` is empty if it was nginx. nginx forgets its counts at a restart, the backend does not.
+- **413** for registration comes from nginx, before the backend is asked. The limit is set only for that address. An address for uploads gets its own `client_max_body_size` and its own answer; without one, nginx refuses over 1 MiB with an HTML page.
+- In Docker Desktop all browsers of this computer have the same address, so they share both limits.
+- nginx replaces `X-Forwarded-For`, and the backend trusts it. Never publish a port of the backend, and do not put another proxy in front without changing both.
 - After the backend container is replaced, 502 can last a few seconds longer than the start of the backend (measured: up to 3.4).
 - An answer that breaks off stays incomplete for the browser. The access log of nginx still shows its status 200; the reason is in the log of the backend, under the same request ID.
 - The logs contain no query string, cookie or header. For that reason the error log of nginx is almost silent: its messages quote the query string.

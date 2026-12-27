@@ -1,0 +1,37 @@
+# Guesses that are obvious for this shop, and for people who write Vietnamese without accents. Maintained by hand, in lower case.
+# Only entries with 15 or more characters are useful. Repeated characters and keyboard rows are refused by PasswordPolicy.
+cunecommerce2026
+cunecommerce2027
+cunecommerce123
+cunecommerce1234
+cunecommerce123456
+cun-ecommerce-2026
+cunecommercecun
+cun e-commerce shop
+cunshoppassword
+cunshop123456789
+cunshop1234567890
+cunpassword1234
+cunpassword12345
+cunpassword123456
+passwordcun1234
+cun123456789cun
+cun123456789012
+matkhaucuacun123
+matkhaucuatoi123
+matkhaucuatoi1234
+matkhaucuatoi123456
+matkhau123456789
+matkhau1234567890
+mat khau cua toi
+mật khẩu của tôi
+matkhaumatkhau1
+matkhaumatkhau123
+anhyeuemnhieulam
+emyeuanhnhieulam
+toiyeuvietnam123
+toiyeuvietnam1945
+vietnamvodich123
+khongcomatkhau123
+correcthorsebatterystaple
+correct horse battery staple

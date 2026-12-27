@@ -1,6 +1,7 @@
 package com.cun.ecommerce.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.cun.ecommerce.identity.internal.domain.AccountStatus;
 import com.cun.ecommerce.identity.internal.domain.Role;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -79,6 +81,61 @@ class UserAccountRepositoryTests {
         assertThat(found.getCreatedAt()).isBetween(before, databaseTime()).isEqualTo(found.getUpdatedAt());
         assertThat(accounts.findById(saved.getId())).contains(found);
         assertThat(accounts.findById(saved.getId()).orElseThrow().getRoles()).containsExactly(Role.CUSTOMER);
+    }
+
+    /** persist() alone would accept the first one silently and save its changed name. */
+    @Test
+    void onlyNewAccountsCanBeInserted() {
+        var id = insertAccount();
+        var detached = accounts.findById(id).orElseThrow();
+        ReflectionTestUtils.setField(detached, "displayName", "Changed");
+
+        assertRefused(() ->
+                transaction.executeWithoutResult(status -> accounts.insert(entityManager.find(UserAccount.class, id))));
+        assertRefused(() -> transaction.executeWithoutResult(
+                status -> accounts.insertIfEmailIsFree(entityManager.find(UserAccount.class, id))));
+        assertRefused(() -> accounts.insert(detached));
+        assertRefused(() -> accounts.insertIfEmailIsFree(detached));
+
+        assertThat(sql.queryForList("SELECT display_name FROM user_account", String.class))
+                .containsExactly("An");
+    }
+
+    private static void assertRefused(org.assertj.core.api.ThrowableAssert.ThrowingCallable insertion) {
+        assertThatThrownBy(insertion)
+                .hasStackTraceContaining("Only a new account can be inserted, not UserAccount[")
+                .hasMessageNotContaining("example.test");
+    }
+
+    @Test
+    void freeAddressIsInsertedAndATakenOneIsNot() {
+        var id = accounts.insertIfEmailIsFree(
+                        new UserAccount("an@example.test", "{bcrypt}invented", "Ẩn", Role.CUSTOMER))
+                .orElseThrow();
+
+        assertThat(accounts.insertIfEmailIsFree(
+                        new UserAccount("an@example.test", "{bcrypt}other", "Other", Role.CUSTOMER)))
+                .isEmpty();
+
+        var found = accounts.findByEmail("an@example.test").orElseThrow();
+        assertThat(found.getId()).isEqualTo(id);
+        assertThat(id.version()).isEqualTo(7);
+        assertThat(found.getPasswordHash()).isEqualTo("{bcrypt}invented");
+        assertThat(found.getDisplayName()).isEqualTo("Ẩn");
+        assertThat(found.getStatus()).isEqualTo(AccountStatus.ACTIVE);
+        assertThat(found.getRoles()).containsExactly(Role.CUSTOMER);
+        assertThat(sql.queryForObject("SELECT count(*) FROM user_role", Integer.class))
+                .isEqualTo(1);
+    }
+
+    /** Only the unique address means "taken". Any other broken rule stays an error. */
+    @Test
+    void otherBrokenRulesAreErrors() {
+        assertThatThrownBy(() -> accounts.insertIfEmailIsFree(
+                        new UserAccount("an@example.test", "no hash", "An", Role.CUSTOMER)))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("user_account_password_hash_encoded");
+        assertThat(accounts.findByEmail("an@example.test")).isEmpty();
     }
 
     @Test

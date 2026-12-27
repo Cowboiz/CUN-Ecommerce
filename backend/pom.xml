@@ -22,6 +22,9 @@
     <!-- Not managed by Spring Boot. -->
     <spotless-maven-plugin.version>3.12.0</spotless-maven-plugin.version>
     <palantir-java-format.version>2.103.0</palantir-java-format.version>
+    <!-- springdoc and the annotations belong together: springdoc-openapi 3.3.1 uses swagger-core 3.0.0. -->
+    <springdoc.version>3.3.1</springdoc.version>
+    <swagger-annotations.version>3.0.0</swagger-annotations.version>
     <spring-modulith.version>2.2.0</spring-modulith.version>
     <!-- "container": the tests start their own PostgreSQL. "provided": see the profile "database". -->
     <cun.test.database>container</cun.test.database>
@@ -62,7 +65,20 @@
       <artifactId>postgresql</artifactId>
       <scope>runtime</scope>
     </dependency>
+    <dependency>
+      <!-- Describes endpoints for the OpenAPI document. Only annotations, without any code that runs. -->
+      <groupId>io.swagger.core.v3</groupId>
+      <artifactId>swagger-annotations</artifactId>
+      <version>${swagger-annotations.version}</version>
+    </dependency>
 
+    <dependency>
+      <!-- Creates the OpenAPI document in a test (docs/openapi.json). Not packaged, so the application cannot publish it. -->
+      <groupId>org.springdoc</groupId>
+      <artifactId>springdoc-openapi-starter-webmvc-api</artifactId>
+      <version>${springdoc.version}</version>
+      <scope>test</scope>
+    </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-webmvc-test</artifactId>

@@ -14,7 +14,8 @@ version, and section "Compatibility" separates what was checked from what only a
 | Spring Web MVC, Validation, Data JPA (Hibernate 7.4), Security 7.2 | Managed by Boot | Accepted | Standard, well-documented stack |
 | Spring Session JDBC | Managed by Boot | Proposed | Sessions survive a redeploy without adding Redis |
 | Flyway | Managed by Boot (12.11) | Accepted | Versioned schema changes. Do not override with 13.x |
-| springdoc-openapi | 3.3.x | Accepted | OpenAPI and Swagger UI; 3.3.1 is built on Boot 4.2.0 |
+| springdoc-openapi | 3.3.1, only `springdoc-openapi-starter-webmvc-api`, test scope | Accepted | Generates [openapi.json](openapi.json) in a test. Not in the JAR, so there is no documentation page or address that could be public by mistake |
+| Swagger annotations | 3.0.0, `swagger-annotations` | Accepted with springdoc | Descriptions on endpoints and types. The only part in the JAR; contains no logic |
 | Spring Mail | Managed by Boot | Proposed, for the accepted password reset | SMTP is provider-neutral; no vendor library |
 | Spring Modulith | 2.2.x (2.2.0), only `spring-modulith-core`, test scope | Accepted | Fails the build on cycles or access to module internals. Not managed by Boot; one artifact needs no BOM |
 
@@ -81,7 +82,7 @@ Tags name exact versions, never `latest`. Update them together with the versions
 | Spring Boot 4.2 and Java 21 | Documentation: Java 17–27 | **Verified** in M1-03: compiled, tested and run on Windows; compiled and tested on Linux |
 | Spring Boot 4.2 and Maven 3.9 | Documentation: 3.6.3 or later | **Verified** in M1-03: wrapper build with Maven 3.9.16 |
 | Spring Modulith 2.2.0 and Boot 4.2 | Its published POM depends on Boot 4.2.0 and ArchUnit 1.5.1. The compatibility table in its reference does not list 2.2 | **Verified** in M1-06 with Boot 4.2.1: adds 3 test artifacts, changes no other version, finds deliberate violations |
-| springdoc 3.3.1 and Boot 4.2 | Its parent POM is Boot 4.2.0 | OpenAPI document is produced |
+| springdoc 3.3.1 and Boot 4.2 | Its parent POM is Boot 4.2.0 | **Verified** in M2-02 with Boot 4.2.1 and Jackson 3: the document is produced and equals the real answers |
 | Security 7.2, JUnit 6 | Versions managed together by Boot 4.2.1 | **Verified** in M1-03: Security 7.2.1, JUnit 6.1.3 |
 | Hibernate 7.4, HikariCP 7.1, PostgreSQL JDBC 42.7 | Versions managed together by Boot 4.2.1 | **Verified** in M1-04 with PostgreSQL 18.7: Hibernate 7.4.18, HikariCP 7.1.0, JDBC 42.7.15 |
 | Testcontainers 2 | Version managed by Boot 4.2.1; also the latest release | **Verified** in M1-10: 2.0.5 with Docker Engine 28.2 and PostgreSQL 18.7, on Windows and Linux |

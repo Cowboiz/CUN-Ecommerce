@@ -31,6 +31,21 @@ spring:
     locale: en
     locale-resolver: fixed
 
+server:
+  # X-Forwarded-For and similar headers are ignored: here every client could write them. Only behind nginx, which replaces
+  # them, infrastructure/app.yaml switches them on. Without this line Spring Boot decides by itself on some platforms.
+  forward-headers-strategy: none
+
+# Limits against abuse (docs/M2_PLAN.md#5-limits). nginx has its own, coarser limits.
+cun:
+  identity:
+    registrations-per-address:
+      attempts: 10
+      window: 1h
+    password-hashing:
+      # "parallel" is by default the number of processors.
+      max-wait: 2s
+
 logging:
   structured:
     format:

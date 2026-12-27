@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 36 : 8
+$expectedChecks = $Part -eq 'All' ? 49 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -161,6 +161,65 @@ try {
         $others = '/api', '/api/', '/api/actuator', '/api/actuator/env', '/api/missing.js' | ForEach-Object { (Get-Page $_).Status }
         Add-Check 'change without CSRF token is 403; nothing else is open' ($post.Status -eq '403' -and $post.Body -match '"code":"\w+"' -and @($others -ne '401').Count -eq 0) "$($post.Status) $others"
 
+        # Registration as a guest does it: any GET sets the cookie, here the 401 that every guest gets.
+        $me = Get-Page '/api/v1/auth/me'
+        $token = "$($me.Headers['Set-Cookie'])" -replace '^XSRF-TOKEN=([^;]+).*', '$1'
+        $person = [guid]::NewGuid().ToString('N')
+        foreach ($value in "mail$person", "Name$person", "pass$person") { $secrets.Add($value) }
+        $form = @{ email = "mail$person@example.test"; password = "pass$person"; displayName = "Name$person"; role = 'ADMIN' } | ConvertTo-Json -Compress
+        $json = @('-H', 'Content-Type: application/json', '--data-binary', "@$work/form.json")
+        [IO.File]::WriteAllText("$work/form.json", $form)
+        $valid = $json + @('-H', "Cookie: XSRF-TOKEN=$token", '-H', "X-XSRF-TOKEN: $token")
+        $created = Get-Page '/api/v1/auth/register' ($valid + @('-H', 'X-Forwarded-For: 203.0.113.9', '-H', 'Forwarded: for=203.0.113.9'))
+        Add-Check 'guest gets a CSRF token and registers as a customer, without a session' ($me.Status -eq '401' -and $created.Status -eq '201' -and
+            -not $created.Headers['Location'] -and "$(($created.Body | ConvertFrom-Json).roles)" -ceq 'CUSTOMER' -and "$($created.Headers['Set-Cookie'])" -notmatch 'SESSION') "$($me.Status) $($created.Status) $($created.Headers['Location']) $($created.Body)"
+        $taken = Get-Page '/api/v1/auth/register' ($valid + @('-H', 'X-Forwarded-For: 203.0.113.10', '-H', 'X-Real-IP: 203.0.113.10'))
+        Add-Check 'same address again is 409' ($taken.Status -eq '409' -and ($taken.Body | ConvertFrom-Json).code -eq 'EMAIL_TAKEN') "$($taken.Status) $($taken.Body)"
+        # The addresses inside the network of the containers. The hash of one of them must be the key of its counter.
+        $network = "$($project)_web"
+        $address = @{}
+        foreach ($name in 'backend', 'web') { $address[$name] = (Get-Container $name).NetworkSettings.Networks.$network.IPAddress }
+        function Get-Counter { (Invoke-Sql admin "SELECT attempts || ' ' || encode(key_hash, 'hex') FROM cun.auth_throttle ORDER BY attempts DESC") -split '\s*\n' }
+        function Get-Key([string] $Address) { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Net.IPAddress]::Parse($Address).GetAddressBytes())).ToLower() }
+        $counters = @(Get-Counter)
+        Add-Check 'forged addresses do not give a new counter, and the counter is not that of nginx' ($counters.Count -eq 1 -and $counters[0] -match '^2 [0-9a-f]{64}$' -and
+            ($counters[0] -split ' ')[1] -notin (Get-Key '203.0.113.9'), (Get-Key '203.0.113.10'), (Get-Key $address.web), (Get-Key '127.0.0.1')) "$counters"
+        # A second client: a request to nginx from the container of the backend.
+        $null = Invoke-Compose exec -T backend sh -c ('wget -q -O /dev/null --header "Content-Type: application/json" --header "Cookie: XSRF-TOKEN=t" --header "X-XSRF-TOKEN: t" ' +
+            '--header "X-Forwarded-For: 203.0.113.9" --post-data ''{"email":"second@example.test","password":"violet-kettle-on-a-boat","displayName":"Second"}'' http://web:8080/api/v1/auth/register')
+        $counters = @(Get-Counter)
+        Add-Check 'another client has its own counter, under its real address' ($counters.Count -eq 2 -and $counters[1] -eq "1 $(Get-Key $address.backend)") "$counters"
+
+        # Size of the body. nginx forgets its counts at a restart; otherwise the limit for floods would answer first.
+        $null = Invoke-Compose restart --no-deps web
+        if (-not (Wait-Until { Test-Health $up })) { throw 'nginx did not come back.' }
+        $limit = 64KB
+        $large = $form -replace "mail$person", 'large'
+        $chunked = @('-H', 'Transfer-Encoding: chunked')
+        function Get-Filled([string] $Json, [int] $Size) { $Json.Substring(0, $Json.Length - 1) + ',"note":"' + ('x' * ($Size - $Json.Length - 10)) + '"}' }
+        function Send-Body([string] $Body, [string[]] $More = @()) {
+            # Without "Expect", because its answer 100 would come before the real one.
+            [IO.File]::WriteAllText("$work/body.json", $Body)
+            Get-Page '/api/v1/auth/register?token=probe-in-query' (@('-H', 'Expect:', '-H', 'Content-Type: application/json', '--data-binary', "@$work/body.json", '-H', "Cookie: XSRF-TOKEN=$token", '-H', "X-XSRF-TOKEN: $token") + $More)
+        }
+        # Six requests that count for nginx: everything without a length in advance, and everything that fits.
+        $fit = (Send-Body (Get-Filled $form ($limit - 1))), (Send-Body (Get-Filled $form $limit)), (Send-Body $form.PadRight($limit) $chunked), (Send-Body "$large {}")
+        Add-Check 'body of up to 64 KiB reaches the backend, which refuses text after the JSON' ("$($fit.Status)" -eq '409 409 409 400') "$($fit.Status)"
+        $refused = (Send-Body $large.PadRight($limit + 1) $chunked), (Send-Body (Get-Filled $large 1100000) $chunked),
+            (Send-Body (Get-Filled $large ($limit + 1))), (Send-Body $large.PadRight($limit + 1)), (Send-Body (Get-Filled $large 1100000)), (Send-Body $large.PadRight(1100000))
+        Add-Check 'one byte more is 413, with and without a length, also if the rest is only spaces' ("$($refused.Status)" -eq '413 413 413 413 413 413') "$($refused.Status)"
+        $named = Send-Body (Get-Filled $large ($limit + 1)) @('-H', 'X-Request-ID: size-test-1')
+        $unnamed = Send-Body (Get-Filled $large ($limit + 1)) @('-H', 'X-Request-ID: bad"id')
+        $newId = $unnamed.Headers['X-Request-ID']
+        # Must be the text that RegistrationRequestTests expects from the backend.
+        $expected = '{"type":"about:blank","title":"Content Too Large","status":413,"detail":"The request body is too large.","instance":"/api/v1/auth/register","code":"CONTENT_TOO_LARGE","requestId":"'
+        Add-Check '413 of nginx has the error format, the request ID and the security headers' ($named.Body -ceq ($expected + 'size-test-1"}') -and $named.Headers['X-Request-ID'] -eq 'size-test-1' -and
+            $newId -match '^[0-9a-f]{32}$' -and $unnamed.Body -ceq ($expected + $newId + '"}') -and $named.Headers['Content-Type'] -eq 'application/problem+json' -and $named.Headers['Cache-Control'] -eq 'no-store' -and
+            $named.Headers['X-Content-Type-Options'] -eq 'nosniff' -and $named.Headers['X-Frame-Options'] -eq 'DENY' -and -not $named.Headers['Retry-After']) "$($named.Headers | ConvertTo-Json -Compress) $($named.Body)"
+        $stored = Invoke-Sql admin "SELECT string_agg(split_part(email, '@', 1), ' ' ORDER BY created_at) FROM cun.user_account"
+        $counters = @(Get-Counter)
+        Add-Check 'too large or broken bodies create no account and are not counted' ($stored -eq "mail$person second" -and "$($counters[0])" -match '^5 ') "$stored $counters"
+
         $history = Invoke-Sql migration "SELECT string_agg(DISTINCT installed_by, ',') FROM flyway_schema_history"
         $sessions = Invoke-Sql admin "SELECT string_agg(DISTINCT usename, ',') FROM pg_stat_activity WHERE client_addr IS NOT NULL AND client_addr <> '127.0.0.1'"
         Add-Check 'migrations ran as cun_migration, the application works as cun_app' ($history -eq 'cun_migration' -and $sessions -eq 'cun_app') "$history $sessions"
@@ -173,7 +232,7 @@ try {
         $content = Invoke-Compose exec -T backend sh -c 'find /app -type f; find / -xdev \( -name "*.java" -o -name ".env*" -o -name ".m2" -o -name "mvnw" \) 2>/dev/null; true'
         $content += Invoke-Compose exec -T web sh -c 'find /srv/cun -type f; find / -xdev \( -name node_modules -o -name ".env*" -o -name "*.tsx" \) 2>/dev/null; grep -rlE "mockServiceWorker|vitest|msw" /srv/cun || true'
         Add-Check 'images contain no source, test code or settings file' ($content -match 'cun-backend\.jar' -and $content -match 'index\.html' -and
-            $content -notmatch '(?i)testcontainers|modulith|junit|mockito|fixture|\.java\b|\.env|\.m2|node_modules|\.tsx|mvnw|\.map\b|mockServiceWorker') $content
+            $content -match 'swagger-annotations' -and $content -notmatch '(?i)springdoc|swagger-(core|models|ui)|testcontainers|modulith|junit|mockito|fixture|\.java\b|\.env|\.m2|node_modules|\.tsx|mvnw|\.map\b|mockServiceWorker') $content
 
         # Faults. The page must open in each of them.
         $null = Invoke-Sql migration "CREATE TABLE probe AS SELECT 'kept' AS value"
@@ -193,6 +252,30 @@ try {
         $web = Get-Container web
         $null = Invoke-Compose up -d --wait --force-recreate --no-deps backend
         Add-Check 'new backend container: nginx finds it without a restart' ((Wait-Until { Test-Health $up } 15) -and (Get-Container web).State.StartedAt -eq $web.State.StartedAt)
+
+        # nginx has forgotten its counts at its restart above; the database has not. Without a CSRF token the requests end before
+        # the counter of the backend.
+        $again = Get-Page '/api/v1/auth/register' $valid
+        $counters = @(Get-Counter)
+        Add-Check 'counter of the backend survives a new container' ($again.Status -eq '409' -and "$($counters[0])" -match '^6 ') "$($again.Status) $counters"
+        $flood = 1..8 | ForEach-Object { Get-Page '/api/v1/auth/%72egister?token=probe-in-query' ($json + @('-H', "X-Request-ID: flood-test-$_")) }
+        $limited = $flood[-1]
+        $problem = $limited.Body | ConvertFrom-Json
+        Add-Check 'nginx stops a flood after the first request and five more' ("$($flood.Status)" -eq '403 403 403 403 403 429 429 429') "$($flood.Status)"
+        # The same fields and texts as an answer of the backend, so the client needs no second way to read it.
+        Add-Check 'refusal of nginx has the error format, the request ID and the waiting time' ($limited.Headers['Content-Type'] -eq 'application/problem+json' -and
+            $limited.Headers['X-Request-ID'] -eq 'flood-test-8' -and $limited.Headers['Retry-After'] -eq '12' -and $limited.Headers['Cache-Control'] -eq 'no-store' -and $limited.Headers['X-Content-Type-Options'] -eq 'nosniff' -and
+            ($problem.PSObject.Properties.Name -join ' ') -eq 'type title status detail instance code requestId' -and $problem.type -eq 'about:blank' -and $problem.title -eq 'Too Many Requests' -and
+            $problem.status -eq 429 -and $problem.detail -eq 'Too many attempts. Try again later.' -and $problem.instance -eq '/api/v1/auth/register' -and $problem.code -eq 'RATE_LIMITED' -and $problem.requestId -eq 'flood-test-8') "$($limited.Headers | ConvertTo-Json -Compress) $($limited.Body)"
+        $strange = Get-Page '/api/v1/auth/register' ($json + @('-H', 'X-Request-ID: bad"id'))
+        $id = ($strange.Body | ConvertFrom-Json).requestId
+        Add-Check 'other addresses are not limited, and an unusable request ID is replaced' ((Test-Health $up) -and $strange.Status -eq '429' -and $id -match '^[0-9a-f]{32}$' -and $strange.Headers['X-Request-ID'] -eq $id) "$($strange.Status) $($strange.Body)"
+
+        # No CSRF token and too many requests: a length in the header is checked before both, a body in chunks after them.
+        [IO.File]::WriteAllText("$work/body.json", $large.PadRight($limit + 1))
+        $data = '-H', 'Content-Type: application/json', '--data-binary', "@$work/body.json"
+        $first = (Get-Page '/api/v1/auth/register' $data), (Get-Page '/api/v1/auth/register' ($data + $chunked))
+        Add-Check 'announced size is checked before the limit for floods, a body in chunks after it' ("$($first.Status)" -eq '413 429') "$($first.Status)"
 
         $log = Invoke-Compose logs --no-log-prefix
         $null = Invoke-Compose down
@@ -228,7 +311,7 @@ try {
         $text = $log + $build + (Invoke-Compose config) + (Invoke-Docker inspect @((Invoke-Compose ps -aq) -split '\s+')) + (Invoke-Docker history --no-trunc "$project-backend") + (Invoke-Docker history --no-trunc "$project-web")
         $lines = $log -split "`n"
         Add-Check 'logs, settings and images show no password, token or query string' ((Hide-Secret $text) -ceq $text -and $text -notmatch 'probe-in-query' -and
-            $lines -match '"requestId":"stack-test-1".*"path":"/api/v1/unknown","status":"401"') ($lines -match 'probe-in-query' -join "`n      ")
+            $lines -match '"requestId":"stack-test-1".*"path":"/api/v1/unknown","status":"401"' -and $lines -match '"requestId":"flood-test-8".*"path":"/api/v1/auth/%72egister","status":"429"' -and $lines -match '"requestId":"size-test-1".*"path":"/api/v1/auth/register","status":"413","upstreamStatus":""' -and $text -notmatch '\$2a\$12') ($lines -match 'probe-in-query' -join "`n      ")
     }
 }
 catch { Add-Check 'test ran to the end' $false "$_" }

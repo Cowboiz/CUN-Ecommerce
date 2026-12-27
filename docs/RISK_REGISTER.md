@@ -50,7 +50,7 @@ Likelihood and impact: L, M, H.
 | R-18 | A seller raises the price sharply after approval | M | M | Buyer sees and confirms the real total; admin can suspend | Complaints about a shop |
 | R-15 | Password reset is abused for spam or account discovery | M | M | Neutral response, limits per account and IP, short single-use tokens | Unusual reset volume |
 | R-19 | Somebody registers the email address of another person, because addresses are not verified in MVP | M | L | The owner of the address takes over by password reset, which ends all sessions. ADMIN needs password and email code (Proposed). Gate PG-1 of the [roadmap](ROADMAP.md#gates-before-production) | Complaint, or many unused accounts |
-| R-20 | Limits per IP block people who share one address | M | M | Higher limits per IP, exact limits per account, `Retry-After`; configurable (Proposed) | Many 429 answers from one address |
+| R-20 | Limits per IP block people who share one address | M | M | Higher limits per IP, exact limits per account, `Retry-After`; configurable. In use for registration since M2-02, otherwise Proposed | Many 429 answers from one address |
 | R-21 | The only admin is lost or locked, or their password or mailbox is stolen | L | H | Gates PG-2 and PG-3 before production; until then only invented data | Admin cannot log in |
 | R-16 | Images without a licence in a public portfolio | M | M | Record source and licence of each image | Image without a record |
 | R-09 | IPN cannot reach a developer machine | H | L | Signed IPN fixtures locally; real callback tested on the deployed environment | — |

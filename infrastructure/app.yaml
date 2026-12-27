@@ -17,6 +17,9 @@ services:
       CUN_DB_PORT: 5432
       # Every file in this folder becomes a setting with the name of the file.
       SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+      # Takes the address of the client from nginx, for the limits per address. Safe only because nothing else can reach the
+      # backend and nginx replaces these headers.
+      SERVER_FORWARD_HEADERS_STRATEGY: native
     # Not the administrator password.
     secrets:
       - source: db_migration_password

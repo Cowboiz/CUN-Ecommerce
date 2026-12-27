@@ -38,6 +38,10 @@ class AccountSchemaTests {
 
     /** All rights of cun_app on tables that belong to CUN. A new table must be added here on purpose. */
     static final List<String> RIGHTS = List.of(
+            "auth_throttle DELETE",
+            "auth_throttle INSERT",
+            "auth_throttle SELECT",
+            "auth_throttle UPDATE",
             "user_account INSERT",
             "user_account SELECT",
             "user_account UPDATE",
@@ -150,6 +154,33 @@ class AccountSchemaTests {
                 .isEqualTo(1);
     }
 
+    static Stream<Arguments> brokenCounters() {
+        return Stream.of(
+                Arguments.of("auth_throttle_pkey", "'A', sha256('a'), now(), 1"),
+                Arguments.of("auth_throttle_scope_length", "'', sha256('b'), now(), 1"),
+                Arguments.of("auth_throttle_scope_length", "repeat('A', 41), sha256('b'), now(), 1"),
+                // An address instead of its hash.
+                Arguments.of("auth_throttle_key_hash_length", "'A', '203.0.113.7'::bytea, now(), 1"),
+                Arguments.of("auth_throttle_attempts_positive", "'A', sha256('b'), now(), 0"));
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void brokenCounters(String constraint, String values) {
+        owner.execute("TRUNCATE auth_throttle");
+        app.update("INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)");
+        var insert = "INSERT INTO auth_throttle VALUES (" + values + ")";
+
+        assertThat(catchThrowableOfType(DataAccessException.class, () -> app.update(insert)))
+                .hasMessageContaining("\"" + constraint + "\"");
+        asOwner.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            owner.execute("ALTER TABLE auth_throttle DROP CONSTRAINT " + constraint);
+            assertThat(owner.update(insert)).isEqualTo(1);
+        });
+        assertThat(app.update("DELETE FROM auth_throttle")).isEqualTo(1);
+    }
+
     @Test
     void longestAllowedValuesAreAccepted() {
         var insert = (String) account("", "email", "repeat('a', 254)").get()[2];
@@ -187,7 +218,9 @@ class AccountSchemaTests {
                 "ALTER TABLE user_account DISABLE TRIGGER ALL",
                 "ALTER TABLE user_account OWNER TO cun_app",
                 "CREATE INDEX forbidden ON user_account (display_name)",
-                "DROP TABLE user_role"
+                "DROP TABLE user_role",
+                "TRUNCATE auth_throttle",
+                "ALTER TABLE auth_throttle DROP CONSTRAINT auth_throttle_attempts_positive"
             })
     void applicationMayNotRun(String sql) {
         var error = catchThrowableOfType(DataAccessException.class, () -> app.execute(sql));

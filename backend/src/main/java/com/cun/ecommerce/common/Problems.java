@@ -31,7 +31,8 @@ public final class Problems {
         return create(status, standard == null ? "HTTP_" + status.value() : standard.name(), null, request);
     }
 
-    private static ProblemDetail create(HttpStatusCode status, String code, String detail, HttpServletRequest request) {
+    /** For codes with a business meaning, which belong to the module that owns the rule. */
+    public static ProblemDetail create(HttpStatusCode status, String code, String detail, HttpServletRequest request) {
         var problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(URI.create("about:blank"));
         problem.setInstance(URI.create(RequestPath.of(request)));

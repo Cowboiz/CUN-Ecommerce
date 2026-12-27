@@ -10,14 +10,14 @@ import java.util.Set;
  * come from the code. It leaves out every message, because messages can contain SQL, input, tokens or personal data, and
  * nothing in an exception tells whether they do.
  */
-final class LoggableException extends Exception {
+public final class LoggableException extends Exception {
 
     private LoggableException(String description, StackTraceElement[] frames) {
         super(description);
         setStackTrace(frames);
     }
 
-    static LoggableException of(Throwable error) {
+    public static LoggableException of(Throwable error) {
         return copy(error, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 

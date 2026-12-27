@@ -1,8 +1,8 @@
 # Database Design
 
 Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
-milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), and since M2-01 the tables `user_account` and `user_role`
-([details](#user_account-and-user_role)). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
+milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), since M2-01 the tables `user_account` and `user_role`
+([details](#user_account-and-user_role)), and since M2-02 [`auth_throttle`](#auth_throttle). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
 ## 1. Conventions
 
@@ -25,6 +25,7 @@ UQ = unique, FK = foreign key.
 |---|---|---|
 | identity | `user_account` | email, password_hash, display_name, status, security_version. UQ (email), stored in normal form |
 | identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN |
+| identity | `auth_throttle` | PK (scope, key_hash); window_start, attempts. Counts for limits, see below |
 | identity | `address` | user_id FK, recipient, phone, address fields, is_default. Partial UQ (user_id) where is_default |
 | identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
 | identity | Spring Session tables | Defined by Spring Session, created through Flyway |
@@ -67,15 +68,35 @@ Implemented by [V2](../backend/src/main/resources/db/migration/V2__create_user_a
 
 - **Email: one rule instead of two.** Until M2-01 this document said UQ `lower(email)`, while [M2_PLAN.md](M2_PLAN.md#3-data) said "stored in lower case, plain UNIQUE". The plan won. With an index on `lower(email)`, two spellings of an address
   could be stored, and every query would have to repeat `lower()`. Now a value that is not normalised is refused, so forgetting it in Java is an error and not a second account. The price: the database does not correct anything;
-  the application must normalise before it searches or stores (M2-02).
+  the application normalises before it stores (since M2-02).
 - **Not checked by the database:** whether an address is valid or exists, whether an account has a role, and whether `security_version` only rises. The last one is protected by using
   only `security_version + 1` in SQL; the entity never writes the column.
-- **`password_hash` is not proof of a hash.** The check refuses ordinary text without a prefix and `{noop}`. It accepts `{anything}text`: it knows neither the encoders, nor their parameters, nor whether the value is a correct or strong hash. M2-02 is responsible for that ([M2_PLAN.md](M2_PLAN.md#12-state)).
+- **`password_hash` is not proof of a hash.** The check refuses ordinary text without a prefix and `{noop}`. It accepts `{anything}text`: it knows neither the encoders, nor their parameters, nor whether the value is a correct or strong hash. `PasswordHasher` is responsible for that ([M2_PLAN.md](M2_PLAN.md#12-state)).
 - **Written once by Hibernate, changed only by SQL:** `password_hash`, `status`, `security_version` and the rows of `user_role`. Hibernate writes all updatable columns when any of them changed, with the values that it read earlier. Until this was
   excluded, saving a display name brought back an old password hash or unlocked an account. Such SQL also sets `updated_at`.
 - The owner accepted the checks for ASCII email, UUID version 7 and the hash format on 2026-12-26.
 - `updated_at` is set by Hibernate. A plain SQL `UPDATE` must set it itself.
 - No `DELETE` for the application: accounts are locked, not deleted. Removing a role (M3 or later) needs a new grant.
+
+### `auth_throttle`
+
+Implemented by [V3](../backend/src/main/resources/db/migration/V3__create_auth_throttle.sql). One row is one fixed window of one key.
+
+| Column | Rule in the database |
+|---|---|
+| `scope` | What is limited, 1 to 40 characters. Now only `REGISTRATION_ADDRESS` |
+| `key_hash` | SHA-256, exactly 32 bytes. A pseudonym: somebody with the table could try all IPv4 addresses |
+| `window_start` | Time of the first attempt |
+| `attempts` | Positive |
+
+- The application may INSERT, UPDATE and DELETE. The rows are temporary; losing them only resets the limits.
+- [AttemptCounter](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AttemptCounter.java) counts with one `INSERT ... ON CONFLICT DO UPDATE ... RETURNING`. PostgreSQL locks the row, so parallel attempts get different numbers. It refuses to run inside a transaction, because a rollback would undo the count.
+- There is no index on `window_start`: the hourly job reads the whole table, which holds about two hours of addresses. Reconsider when more limits use it (M2-03).
+
+### Registration
+
+[AccountInsertionImpl](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AccountInsertionImpl.java) writes account and role in one transaction, with `ON CONFLICT ON CONSTRAINT user_account_email_key DO NOTHING RETURNING id`. No row means "email taken". Every other violated constraint stays an error.
+The database creates this ID with `uuidv7()`, because Hibernate cannot express the statement; the form is the same.
 
 ### Notes on the other tables
 

@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1, D2 and D3 Accepted; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Implemented and in review: M2-01 (tables, grants, log settings). Everything else is a plan.
+Status: **D1, D2 and D3 Accepted; D4, D5, D6 and D11 Accepted for registration; everything else Proposed** (2026-12-26, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings). Implemented and in review: M2-02 (registration). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -8,27 +8,28 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 |---|---|
 | Accepted | FR-ID-01 to 05, BR-18, sessions in PostgreSQL, CSRF with `csrf.spa()`, bcrypt through `DelegatingPasswordEncoder`, 72 bytes at most, reset rules, three roles, module table, visual direction |
 | Accepted with this plan | D1 task order, D2 log settings and canary tests, D3 `security_version` instead of deleted sessions as the guarantee |
-| Proposed revision of something accepted | Minimum password length 15 instead of 12 (D5); first admin without environment variables (D9) |
-| Proposed | D4 to D12 |
+| Accepted for registration (M2-02) | Springdoc (D4), password policy with 15 instead of 12 characters (D5), RL-4a, RL-4b, RL-9 and the life of a counter (D6), contract of `POST /auth/register` with `EMAIL_TAKEN` and `RATE_LIMITED` (D11) |
+| Proposed revision of something accepted | First admin without environment variables (D9) |
+| Proposed | The other parts of D4, D6 and D11; D7 to D10; D12 |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
 
 ## 1. Decisions for the owner
 
-The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. **D4 to D12 are Proposed**; the opinion of the review about them is not an approval.
+The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. With M2-02 the owner accepted **D4, D5, D6 and D11 only as far as registration needs them**; the table names the exact part. **Everything else is Proposed**; the opinion of the review about them is not an approval.
 
 | # | Decision | Proposal | State after the review | Needed before | Owner |
 |---|---|---|---|---|---|
 | D1 | Tasks | [Section 9](#9-tasks). The command for the first admin is in M2-05, because it needs email and audit | Confirmed, with the move | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D2 | Personal data in database errors | Two exact settings ([section 7](#7-audit-and-privacy)) | Confirmed, with canary tests and the limits named | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Confirmed, with rules on renewal and revalidation | M2-01 | **Accepted**, owner, 2026-12-26 |
-| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | |
-| D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | |
-| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | |
+| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc only**, owner, 2026-12-26. Session, mail, Mailpit and form libraries: Proposed |
+| D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | **Accepted**, owner, 2026-12-26. Its use at login, change and reset comes with those tasks |
+| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9** and the life of their counters, owner, 2026-12-26. Other rows: Proposed |
 | D7 | Session length | 30 minutes idle, 12 hours in total | Recommended | M2-03 | |
 | D8 | Locked account at login | Say so, but only after the correct password | Recommended | M2-03 | |
 | D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | |
 | D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | |
-| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | |
+| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26. Other endpoints and five codes: Proposed |
 | D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | |
 
 ## 2. Technology
@@ -41,7 +42,7 @@ Checked on 2026-12-26 in the published POMs, the npm registry and the reference 
 | `spring-boot-starter-mail` | Boot 4.2.1, Angus Mail 2.0.5 | **Tried**: resolves and starts. Sending is not tried |
 | Mailpit | `axllent/mailpit:v1.35.1`, 15 MB | Not tried. Development only, reachable from this computer only |
 | React Hook Form, Zod, `@hookform/resolvers` | 7.94.0, 4.6.7, 7.0.29 | Published peer ranges accept React 19 and Zod 4. Not tried |
-| springdoc | Accepted before | First use in M2-02, for the API contract check |
+| springdoc | 3.3.1, test scope | **In use** since M2-02 with Boot 4.2.1; `swagger-annotations` 3.0.0 is the only part in the JAR |
 
 No blocker found. No JWT, Redis, OAuth or message queue. **No dialog library in M2**: the only dialog confirms a deletion, and the native `<dialog>` element keeps
 the focus inside by itself. Decide again in M3, when menus and selects come.
@@ -71,7 +72,7 @@ Rules:
 
 ### Password policy
 
-**Proposed revision of the accepted minimum of 12.**
+**Accepted (D5), replaces the minimum of 12.** In use for registration.
 
 | Rule | Exact meaning |
 |---|---|
@@ -86,8 +87,16 @@ Rules:
 **Characters and bytes.** The two limits never contradict each other: 15 characters need at most 60 bytes. But the maximum depends on the letters: 72 plain letters, or as few as 24 Vietnamese letters with three bytes each ("ế"), or 18 emoji.
 The message therefore says "too long" without a number. Hashing the password first with SHA-256 would remove the limit, but it is easy to do wrong and an own construction. Argon2id has no such limit, and the stored prefix allows a later change; it needs another library.
 
-**List of common passwords.** Most known lists contain mainly short passwords, which the minimum already refuses. M2-02 chooses a list with a clear licence, keeps the entries with 15 or more characters, and adds
-repeated characters, keyboard rows and phrases with "cun". Its source, licence and size are recorded.
+**List of common passwords.** Most known lists contain mainly short passwords, which the minimum already refuses. CUN stores only entries that pass the length rule:
+
+| Part | Content |
+|---|---|
+| [common.txt](../backend/src/main/resources/passwords/common.txt) | 341 entries with 15 or more characters, from the first 300,000 ranks of `xato-net-10-million-passwords-1000000.txt` in SecLists 2026.2, MIT licence (text and checksum of the source in the file) |
+| [cun.txt](../backend/src/main/resources/passwords/cun.txt) | Written by hand: phrases with "cun" and common Vietnamese ones, with and without accents |
+| Code | Whole password repeats a part of up to 4 characters, follows a keyboard row or the alphabet, or equals the email address |
+
+Entries with `@` were left out, because they could be real addresses. Update: `scripts/update-common-passwords.ps1` with a newer version, then review the difference; look at it once a year and before M9. The application does not start without the list.
+**It is small on purpose and does not know every leaked password.** A service that knows more would receive a part of the hash of each password; decide before production (PG-4).
 
 | Guidance | CUN | Difference |
 |---|---|---|
@@ -98,6 +107,47 @@ repeated characters, keyboard rows and phrases with "cun". Its source, licence a
 | OWASP: Argon2id for new systems; bcrypt with cost 10 or more and 72 bytes for older ones | bcrypt, cost 12 | bcrypt was accepted for simplicity |
 
 CUN takes these documents as advice and does not claim conformity.
+
+### Registration
+
+**Implemented in M2-02.**
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant N as nginx
+    participant W as Security and web
+    participant S as RegistrationService
+    participant D as PostgreSQL
+    C->>N: POST /auth/register
+    N-->>C: 413 over 64 KiB, 429 when over RL-4a
+    N->>W: with the real address of the client
+    W-->>C: 403 without CSRF token, 413, 400 for wrong values
+    W->>S: normal form of email, password, name
+    S->>D: count the attempt (own commit)
+    S-->>C: 429 when over RL-4b
+    S->>S: wait for a free processor (RL-9), then bcrypt without a connection
+    S->>D: one transaction: account if the email is free, role CUSTOMER
+    S-->>C: 201 User, or 409 EMAIL_TAKEN
+```
+
+- **Which refusal comes first** (tested):
+
+  | # | Where | Check | Answer |
+  |---|---|---|---|
+  | 1 | nginx | `Content-Length` over 64 KiB. Does not count for RL-4a, because nothing is read or passed on | 413 |
+  | 2 | nginx | RL-4a | 429 |
+  | 3 | nginx | Body in chunks, counted while it arrives; the backend is not asked before the end | 413 |
+  | 4 | Backend | CSRF token, before the first byte of the body is read | 403 |
+  | 5 | Backend | Media types; then size again, while reading | 415, 406, 413 |
+  | 6 | Backend | JSON to its end, and types | 400 `MALFORMED_REQUEST` |
+  | 7 | Backend | Values | 400 `VALIDATION_FAILED` |
+  | 8 | Backend | RL-4b, RL-9, then bcrypt | 429 |
+
+  Text after the JSON that is wrong ends the reading at once, so a large body of this kind can get 400 from the backend instead of 413. Neither costs a count or a calculation.
+- The counter commits first and by itself. A taken email, an error or a crash afterwards does not give the attempt back.
+- A taken email costs one bcrypt calculation too. The code does not look first whether the address exists: two requests could both get "no", so only the unique constraint decides.
+- Settings: `cun.identity.registrations-per-address` and `cun.identity.password-hashing` in [application.yml](../backend/src/main/resources/application.yml). Cost 12 is a constant, because a setting could lower it unnoticed.
 
 ### First admin
 
@@ -256,7 +306,7 @@ An admin approves the shop in another session, so the change has to happen at th
 
 ## 5. Limits
 
-All numbers are Proposed and configurable. They are starting points, not measured values.
+RL-4a, RL-4b and RL-9 are **Accepted** and implemented for registration (M2-02); all others are Proposed. The numbers are configurable. They are starting points, not measured values.
 
 | # | Protects | Key | Limit | Where | Counts | Over the limit |
 |---|---|---|---|---|---|---|
@@ -298,17 +348,17 @@ RL-6 needs no counter in the database: a token has 256 random bits, and bcrypt r
 - **Fixed windows** allow up to twice the number around the border of two windows. Accepted for simplicity.
 - **PostgreSQL unreachable:** no login at all, never a login without counting.
 - **Trusted proxy.** nginx replaces `X-Forwarded-For` with the address it sees (since M1-11). The backend uses the header only in the container setup (`server.forward-headers-strategy=native`), where nothing else can reach it; the local profile ignores it.
-  A second proxy, such as a CDN, must be added on purpose in M9, otherwise all visitors would share one counter. IPv6 is counted by /64 network; decide with the host.
+  A second proxy, such as a CDN, must be added on purpose in M9, otherwise all visitors would share one counter. The backend counts IPv6 by /64 network, nginx by single address; look at this again with the host (M9).
 - **Shared addresses.** Many people can share one IP (mobile networks, companies), and in Docker Desktop all requests seem to come from one. So limits per IP are higher. Look at them again with real traffic.
 - **nginx** counts in memory and forgets at a restart. That is enough against floods; the exact limits are in PostgreSQL. No Redis.
 
 ## 6. API
 
-Base `/api/v1`, JSON. This is the complete proposal for M2; [API_CONTRACT.md](API_CONTRACT.md) keeps the general rules. Once built, the generated OpenAPI document is the authority.
+Base `/api/v1`, JSON. This is the complete design for M2, accepted for registration only; [API_CONTRACT.md](API_CONTRACT.md) keeps the general rules. Once built, the generated OpenAPI document is the authority.
 
 | Endpoint | Access | Request | Success | Own errors |
 |---|---|---|---|---|
-| `POST /auth/register` | Public | `RegisterRequest` | 201 `User`, `Location: /api/v1/auth/me` | 409 `EMAIL_TAKEN`, 429 |
+| `POST /auth/register` | Public | `RegisterRequest` | 201 `User`, no `Location` | 409 `EMAIL_TAKEN`, 429 |
 | `POST /auth/login` | Public | `LoginRequest` | 200 `User`, session cookie | 401 `INVALID_CREDENTIALS`, 403 `ACCOUNT_LOCKED`, 429 |
 | `POST /auth/logout` | User | — | 204, session cookie removed | 401: the client treats it as done |
 | `GET /auth/me` | Public | — | 200 `User` | 401 `UNAUTHENTICATED`. Both answers set `XSRF-TOKEN` |
@@ -598,7 +648,7 @@ Timing is not a pass or fail test, because it is unreliable in CI. ID-04 and ID-
 | Registration reveals that an email exists | Accepted in [SECURITY.md](SECURITY.md#passwords); limited per IP |
 | Own code for session values and limits | Small and covered by ID-04 to ID-08. The libraries for limits need another store or keep numbers in memory |
 | One more query for each request with a login | Immediate effect of locks and roles; measured in M8 |
-| bcrypt: OWASP prefers Argon2id for new systems | bcrypt is accepted and needs no further library; the stored prefix allows a change. Measured on the owner's laptop: cost 10 = 60 ms, 12 = 244 ms, 13 = 469 ms |
+| bcrypt: OWASP prefers Argon2id for new systems | bcrypt is accepted and needs no further library; the stored prefix allows a change. Measured on the owner's laptop, median of 15 in M2-02: cost 10 = 61 ms, 12 = 230 ms, 13 = 461 ms; with 12 processors about 36 hashes per second at cost 12. The production host is not measured (PG-4) |
 | 15 characters annoy some people | A phrase is easier than symbols; password managers work; the page explains it |
 | Somebody with several IPs can stop new logins of a victim for an hour | Section 5; open sessions and password recovery continue |
 | The first admin depends on working email | Mailpit locally; the provider is decided in M9 anyway (OQ-13) |
@@ -611,7 +661,7 @@ Sources for passwords and limits: [NIST SP 800-63B-4](https://pages.nist.gov/800
 
 ## 12. State
 
-M2-01 is in review. What it added to the plan. The three checks in the database are **Accepted** (owner, 2026-12-26):
+M2-01 is done, merged as `8334710`. What it added to the plan. The three checks in the database are **Accepted** (owner, 2026-12-26):
 
 | Addition | Reason |
 |---|---|
@@ -620,7 +670,7 @@ M2-01 is in review. What it added to the plan. The three checks in the database 
 | `password_hash` must have the form `{name}value`, not `{noop}` | Stops ordinary plain text. A check of the format only: it does not know the encoder, its parameters, or whether the hash is correct or strong |
 | Hibernate never updates hash, status, version and roles; the repository has `insert()` instead of `save()` | Found in review: saving another field from an older copy brought back an old hash, an ACTIVE status or, after its set of roles was changed or copied, a removed role |
 
-**What M2-02 must ensure for passwords**, because the database cannot:
+**What M2-02 ensures for passwords**, because the database cannot:
 
 - `PasswordEncoder` produces every stored value; no other code writes the column.
 - An unknown or damaged encoding fails safely: the login is refused, with no 500 and no hint.
@@ -632,6 +682,34 @@ M2-01 is in review. What it added to the plan. The three checks in the database 
 - Password, status, version and roles change through one SQL statement made for that purpose, with `security_version + 1` where V2 asks for it, and `updated_at`. Setting a field of the entity has no effect, and Hibernate reports no error.
 - Objects that are already loaded do not notice such SQL. Do it before reading the account, or clear the persistence context afterwards (`@Modifying(flushAutomatically = true, clearAutomatically = true)`).
 
-Test scenario ID-30 is done **for the tables only**, with test endpoints. Each later task repeats it for its own endpoints. No other ID scenario is started; ID-01 needs the registration, although the database already refuses a second account.
+**M2-02 is in review.** What is proven, and what is not:
 
-M2-02 needs the merge of M2-01, decisions D5, D6 and the error codes of D11 for registration, and the owner's request.
+| Scenario | Done | Open |
+|---|---|---|
+| ID-01 | Complete: other letter case and spaces, 10 parallel requests | — |
+| ID-02 | Complete, also `security_version` and `passwordHash` | — |
+| ID-03 | Borders of characters and bytes, NFC and NFD stored in one form, spaces, blocklist | Login with both forms (M2-03); the same count in JavaScript (M2-08) |
+| ID-08 | RL-4a and RL-4b: border, end of window, cleaning, 50 parallel attempts, forged header, restart | All other rows; other letter case of an email as key |
+| ID-27 | RL-9 with a blocked calculation instead of time | Through login |
+| ID-30 | Registration, in the logs of all four programs | All later flows |
+
+Additions to the plan, for the review:
+
+| Addition | Reason |
+|---|---|
+| JSON bodies over 64 KiB get 413 (accepted) | Tomcat limits only forms; a large text would be read into memory before validation |
+| Numbers and booleans are not accepted as text | Jackson converts them by default: `"password": 123456789012345.5` became a password |
+| Only A to Z become lower case; other letters are refused | Java turns the Kelvin sign into "k": another address would pass as this one |
+| The count of a refused attempt stops at limit + 1 | It cannot grow without end or overflow |
+| `insert()` and `insertIfEmailIsFree()` refuse an account that already has an ID | `persist()` accepts a loaded account without a word and saves its changed fields |
+
+**Decided by the owner on 2026-12-26 (M2-02.1):** the 64 KiB limit for JSON bodies with its [scope](API_CONTRACT.md#request-body), and registration without `Location`.
+
+**What M2-03 must do before login uses `PasswordHasher.matches`:**
+
+- Refuse a password over 72 bytes **before** it, after NFC. When comparing, bcrypt ignores the rest: the correct password with something added at byte 73 matches. A test records this behaviour.
+- A damaged stored value answers "wrong password" at once, without a calculation. Then the answer is faster than usual and shows that something is different. Spend one calculation with a made-up hash, as for an unknown address (ID-04).
+- Log a damaged value with the account ID and never with the value; `matches` itself reports nothing.
+- `matches` accepts bcrypt with cost 4 to 14. Whoever raises the cost of new hashes above 14 must raise this border too.
+
+M2-03 needs the merge of M2-02, decisions D7, D8, the limits RL-1 to RL-3, the session library of D4, the login part of D11, and the owner's request.
