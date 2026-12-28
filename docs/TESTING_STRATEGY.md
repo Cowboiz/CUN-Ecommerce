@@ -219,6 +219,8 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | One of the three login limits is missing; an attempt is given back in the next window (M2-03) | `FailedLoginLimitTests` |
 | No calculation for an unknown account or damaged hash; a password over 72 bytes matches or is accepted; the lock is shown before the password is checked; email in a log line (M2-03) | `PasswordHasherTests`, `LoginTests`, `LoginRequestTests`, `LoginPrivacyTests` |
 | Endpoint without a rule, or a rule for `/**`; no role check; role from a header; roles kept in the session; roles that include each other; rules in the wrong order (M2-04) | `EndpointRulesTests`, `RoleTests` |
+| Rule of another endpoint is enough; no check of the chosen endpoint, or not for Actuator; method ignored; `?` in a rule (M2-04) | `EndpointAccessTests`, `EndpointRulesTests` |
+| Correlation ID from the client, equal to the request ID, new for each dispatch, left on the thread, or missing in the log; column with text (M2-04) | `RequestIdFilterTests`, `JsonLogTests`, `AuditTests`, `RoleTests`, `AuditPrivacyTests` |
 | `UPDATE` or `DELETE` allowed on `audit_log`; audit with `REQUIRED` or `REQUIRES_NEW`; a failed entry is ignored; a text in an event, also with personal data (M2-04) | `AccountSchemaTests`, `AuditTests`, `AuditEventTests`, `AuditPrivacyTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 

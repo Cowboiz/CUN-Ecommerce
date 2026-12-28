@@ -11,7 +11,9 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -53,6 +55,22 @@ class JsonLogTests {
         // No exceptions to this rule. Also covers requests that Tomcat cannot read: it would quote them, once per
         // process.
         assertThat(output).doesNotContain(ErrorEndpoints.SECRET);
+
+        // One correlation ID for all lines of a request, also from an async or error dispatch, and another for the next
+        // request.
+        var correlations = new HashSet<String>();
+        for (var id : Stream.concat(Stream.of("json-log-ok", "json-log-async"), FAILURES.stream())
+                .toList()) {
+            assertThat(of(id, entries).stream()
+                            .map(entry -> entry.path("correlationId").asString(""))
+                            .distinct())
+                    .as(id)
+                    .singleElement()
+                    .asString()
+                    .matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+                    .satisfies(correlation ->
+                            assertThat(correlations.add(correlation)).isTrue());
+        }
 
         // The stack trace has many lines, but stays inside one object.
         for (var id : FAILURES) {
@@ -111,6 +129,7 @@ class JsonLogTests {
                 sendRaw(port, "/test/search?q=%zz" + ErrorEndpoints.SECRET, "");
                 var api = new ApiClient(port);
                 api.get("/test/ok?token=" + ErrorEndpoints.SECRET, "X-Request-ID", "json-log-ok");
+                api.get("/test/async", "X-Request-ID", "json-log-async");
                 api.get("/test/failure", "X-Request-ID", "json-log-failure");
                 api.get("/test/async-failure", "X-Request-ID", "json-log-async-failure");
                 api.get("/test/ok", "X-Request-ID", "json-log-filter-failure", ErrorEndpoints.FAIL_HEADER, "runtime");

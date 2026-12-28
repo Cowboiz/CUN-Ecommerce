@@ -23,7 +23,7 @@ record EndpointRule(HttpMethod method, String path, Access access) {
     EndpointRule {
         Objects.requireNonNull(method);
         Objects.requireNonNull(access);
-        if (!path.startsWith("/") || path.contains("*")) {
+        if (!path.startsWith("/") || path.contains("*") || path.contains("?")) {
             // A wildcard would also open endpoints that somebody adds later without thinking about access.
             throw new IllegalArgumentException("Not the path of one endpoint: " + path);
         }

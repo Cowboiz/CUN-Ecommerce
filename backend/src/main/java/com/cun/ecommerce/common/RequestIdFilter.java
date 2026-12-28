@@ -26,7 +26,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Gives every request an ID, puts it into the response header and into every log line of the request, and logs the
  * result. It is the outermost filter, so requests that Spring Security denies have an ID too.
  *
- * <p>The ID helps to find log lines. A client can choose it, so it proves nothing and need not be unique.
+ * <p>The ID helps to find log lines. A client can choose it, so it proves nothing and need not be unique. Therefore each request
+ * also gets a correlation ID that only the server creates. It is in the same log lines and in the audit log, and never in an answer.
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -34,9 +35,11 @@ public class RequestIdFilter extends OncePerRequestFilter {
 
     public static final String HEADER = "X-Request-ID";
     static final String MDC_KEY = "requestId";
+    static final String CORRELATION_KEY = "correlationId";
     static final String ACCOUNT_KEY = "accountId";
 
     private static final String ID_ATTRIBUTE = RequestIdFilter.class.getName() + ".id";
+    private static final String CORRELATION_ATTRIBUTE = RequestIdFilter.class.getName() + ".correlation";
     private static final String START_ATTRIBUTE = RequestIdFilter.class.getName() + ".start";
     private static final String ABORTED_ATTRIBUTE = RequestIdFilter.class.getName() + ".aborted";
     private static final Pattern ACCEPTED = Pattern.compile("[A-Za-z0-9_-]{8,64}");
@@ -55,9 +58,10 @@ public class RequestIdFilter extends OncePerRequestFilter {
         return (String) request.getAttribute(ID_ATTRIBUTE);
     }
 
-    /** The ID of the request that this thread works for, or null if there is none, as in a command. */
-    public static String currentRequestId() {
-        return MDC.get(MDC_KEY);
+    /** The correlation ID of the request that this thread works for, or null if there is none, as in a command. */
+    public static UUID currentCorrelationId() {
+        var id = MDC.get(CORRELATION_KEY);
+        return id == null ? null : UUID.fromString(id);
     }
 
     /**
@@ -78,10 +82,13 @@ public class RequestIdFilter extends OncePerRequestFilter {
         var firstDispatch = requestId(request) == null;
         if (firstDispatch) {
             request.setAttribute(ID_ATTRIBUTE, chooseId(request));
+            request.setAttribute(CORRELATION_ATTRIBUTE, UUID.randomUUID().toString());
             request.setAttribute(START_ATTRIBUTE, System.nanoTime());
         }
-        // The container reuses threads. The end removes both IDs, so that the next request cannot inherit them.
-        try (var context = MDC.putCloseable(MDC_KEY, requestId(request))) {
+        // The container reuses threads. The end removes all IDs, so that the next request cannot inherit them.
+        try (var context = MDC.putCloseable(MDC_KEY, requestId(request));
+                var correlation =
+                        MDC.putCloseable(CORRELATION_KEY, (String) request.getAttribute(CORRELATION_ATTRIBUTE))) {
             response.setHeader(HEADER, requestId(request));
             try {
                 chain.doFilter(request, response);

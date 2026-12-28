@@ -37,8 +37,8 @@ class AuditLog implements AuditApi {
     public void append(AuditActor actor, AuditEvent event) {
         var entry = entry(event);
         sql.sql("""
-                        INSERT INTO audit_log (actor_type, actor_id, action, target_type, target_id, details, request_id)
-                        VALUES (:actorType, :actorId, :action, :targetType, :targetId, CAST(:details AS jsonb), :requestId)""")
+                        INSERT INTO audit_log (actor_type, actor_id, action, target_type, target_id, details, correlation_id)
+                        VALUES (:actorType, :actorId, :action, :targetType, :targetId, CAST(:details AS jsonb), :correlationId)""")
                 .param(
                         "actorType",
                         switch (actor) {
@@ -50,7 +50,7 @@ class AuditLog implements AuditApi {
                 .param("targetType", entry.targetType())
                 .param("targetId", entry.targetId())
                 .param("details", json.writeValueAsString(entry.details()))
-                .param("requestId", RequestIdFilter.currentRequestId())
+                .param("correlationId", RequestIdFilter.currentCorrelationId())
                 .update();
     }
 

@@ -9,14 +9,19 @@ import java.util.List;
 import java.util.function.Supplier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.security.authorization.AuthenticatedAuthorizationManager;
+import org.springframework.security.authorization.AuthorityAuthorizationManager;
+import org.springframework.security.authorization.AuthorizationManager;
+import org.springframework.security.authorization.SingleResultAuthorizationManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
-import org.springframework.security.config.annotation.web.configurers.AuthorizeHttpRequestsConfigurer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
+import org.springframework.web.servlet.handler.MappedInterceptor;
 import org.springframework.web.util.pattern.PathPatternParser;
 
 /** Denies every request that is not listed in {@link EndpointRules}. */
@@ -33,6 +38,12 @@ class SecurityConfiguration {
         return build(http, EndpointRules.ALL, problems, sessions, csrfTokens);
     }
 
+    /** Every kind of handler mapping picks up a bean of this type, also the one of Actuator. */
+    @Bean
+    static MappedInterceptor endpointCheck() {
+        return new MappedInterceptor(new String[] {"/**"}, new EndpointCheck());
+    }
+
     /** Tests also use this for endpoints of their own, so that they check the real chain and not a copy. */
     static SecurityFilterChain build(
             HttpSecurity http,
@@ -46,10 +57,11 @@ class SecurityConfiguration {
                     // A client that asks for /error directly is still denied.
                     requests.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll();
                     // The first match decides. Spring MVC prefers /shops/mine to /shops/{id}, so the rules must do the
-                    // same.
+                    // same. If they ever disagree, EndpointCheck refuses the request.
                     rules.stream()
                             .sorted(Comparator.comparing(rule -> PathPatternParser.defaultInstance.parse(rule.path())))
-                            .forEach(rule -> apply(rule, requests.requestMatchers(rule.method(), rule.path())));
+                            .forEach(rule -> requests.requestMatchers(rule.method(), rule.path())
+                                    .access(access(rule)));
                     requests.anyRequest().denyAll();
                 })
                 // An API answers with a problem response, not with a redirect to a login page.
@@ -65,14 +77,18 @@ class SecurityConfiguration {
                 .build();
     }
 
-    private static void apply(EndpointRule rule, AuthorizeHttpRequestsConfigurer<HttpSecurity>.AuthorizedUrl endpoint) {
-        switch (rule.access()) {
-            case PUBLIC -> endpoint.permitAll();
-            case LOGIN -> endpoint.authenticated();
-            case CUSTOMER -> endpoint.hasRole(Role.CUSTOMER.name());
-            case SELLER -> endpoint.hasRole(Role.SELLER.name());
-            case ADMIN -> endpoint.hasRole(Role.ADMIN.name());
-        }
+    private static AuthorizationManager<RequestAuthorizationContext> access(EndpointRule rule) {
+        AuthorizationManager<RequestAuthorizationContext> access = switch (rule.access()) {
+            case PUBLIC -> SingleResultAuthorizationManager.permitAll();
+            case LOGIN -> AuthenticatedAuthorizationManager.authenticated();
+            case CUSTOMER -> AuthorityAuthorizationManager.hasRole(Role.CUSTOMER.name());
+            case SELLER -> AuthorityAuthorizationManager.hasRole(Role.SELLER.name());
+            case ADMIN -> AuthorityAuthorizationManager.hasRole(Role.ADMIN.name());
+        };
+        return (user, context) -> {
+            context.getRequest().setAttribute(EndpointCheck.PATH, rule.path());
+            return access.authorize(user, context);
+        };
     }
 
     /** Spring would also accept a parameter of a form or of the address, and addresses end up in logs. */

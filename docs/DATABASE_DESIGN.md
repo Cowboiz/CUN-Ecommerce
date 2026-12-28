@@ -49,7 +49,7 @@ UQ = unique, FK = foreign key.
 | payment | `payment` | customer_order_id FK UQ, provider, amount_vnd, status (PENDING, PAID, EXPIRED, CANCELLED), expires_at. Online payments only; COD is recorded on the seller order |
 | payment | `payment_attempt` | payment_id FK, gateway_ref UQ, status (CREATED, SUCCEEDED, FAILED, UNRESOLVED), gateway_created_at, gateway_transaction_no, response_code, last_checked_at |
 | payment | `refund` | payment_attempt_id FK, seller_order_id FK nullable, amount_vnd > 0, reason, status (REQUIRED, COMPLETED), completed_by, completed_at. UQ NULLS NOT DISTINCT (payment_attempt_id, seller_order_id) |
-| audit | `audit_log` | actor_type, actor_id, action, target_type, target_id, details jsonb, request_id, created_at. Append-only: the application's database user may only insert and read, see below |
+| audit | `audit_log` | actor_type, actor_id, action, target_type, target_id, details jsonb, correlation_id, created_at. Append-only: the application's database user may only insert and read, see below |
 
 ### `user_account` and `user_role`
 
@@ -115,7 +115,7 @@ Implemented by [V5](../backend/src/main/resources/db/migration/V5__create_audit_
 | `actor_type`, `actor_id` | `ACCOUNT` with its ID, or `COMMAND` without one (owner, 2026-12-27). A constraint refuses an account without ID |
 | `action`, `target_type`, `target_id` | Fixed names and an ID. A new name needs a migration |
 | `details` | JSON object with the values that one kind of event has, such as `{"role": "ADMIN"}`; often empty |
-| `request_id` | As in the log; empty for a command. A client can choose it, so it helps to search and proves nothing |
+| `correlation_id` | `uuid` that the server creates for each request ([RequestIdFilter](../backend/src/main/java/com/cun/ecommerce/common/RequestIdFilter.java)), also in every log line of the request. Empty for a command. Not the request ID of the API: a client can choose that one and write a phone number into it, and nothing can be deleted here |
 
 - No foreign key: entries must not depend on other rows, and `target_id` will name rows of many tables.
 - Rights of `cun_app`: SELECT, and INSERT only on the columns that it may set.

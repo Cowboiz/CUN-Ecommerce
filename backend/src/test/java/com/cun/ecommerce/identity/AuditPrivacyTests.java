@@ -35,6 +35,9 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 @Tag("container")
 class AuditPrivacyTests {
 
+    /** Made up. In the format that a request ID may have. */
+    private static final String PHONE = "0901234567";
+
     @TempDir
     Path directory;
 
@@ -74,8 +77,19 @@ class AuditPrivacyTests {
                     .isFalse();
         }
 
+        // A request ID can hold personal data too. By contract it is in the technical log, but it must not reach the
+        // database.
+        assertThat(log).contains(PHONE + "-done", PHONE + "-refused", PHONE + "-no-table");
+        assertThat(entries + serverLog).doesNotContain(PHONE);
+
+        // The entry still leads to the lines of its request: only these have its correlation ID.
+        var correlation = entries.strip().split("\t")[1];
+        assertThat(log.lines().filter(line -> line.contains(correlation)))
+                .isNotEmpty()
+                .allMatch(line -> line.contains("\"requestId\":\"" + PHONE + "-done\""));
+
         // Not vacuous: the entry was really there, and both failures can be explained.
-        assertThat(entries).contains("PASSWORD_CHANGED", "privacy-done").hasLineCount(1);
+        assertThat(entries).contains("PASSWORD_CHANGED").hasLineCount(1);
         assertThat(serverLog).contains("no_entry", "\"audit_log\" does not exist");
         assertThat(log).contains("SQLState 23514", "SQLState 42P01");
     }
@@ -111,7 +125,9 @@ class AuditPrivacyTests {
 
                 keep("done", browser, canary);
                 Files.write(
-                        Path.of("entries.txt"), owner.queryForList("SELECT a::text FROM audit_log a", String.class));
+                        Path.of("entries.txt"),
+                        owner.queryForList(
+                                "SELECT a::text || E'\\t' || correlation_id FROM audit_log a", String.class));
 
                 owner.execute("ALTER TABLE audit_log ADD CONSTRAINT no_entry CHECK (false) NOT VALID");
                 try {
@@ -132,9 +148,9 @@ class AuditPrivacyTests {
 
         /** Checks the answer here, so that a failure cannot print the values. */
         private static void keep(String name, Browser browser, String canary) {
-            var content = "\"" + name + " 0901234567 1 Example Street " + canary + "\"";
+            var content = "\"" + name + " 0907654321 1 Example Street " + canary + "\"";
             Answer answer = browser.send(
-                    HttpMethod.POST, RoleEndpoints.PATH + "/admin/name", content, "X-Request-ID", "privacy-" + name);
+                    HttpMethod.POST, RoleEndpoints.PATH + "/admin/name", content, "X-Request-ID", PHONE + "-" + name);
             if ((answer.headers() + " " + answer.body()).contains(canary)) {
                 throw new AssertionError("The answer '" + name + "' shows a secret");
             }

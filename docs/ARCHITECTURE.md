@@ -166,7 +166,8 @@ no call is needed at checkout. The line between local transactions and VNPay is 
 |---|---|
 | Errors | One format ([API_CONTRACT](API_CONTRACT.md#errors)), built in one place, `common.Problems`. Three callers: the `@RestControllerAdvice` for controllers, `SecurityProblemHandler` for the filter chain, `ProblemErrorController` for everything else. Domain exceptions with a stable code join the first one when a module needs them |
 | Configuration | `application.yml` defaults, environment variables per environment, validated `@ConfigurationProperties`; startup fails when a secret is missing |
-| Logging | JSON logs (Elastic Common Schema) with request ID, user ID (from M2), module (logger name) and outcome; readable text in the profile `dev`; never passwords, cookies, or payment signatures |
+| Logging | JSON logs (Elastic Common Schema) with request ID, correlation ID (since M2-04, made by the server, connects to the audit log), user ID (from M2), module (logger name) and outcome; readable text in the profile `dev`; never passwords, cookies, or payment signatures |
+| Access to endpoints | One rule each in `config`, applied by the filter chain by address, and confirmed by `EndpointCheck` for the endpoint that Spring MVC really chose |
 | Health and metrics | Actuator liveness and readiness; metrics reachable only from inside the network |
 | Time | Injected `Clock`, stored in UTC, displayed in Asia/Ho_Chi_Minh |
 | Scheduling | `@Scheduled` jobs for payment expiry and recovery; safe to run twice because rows are locked and states rechecked |

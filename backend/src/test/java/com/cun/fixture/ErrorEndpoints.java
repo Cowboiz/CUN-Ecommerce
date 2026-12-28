@@ -1,5 +1,6 @@
 package com.cun.fixture;
 
+import com.cun.ecommerce.config.OwnRules;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -122,7 +123,7 @@ public class ErrorEndpoints {
                 SecurityContextHolder.getContext()
                         .setAuthentication(new TestingAuthenticationToken("test", null, "ROLE_CUSTOMER"));
             }
-            chain.doFilter(request, response);
+            chain.doFilter(OwnRules.accept(request), response);
         }
     }
 

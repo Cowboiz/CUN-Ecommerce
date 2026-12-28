@@ -9,6 +9,7 @@ import com.cun.ecommerce.audit.AuditEvent.PasswordReset;
 import com.cun.ecommerce.audit.AuditEvent.RoleGranted;
 import com.cun.ecommerce.common.Role;
 import com.cun.fixture.TestDatabase;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -91,7 +92,9 @@ class AuditTests {
 
     @Test
     void actionAndEntryAreCommittedTogether() {
-        MDC.put("requestId", "request-0001");
+        var correlation = UUID.randomUUID();
+        MDC.put("requestId", "0901234567");
+        MDC.put("correlationId", correlation.toString());
 
         transaction.executeWithoutResult(status -> {
             rename();
@@ -103,7 +106,7 @@ class AuditTests {
 
         assertThat(name()).isEqualTo("new");
         assertThat(owner.queryForMap("""
-                SELECT actor_type, actor_id, action, target_type, target_id, details::text AS details, request_id,
+                SELECT actor_type, actor_id, action, target_type, target_id, details::text AS details, correlation_id,
                        uuid_extract_version(id)::int AS version, created_at BETWEEN now() - interval '1 minute' AND now() AS now
                   FROM audit_log"""))
                 .containsEntry("actor_type", "ACCOUNT")
@@ -112,7 +115,7 @@ class AuditTests {
                 .containsEntry("target_type", "ACCOUNT")
                 .containsEntry("target_id", account)
                 .containsEntry("details", "{}")
-                .containsEntry("request_id", "request-0001")
+                .containsEntry("correlation_id", correlation)
                 .containsEntry("version", 7)
                 .containsEntry("now", true);
         // The same transaction wrote both rows.
@@ -197,7 +200,7 @@ class AuditTests {
                         owner.queryForList("SELECT action FROM audit_log ORDER BY action", String.class));
         // A command has neither an account nor a request.
         assertThat(owner.queryForObject(
-                        "SELECT count(*) FROM audit_log WHERE actor_type = 'COMMAND' AND actor_id IS NULL AND request_id IS NULL",
+                        "SELECT count(*) FROM audit_log WHERE actor_type = 'COMMAND' AND actor_id IS NULL AND correlation_id IS NULL",
                         Integer.class))
                 .isEqualTo(3);
     }
@@ -221,18 +224,16 @@ class AuditTests {
                         "'COMMAND', NULL, 'PASSWORD_RESET', 'SHOP', uuidv7(), '{}', NULL"),
                 Arguments.of(
                         "audit_log_details_object",
-                        "'COMMAND', NULL, 'PASSWORD_RESET', 'ACCOUNT', uuidv7(), '\"text\"', NULL"),
-                Arguments.of(
-                        "audit_log_request_id_format",
-                        "'COMMAND', NULL, 'PASSWORD_RESET', 'ACCOUNT', uuidv7(), '{}', 'an@example.test'"));
+                        "'COMMAND', NULL, 'PASSWORD_RESET', 'ACCOUNT', uuidv7(), '\"text\"', NULL"));
     }
 
     /** Refused because of exactly this constraint: without it, the same row is accepted. */
     @ParameterizedTest
     @MethodSource
     void brokenRules(String constraint, String values) {
-        var insert = "INSERT INTO audit_log (actor_type, actor_id, action, target_type, target_id, details, request_id)"
-                + " VALUES (" + values + ")";
+        var insert =
+                "INSERT INTO audit_log (actor_type, actor_id, action, target_type, target_id, details, correlation_id)"
+                        + " VALUES (" + values + ")";
 
         assertThat(catchThrowableOfType(DataAccessException.class, () -> app.update(insert)))
                 .hasMessageContaining("\"" + constraint + "\"");
@@ -241,6 +242,20 @@ class AuditTests {
             owner.execute("ALTER TABLE audit_log DROP CONSTRAINT " + constraint);
             assertThat(owner.update(insert)).isEqualTo(1);
         });
+        assertNothingHappened();
+    }
+
+    /** The type of the column is the protection: a name or a number that a client chose does not fit. */
+    @ParameterizedTest
+    @ValueSource(strings = {"0901234567", "Nguyen_Van_An", "an@example.test", "request-0001"})
+    void correlationIdCannotHoldText(String text) {
+        var insert = "INSERT INTO audit_log (actor_type, action, target_type, target_id, details, correlation_id)"
+                + " VALUES ('COMMAND', 'PASSWORD_RESET', 'ACCOUNT', uuidv7(), '{}', '" + text + "')";
+
+        assertThat(((SQLException) catchThrowableOfType(DataAccessException.class, () -> app.update(insert))
+                                .getMostSpecificCause())
+                        .getSQLState())
+                .isEqualTo("22P02");
         assertNothingHappened();
     }
 

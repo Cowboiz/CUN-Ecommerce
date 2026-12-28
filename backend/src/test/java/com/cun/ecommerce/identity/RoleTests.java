@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -236,7 +237,7 @@ class RoleTests extends LoginTestBase {
         assertRefused(get("/shops/mine"), 401, "UNAUTHENTICATED");
     }
 
-    /** The complete way: role, CSRF token, action, entry with the account of the login and the ID of the request. */
+    /** The complete way: role, CSRF token, action, entry with the account of the login and the correlation ID of the server. */
     @Test
     void auditedActionNamesAccountAndRequest() {
         setRoles("ADMIN");
@@ -246,15 +247,30 @@ class RoleTests extends LoginTestBase {
         assertThat(entries()).isEmpty();
 
         user.cookies.put("XSRF-TOKEN", token);
-        var answer = user.send(HttpMethod.POST, PATH + "/admin/name", "\"new\"", "X-Request-ID", "audit-request-1");
+        // The client chooses the request ID, here a UUID that would fit into the column, and uses it twice.
+        var chosen = UUID.randomUUID();
+        for (int i = 0; i < 2; i++) {
+            var answer = user.send(
+                    HttpMethod.POST,
+                    PATH + "/admin/name",
+                    "\"new\"",
+                    "X-Request-ID",
+                    chosen.toString(),
+                    "X-Correlation-ID",
+                    chosen.toString());
+            assertThat(answer.status()).isEqualTo(200);
+            assertThat(answer.requestId()).isEqualTo(chosen.toString());
+        }
 
-        assertThat(answer.status()).isEqualTo(200);
         assertThat(entries())
-                .singleElement()
-                .satisfies(entry -> assertThat(entry)
-                        .containsEntry("actor_type", "ACCOUNT")
-                        .containsEntry("actor_id", account)
-                        .containsEntry("request_id", "audit-request-1"));
+                .hasSize(2)
+                .allSatisfy(entry ->
+                        assertThat(entry).containsEntry("actor_type", "ACCOUNT").containsEntry("actor_id", account));
+        assertThat(entries())
+                .extracting(entry -> entry.get("correlation_id"))
+                .doesNotContainNull()
+                .doesNotContain(chosen)
+                .doesNotHaveDuplicates();
     }
 
     /** As the frontend: the login ends the CSRF token of the guest, and /auth/me brings the one of the session. */

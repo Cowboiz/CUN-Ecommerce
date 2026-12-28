@@ -153,6 +153,9 @@ INFO ... [6f784401-f482-4e3f-b996-3bf80f566aec] ...RequestIdFilter : GET /api/v1
 `spring-boot:run` logs readable text. The packaged JAR logs one JSON object per line, for log collectors.
 Threads that the application starts itself have no request ID.
 
+JSON lines also have a `correlationId`, which the server creates. The audit log stores only this one. From an error to its audit entry: search the
+log for the request ID, then `audit_log` for the `correlationId` of that line.
+
 The log of a 5xx shows classes and code lines, but no exception message, because a message can contain personal data or secrets
 ([why](../docs/SECURITY.md#6-implemented-baseline)):
 

@@ -2257,7 +2257,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 **Đã có:** luật cho từng endpoint, ba role độc lập, module `audit` với bảng chỉ ghi thêm. **Chưa có:** endpoint thật cần role và hành động thật được audit; chúng đến cùng nghiệp vụ, bắt đầu ở M2-05.
 
-Đọc theo thứ tự: [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java) → [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java) → [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) → [AuditLog](../backend/src/main/java/com/cun/ecommerce/audit/internal/AuditLog.java) → [AuditTests](../backend/src/test/java/com/cun/ecommerce/audit/AuditTests.java).
+Đọc theo thứ tự: [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java) → [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java) → [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) → [AuditLog](../backend/src/main/java/com/cun/ecommerce/audit/internal/AuditLog.java) → [AuditTests](../backend/src/test/java/com/cun/ecommerce/audit/AuditTests.java). Sau đó đọc hai lỗi mà review tìm ra, mục 29.21 và 29.22.
 
 ### 29.1 Authentication và authorization, phần hai
 
@@ -2283,7 +2283,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 ### 29.4 Deny by default
 
 - **Là gì:** không có quyết định thì từ chối.
-- **CUN áp dụng:** mỗi endpoint một dòng, ký tự `*` bị từ chối ngay khi tạo rule. [EndpointRulesTests](../backend/src/test/java/com/cun/ecommerce/config/EndpointRulesTests.java) hỏi Spring MVC mọi endpoint đang có và so với danh sách, theo cả hai chiều.
+- **CUN áp dụng:** mỗi endpoint một dòng, ký tự `*` và `?` bị từ chối ngay khi tạo rule. [EndpointRulesTests](../backend/src/test/java/com/cun/ecommerce/config/EndpointRulesTests.java) hỏi Spring MVC mọi endpoint đang có và so với danh sách, theo cả hai chiều.
 - **Đánh đổi:** thêm endpoint phải sửa hai chỗ. Đổi lại, quên thì endpoint đóng chứ không mở.
 - **Hỏi:** "Vì sao không viết `/admin/**` cho gọn?" **Đáp:** "Vì ngày mai ai đó thêm `/admin/export` thì nó mở sẵn cho mọi admin mà chưa ai xem xét. Danh sách rõ ràng biến việc đó thành một dòng trong review."
 
@@ -2291,7 +2291,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì:** rule khớp đầu tiên quyết định, còn Spring MVC chọn đường dẫn cụ thể nhất. Hai cách chọn khác nhau là một lỗ hổng.
 - **CUN áp dụng:** rule được sắp theo độ cụ thể, giống Spring MVC. Test đặt `/shops/{id}` công khai trước `/shops/mine` của người bán.
-- **Đánh đổi:** thêm một dòng sắp xếp, nhưng thứ tự trong danh sách không còn nguy hiểm.
+- **Đánh đổi:** thêm một dòng sắp xếp, nhưng thứ tự trong danh sách không còn nguy hiểm. Riêng việc sắp thứ tự vẫn chưa đủ, xem mục 29.21.
 - **Hỏi:** "Nếu không sắp thì sao?" **Đáp:** "`GET /shops/mine` khớp `/shops/{id}`, nên khách vào được trang của người bán."
 
 ### 29.6 Least privilege
@@ -2332,7 +2332,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 ### 29.11 Audit log và technical log
 
 - **Là gì:** audit: ai đã làm gì, cho admin đọc. Technical log: hệ thống có chuyện gì, cho người vận hành.
-- **CUN áp dụng:** đăng nhập thất bại nằm ở technical log, vì có thể đến hàng nghìn dòng. Đổi mật khẩu nằm ở audit. IP chỉ ở technical log; `request_id` nối hai bên.
+- **CUN áp dụng:** đăng nhập thất bại nằm ở technical log, vì có thể đến hàng nghìn dòng. Đổi mật khẩu nằm ở audit. IP chỉ ở technical log; `correlation_id` nối hai bên (mục 29.22).
 - **Đánh đổi:** hai nơi để tìm. Khi technical log đã bị xoá thì không còn biết IP của một hành động cũ.
 - **Hỏi:** "Sao không ghi audit bằng `log.info`?" **Đáp:** "Log không cùng transaction: hành động bị rollback mà dòng log vẫn còn, hoặc ngược lại log mất mà hành động đã xong."
 
@@ -2398,5 +2398,21 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **CUN áp dụng:** test đếm số lần controller chạy, không chỉ nhìn mã 403. Bộ lỗi cố ý gồm bỏ kiểm tra role, tin header, lưu role vào phiên, đổi `MANDATORY`, mở `UPDATE`.
 - **Đánh đổi:** tốn thời gian chạy.
 - **Hỏi:** "Test phân quyền toàn màu xanh có đủ tin không?" **Đáp:** "Chỉ khi biết nó đỏ được. Một test gọi sai địa chỉ cũng nhận 403 và trông như đúng."
+
+### 29.21 Kiểm tra trong CI và chặn khi đang chạy
+
+- **Là gì:** test độ phủ báo sớm cho người viết code. Lớp chặn lúc chạy bảo vệ người dùng. Có cái này không có nghĩa là có cái kia.
+- **Lỗi đã gặp:** `/shops/mine` không có luật, nhưng luật PUBLIC của `/shops/{id}` khớp địa chỉ đó, nên khách chạy được controller. Filter chain chỉ so địa chỉ, còn nơi chọn controller là Spring MVC.
+- **CUN áp dụng:** [EndpointCheck](../backend/src/main/java/com/cun/ecommerce/config/EndpointCheck.java) là interceptor: chạy sau khi MVC đã chọn, trước controller. Luật đã cho qua phải là luật của đúng endpoint đó.
+- **Đánh đổi:** khi hai bên chọn khác nhau, người có quyền cũng bị từ chối. Hỏng theo hướng đóng dễ phát hiện hơn hỏng theo hướng mở.
+- **Hỏi:** "Vì sao không tính trước MVC sẽ chọn gì ngay trong filter?" **Đáp:** "Vì phải viết lại cách chọn của MVC: method, đường dẫn, `Content-Type`, `Accept`. Hai bản sao rồi sẽ lệch nhau. Hỏi kết quả thật thì không lệch được."
+
+### 29.22 Request ID và correlation ID
+
+- **Là gì:** hai mã cho cùng một request. Request ID là của client: họ gửi hoặc nhận lại, và đọc cho bộ phận hỗ trợ. Correlation ID là của server, không trả ra ngoài.
+- **Lỗi đã gặp:** audit lưu request ID. Định dạng hợp lệ không có nghĩa là nội dung vô hại: `0901234567` đúng định dạng, và bảng này không xoá được.
+- **CUN áp dụng:** [RequestIdFilter](../backend/src/main/java/com/cun/ecommerce/common/RequestIdFilter.java) tạo một UUID ở lần dispatch đầu và giữ trong request, nên dispatch async và trang lỗi dùng lại đúng mã đó. Cột `correlation_id` có kiểu `uuid`, nên chữ hay số điện thoại không vào được.
+- **Đánh đổi:** tra cứu thêm một bước: request ID → log → correlation ID → audit. Đổi lại, contract của API giữ nguyên.
+- **Hỏi:** "Client gửi một UUID hợp lệ làm request ID thì sao?" **Đáp:** "Vẫn không vào audit. Bảo vệ chính là nguồn gốc của giá trị; kiểu `uuid` chỉ là lớp thứ hai."
 
 **Tự kiểm tra:** thêm một endpoint `GET /api/v1/seller/products` thì cần sửa những file nào, và test nào đỏ nếu bạn quên? Vì sao một lệnh chạy trên server không có `actor_id`?

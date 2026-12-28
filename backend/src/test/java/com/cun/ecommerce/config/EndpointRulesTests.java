@@ -94,7 +94,17 @@ class EndpointRulesTests {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/**", "/api/v1/admin/**", "/api/v1/shops/*", "/api/{*rest}", "api/v1/shops", ""})
+    @ValueSource(
+            strings = {
+                "/**",
+                "/api/v1/admin/**",
+                "/api/v1/shops/*",
+                "/api/{*rest}",
+                "/api/v1/shops/?",
+                "/api/v1/shop?",
+                "api/v1/shops",
+                ""
+            })
     void ruleForMoreThanOneEndpointIsRefused(String path) {
         assertThatThrownBy(() -> new EndpointRule(HttpMethod.GET, path, Access.ADMIN))
                 .isInstanceOf(IllegalArgumentException.class);
