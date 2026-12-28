@@ -2257,7 +2257,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 **Đã có:** luật cho từng endpoint, ba role độc lập, module `audit` với bảng chỉ ghi thêm. **Chưa có:** endpoint thật cần role và hành động thật được audit; chúng đến cùng nghiệp vụ, bắt đầu ở M2-05.
 
-Đọc theo thứ tự: [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java) → [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java) → [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) → [AuditLog](../backend/src/main/java/com/cun/ecommerce/audit/internal/AuditLog.java) → [AuditTests](../backend/src/test/java/com/cun/ecommerce/audit/AuditTests.java). Sau đó đọc hai lỗi mà review tìm ra, mục 29.21 và 29.22.
+Đọc theo thứ tự: [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java) → [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java) → [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) → [AuditLog](../backend/src/main/java/com/cun/ecommerce/audit/internal/AuditLog.java) → [AuditTests](../backend/src/test/java/com/cun/ecommerce/audit/AuditTests.java). Sau đó đọc hai lỗi mà review tìm ra, mục 29.21 đến 29.23.
 
 ### 29.1 Authentication và authorization, phần hai
 
@@ -2411,8 +2411,25 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì:** hai mã cho cùng một request. Request ID là của client: họ gửi hoặc nhận lại, và đọc cho bộ phận hỗ trợ. Correlation ID là của server, không trả ra ngoài.
 - **Lỗi đã gặp:** audit lưu request ID. Định dạng hợp lệ không có nghĩa là nội dung vô hại: `0901234567` đúng định dạng, và bảng này không xoá được.
-- **CUN áp dụng:** [RequestIdFilter](../backend/src/main/java/com/cun/ecommerce/common/RequestIdFilter.java) tạo một UUID ở lần dispatch đầu và giữ trong request, nên dispatch async và trang lỗi dùng lại đúng mã đó. Cột `correlation_id` có kiểu `uuid`, nên chữ hay số điện thoại không vào được.
+- **CUN áp dụng:** [RequestIdFilter](../backend/src/main/java/com/cun/ecommerce/common/RequestIdFilter.java) tạo một UUID ở lần dispatch đầu và giữ trong request, nên dispatch async và trang lỗi dùng lại đúng mã đó. Cột `correlation_id` có kiểu `uuid`, nên chữ hay số điện thoại không vào được. Log JSON có trường `correlationId`; log chữ của profile `dev` có nó trong cặp ngoặc vuông thứ hai.
 - **Đánh đổi:** tra cứu thêm một bước: request ID → log → correlation ID → audit. Đổi lại, contract của API giữ nguyên.
 - **Hỏi:** "Client gửi một UUID hợp lệ làm request ID thì sao?" **Đáp:** "Vẫn không vào audit. Bảo vệ chính là nguồn gốc của giá trị; kiểu `uuid` chỉ là lớp thứ hai."
+
+### 29.23 URL, RequestMappingInfo và HandlerMethod
+
+- **Là gì:** ba thứ dễ bị gọi chung là "endpoint".
+
+| | Là gì | Ví dụ |
+|---|---|---|
+| URL | Địa chỉ client gửi, chỉ là chữ | `/shops/7` |
+| `RequestMappingInfo` | Điều kiện để một request được nhận: method, mẫu đường dẫn, `params`, `headers`, `consumes`, `produces` | `POST /imports`, `consumes = text/csv` |
+| `HandlerMethod` | Method Java sẽ chạy | `ImportController.importCsv()` |
+
+- **Quan hệ:** nhiều URL khớp một `RequestMappingInfo`. Mỗi `RequestMappingInfo` dẫn tới một `HandlerMethod`. Hai `RequestMappingInfo` có thể cùng method và đường dẫn mà chỉ khác `consumes`, nên dẫn tới hai method Java khác nhau.
+- **Lỗi đã gặp:** luật chỉ ghi method và đường dẫn. Hai controller cùng `POST /same`, một nhận CSV, một nhận JSON; một luật PUBLIC mở cả hai. `EndpointCheck` không thấy, vì đường dẫn của cả hai đều đúng là đường dẫn của luật.
+- **CUN áp dụng:** [UniqueEndpoints](../backend/src/main/java/com/cun/ecommerce/config/UniqueEndpoints.java) đọc mọi `RequestMappingInfo` lúc khởi động. Hai `HandlerMethod` chung method và đường dẫn thì ứng dụng không chạy. `/shops/{id}` và `/shops/{slug}` cũng tính là một, vì chúng nhận cùng những địa chỉ.
+- **Đánh đổi:** không dùng được cách chia controller theo `consumes`. Cần hai định dạng thì dùng hai đường dẫn, hoặc một method xử lý cả hai.
+- **Hỏi:** "Sao không đưa `consumes` vào luật?" **Đáp:** "Khi đó luật phải chép lại mọi điều kiện của MVC, và người đọc phải hiểu hết mới biết ai vào được. Cấm trường hợp khó rẻ hơn là hỗ trợ nó."
+- **Hỏi:** "Vì sao kiểm tra lúc khởi động, khi đã có test?" **Đáp:** "Test chỉ bảo vệ khi có người chạy nó. Ứng dụng không khởi động được thì chắc chắn không phục vụ ai sai quyền."
 
 **Tự kiểm tra:** thêm một endpoint `GET /api/v1/seller/products` thì cần sửa những file nào, và test nào đỏ nếu bạn quên? Vì sao một lệnh chạy trên server không có `actor_id`?

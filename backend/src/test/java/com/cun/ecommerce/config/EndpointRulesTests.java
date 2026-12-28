@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.cun.ecommerce.config.EndpointRule.Access;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -76,13 +77,40 @@ class EndpointRulesTests {
                         .methods(RequestMethod.GET, RequestMethod.DELETE)
                         .options(options())
                         .build(),
-                RequestMappingInfo.paths("/every-method").options(options()).build()));
-        assertThat(endpoints).containsExactlyInAnyOrder("GET /orders/{id}", "DELETE /orders/{id}", "any /every-method");
+                RequestMappingInfo.paths("/every-method").options(options()).build(),
+                // Two controller methods each. A rule cannot tell them apart.
+                RequestMappingInfo.paths("/twin")
+                        .methods(RequestMethod.POST)
+                        .consumes("text/csv")
+                        .options(options())
+                        .build(),
+                RequestMappingInfo.paths("/twin")
+                        .methods(RequestMethod.POST)
+                        .consumes("application/json")
+                        .options(options())
+                        .build(),
+                RequestMappingInfo.paths("/half").options(options()).build(),
+                RequestMappingInfo.paths("/half")
+                        .methods(RequestMethod.GET)
+                        .params("full")
+                        .options(options())
+                        .build()));
+        assertThat(endpoints)
+                .containsExactlyInAnyOrder(
+                        "GET /orders/{id}",
+                        "DELETE /orders/{id}",
+                        "any /every-method",
+                        "POST /twin",
+                        "POST /twin",
+                        "any /half",
+                        "GET /half");
 
         var rules = List.of(
                 new EndpointRule(HttpMethod.GET, "/orders/{id}", Access.LOGIN),
                 new EndpointRule(HttpMethod.GET, "/orders/{id}", Access.PUBLIC),
-                new EndpointRule(HttpMethod.GET, "/not-there", Access.ADMIN));
+                new EndpointRule(HttpMethod.GET, "/not-there", Access.ADMIN),
+                new EndpointRule(HttpMethod.POST, "/twin", Access.PUBLIC),
+                new EndpointRule(HttpMethod.GET, "/half", Access.PUBLIC));
 
         assertThat(problems(endpoints, rules, Set.of("GET /gone")))
                 .containsExactly(
@@ -90,6 +118,9 @@ class EndpointRulesTests {
                         "No endpoint: GET /not-there",
                         "No rule: DELETE /orders/{id}",
                         "No rule: any /every-method",
+                        "No rule: any /half",
+                        "Two handlers: GET /half",
+                        "Two handlers: POST /twin",
                         "Two rules: GET /orders/{id}");
     }
 
@@ -140,6 +171,12 @@ class EndpointRulesTests {
             }
             if (!endpoints.contains(endpoint)) {
                 problems.add("No endpoint: " + endpoint);
+            }
+        }
+        for (var endpoint : endpoints) {
+            var any = "any" + endpoint.substring(endpoint.indexOf(' '));
+            if (Collections.frequency(endpoints, endpoint) > 1 || !endpoint.equals(any) && endpoints.contains(any)) {
+                problems.add("Two handlers: " + endpoint);
             }
         }
         denied.stream()

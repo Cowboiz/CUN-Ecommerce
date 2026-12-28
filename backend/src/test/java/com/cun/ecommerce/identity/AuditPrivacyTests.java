@@ -19,8 +19,9 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -51,11 +52,18 @@ class AuditPrivacyTests {
         TestDatabase.assertControlDatabaseIsUntouched();
     }
 
-    @Test
-    void auditedActionLeavesNoPersonalData() throws Exception {
+    /** With the JSON log of the packaged application, and with the text log of the profile "dev". */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "role-endpoints     | \"requestId\":\"ID\"      | \"correlationId\":\"ID\"",
+                "role-endpoints,dev | [ID]                    | [ID]"
+            })
+    void auditedActionLeavesNoPersonalData(String profiles, String requestId, String correlationId) throws Exception {
         var canary = UUID.randomUUID().toString().replace("-", "");
         int before = TestDatabase.serverLog().length();
-        var log = SeparateProcess.outputOf(Application.class, directory, TestDatabase.settings(), canary);
+        var log = SeparateProcess.outputOf(Application.class, directory, TestDatabase.settings(), canary, profiles);
         var end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (!TestDatabase.serverLog().substring(before).contains("\"audit_log\" does not exist")
                 && System.nanoTime() < end) {
@@ -86,7 +94,8 @@ class AuditPrivacyTests {
         var correlation = entries.strip().split("\t")[1];
         assertThat(log.lines().filter(line -> line.contains(correlation)))
                 .isNotEmpty()
-                .allMatch(line -> line.contains("\"requestId\":\"" + PHONE + "-done\""));
+                .allMatch(line -> line.contains(correlationId.replace("ID", correlation)))
+                .allMatch(line -> line.contains(requestId.replace("ID", PHONE + "-done")));
 
         // Not vacuous: the entry was really there, and both failures can be explained.
         assertThat(entries).contains("PASSWORD_CHANGED").hasLineCount(1);
@@ -104,7 +113,7 @@ class AuditPrivacyTests {
             var email = "mail" + canary + "@example.test";
             var password = "pass" + canary;
             try (var context = new SpringApplicationBuilder(CunApplication.class)
-                    .profiles("role-endpoints")
+                    .profiles(arguments[1].split(","))
                     .run("--server.port=0", "--spring.config.location=classpath:/")) {
                 var owner = new JdbcTemplate(
                         context.getBean(Flyway.class).getConfiguration().getDataSource());

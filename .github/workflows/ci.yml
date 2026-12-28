@@ -42,8 +42,8 @@ jobs:
         run: ./mvnw -B -ntp clean verify
       - name: No test is missing
         run: |
-          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 398
-          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 317
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 409
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 318
 
   frontend:
     name: Frontend

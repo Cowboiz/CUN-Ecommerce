@@ -50,6 +50,7 @@ Two separate questions, both answered on the server:
    The roles are independent: an admin is not also a seller, and one user can have several. Each endpoint has one line in
    [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java); wildcards are refused, so a new endpoint stays closed, also for an admin, until somebody has decided.
    That one decision counts only for its own endpoint: [EndpointCheck](../backend/src/main/java/com/cun/ecommerce/config/EndpointCheck.java) runs after Spring MVC has chosen the controller and refuses the request if the rule belongs to another one, such as `/shops/{id}` for `/shops/mine`.
+   A rule knows only method and path, so these belong to exactly one controller method. [UniqueEndpoints](../backend/src/main/java/com/cun/ecommerce/config/UniqueEndpoints.java) stops the start if two share them and differ only by a header, a parameter or a media type.
    The test in CI finds a forgotten rule early; this check protects the running application.
 2. **Ownership**: is this particular record theirs? The owner is part of the query, such as
    `findByIdAndShopId(id, currentShopId)`. The shop ID comes from the session user, never from the request.

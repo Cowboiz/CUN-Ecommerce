@@ -97,8 +97,8 @@ logging:
     # At INFO, Tomcat quotes a request that it cannot parse, with the query string.
     org.apache.coyote.http11.Http11Processor: warn
   pattern:
-    # Request ID in text logs. JSON logs contain it as the field "requestId", and "correlationId" of the audit log.
-    correlation: "[%X{requestId:-}] "
+    # Request ID and correlation ID in text logs. JSON logs contain them as the fields "requestId" and "correlationId".
+    correlation: "[%X{requestId:-}] [%X{correlationId:-}] "
 
 management:
   endpoints:

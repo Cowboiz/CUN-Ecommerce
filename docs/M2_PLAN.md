@@ -797,6 +797,15 @@ M2-04.1, after the independent review of `73f8cd2`:
 | `?` accepted in a rule | Yes | Refused like `*` |
 | Request ID of the client stored in `audit_log` | Yes | `correlation_id uuid`, made by the server. V5 was changed before its merge; it had never run on the development database |
 
-Limits: an endpoint that answers from a thread of its own (`Callable`) has neither ID in that thread, so an audited action must run in the thread of the request. The request ID in the technical log can still hold what a client writes.
+M2-04.2, after the independent review of `ce9d54a`:
+
+| Finding | Reproduced | Now |
+|---|---|---|
+| Two controller methods with one method and path, different `consumes` or `headers`, one PUBLIC rule | Yes, over HTTP: a guest reached the second one, and `EndpointRulesTests` reported nothing. No endpoint of production is like this | [UniqueEndpoints](../backend/src/main/java/com/cun/ecommerce/config/UniqueEndpoints.java) stops the start. `EndpointRulesTests` reports "Two handlers" |
+| Text log of the profile `dev` without the correlation ID | Yes | Both IDs in every line; the way from an audit entry to the log is tested in both formats |
+
+One exception: Actuator itself has two methods for its thread dump (JSON and text). They are not exposed, and without a rule they stay closed. A controller of CUN on a path of Actuator still stops the start.
+
+Limits: `UniqueEndpoints` sees what is registered at the start, not an endpoint that code adds later. An endpoint that answers from a thread of its own (`Callable`) has neither ID in that thread, so an audited action must run in the thread of the request. The request ID in the technical log can still hold what a client writes.
 
 The rest of section 9 needs the merge of M2-04. M2-05 also needs the owner's request.

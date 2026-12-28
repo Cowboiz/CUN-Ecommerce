@@ -147,14 +147,14 @@ error format and logs it if it is a 5xx. So do not catch, log and throw again: t
 To find what happened, search the log for the `requestId` of the error or the header `X-Request-ID`:
 
 ```text
-INFO ... [6f784401-f482-4e3f-b996-3bf80f566aec] ...RequestIdFilter : GET /api/v1/unknown 401 2 ms
+INFO ... [6f784401-f482-4e3f-b996-3bf80f566aec] [0b9c1f0e-3a55-4d0c-9a57-6f1f5a1f7c11] ...RequestIdFilter : GET /api/v1/unknown 401 2 ms
 ```
 
 `spring-boot:run` logs readable text. The packaged JAR logs one JSON object per line, for log collectors.
 Threads that the application starts itself have no request ID.
 
-JSON lines also have a `correlationId`, which the server creates. The audit log stores only this one. From an error to its audit entry: search the
-log for the request ID, then `audit_log` for the `correlationId` of that line.
+The second value is the correlation ID, in JSON the field `correlationId`. The server creates it. The audit log stores only this one. From an error to its audit entry: search the
+log for the request ID, then `audit_log` for the correlation ID of that line.
 
 The log of a 5xx shows classes and code lines, but no exception message, because a message can contain personal data or secrets
 ([why](../docs/SECURITY.md#6-implemented-baseline)):
