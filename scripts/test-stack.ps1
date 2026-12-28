@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-    Tests the complete system in containers: nginx, backend and PostgreSQL.
+    Tests the complete system in containers: nginx, backend, PostgreSQL and Mailpit.
 .DESCRIPTION
     Builds the images from the current files and starts them as their own Compose project with a random name, new passwords, free
     ports and a new volume. At the end it deletes only that project and its images. The development database and its settings
@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 55 : 8
+$expectedChecks = $Part -eq 'All' ? 65 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -77,6 +77,37 @@ function Get-Page([string] $Path, [string[]] $Options = @()) { Get-Answer "http:
 function Test-Health([string] $Expected) { $answer = Get-Page '/api/actuator/health'; "$($answer.Body) $($answer.Status)" -eq $Expected }
 $up = '{"status":"UP"} 200'
 function Test-Start([string] $Path) { $page = Get-Page $Path; $page.Status -eq '200' -and $page.Body -ceq $index }
+# Connects to the terminal of a container as "docker attach" does, which refuses to work inside a script. The log of a container
+# does not help here: it gets a question only when its line has ended.
+function Open-Terminal([string] $Container) {
+    $address = $env:DOCKER_HOST ? $env:DOCKER_HOST : (Invoke-Docker context inspect --format '{{.Endpoints.docker.Host}}')
+    if ($address -match '^npipe:////\./pipe/(.+)$') {
+        $stream = [IO.Pipes.NamedPipeClientStream]::new('.', $Matches[1], [IO.Pipes.PipeDirection]::InOut)
+        $stream.Connect(5000)
+    }
+    elseif ($address -match '^unix://(.+)$') {
+        $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+        $socket.Connect([Net.Sockets.UnixDomainSocketEndPoint]::new($Matches[1]))
+        $stream = [Net.Sockets.NetworkStream]::new($socket, $true)
+    }
+    else { throw "Unknown address of Docker: $address" }
+    $bytes = [Text.Encoding]::ASCII.GetBytes("POST /containers/$Container/attach?logs=1&stream=1&stdin=1&stdout=1 HTTP/1.1`r`nHost: docker`r`nConnection: Upgrade`r`nUpgrade: tcp`r`n`r`n")
+    $stream.Write($bytes, 0, $bytes.Length); $stream.Flush()
+    @{ Stream = $stream; Screen = ''; Buffer = [byte[]]::new(4096); Read = $null }
+}
+# Reads until the program shows this text or ends the connection. False after a minute.
+function Wait-Text($Terminal, [string] $Text) {
+    $end = [DateTime]::UtcNow.AddMinutes(1)
+    while (-not $Terminal.Screen.Contains($Text)) {
+        $Terminal.Read ??= $Terminal.Stream.ReadAsync($Terminal.Buffer, 0, 4096)
+        if (-not $Terminal.Read.Wait([Math]::Max(0, [int] ($end - [DateTime]::UtcNow).TotalMilliseconds))) { return $false }
+        $count = $Terminal.Read.Result
+        $Terminal.Read = $null
+        if ($count -eq 0) { return $false }
+        $Terminal.Screen += [Text.Encoding]::UTF8.GetString($Terminal.Buffer, 0, $count)
+    }
+    $true
+}
 function Get-Container([string] $Service) { (Invoke-Docker inspect (Invoke-Compose ps -aq --no-trunc $Service) | ConvertFrom-Json)[0] }
 
 $names = Get-SettingName
@@ -86,7 +117,7 @@ foreach ($name in $names) { $before[$name] = [Environment]::GetEnvironmentVariab
 Write-Host "Project $project"
 try {
     $null = New-Item -ItemType Directory $infrastructure
-    Copy-Item "$root/infrastructure/*.yaml", "$root/infrastructure/postgres", "$root/infrastructure/nginx" $infrastructure -Recurse
+    Copy-Item "$root/infrastructure/*.yaml", "$root/infrastructure/postgres", "$root/infrastructure/nginx", "$root/infrastructure/mailpit" $infrastructure -Recurse
     foreach ($name in $sources.Keys) {
         foreach ($file in @(Get-SourceFile $name) + '.dockerignore', 'Dockerfile') {
             $null = New-Item -ItemType Directory -Force (Split-Path "$work/$name/$file")
@@ -94,7 +125,7 @@ try {
         }
     }
     New-Settings
-    $webPort = (Select-String "$infrastructure/.env.backend" -Pattern '^CUN_WEB_PORT=(\d+)').Matches[0].Groups[1].Value
+    $webPort, $mailPort = 'WEB', 'MAIL' | ForEach-Object { (Select-String "$infrastructure/.env.backend" -Pattern "^CUN_$($_)_PORT=(\d+)").Matches[0].Groups[1].Value }
     # Files that a developer could forget there. Their content is made up and must not appear anywhere.
     $canary = "canary-$([guid]::NewGuid().ToString('N'))"
     $secrets.Add($canary)
@@ -128,15 +159,15 @@ try {
 
     if ($Part -eq 'All') {
         $null = Invoke-Compose up -d --wait
-        $containers = 'db', 'backend', 'web' | ForEach-Object { Get-Container $_ }
-        Add-Check 'one command starts everything, and all services are healthy' (@($containers.State.Health.Status -eq 'healthy').Count -eq 3)
+        $containers = 'db', 'backend', 'web', 'mail' | ForEach-Object { Get-Container $_ }
+        Add-Check 'one command starts everything, and all services are healthy' (@($containers.State.Health.Status -eq 'healthy').Count -eq 4)
         $published = $containers | ForEach-Object { $_.NetworkSettings.Ports.PSObject.Properties.Value } | Where-Object { $_ }
-        Add-Check 'only web and database have a port, on this computer only' `
-            (@($published).Count -eq 2 -and @($published.HostIp -ne '127.0.0.1').Count -eq 0 -and -not (Invoke-Docker port $containers[1].Id)) "$($published | ConvertTo-Json -Compress)"
+        Add-Check 'only web, database and Mailpit have ports, on this computer only' `
+            (@($published).Count -eq 4 -and @($published.HostIp -ne '127.0.0.1').Count -eq 0 -and -not (Invoke-Docker port $containers[1].Id)) "$($published | ConvertTo-Json -Compress)"
         $users = 'backend', 'web' | ForEach-Object { Invoke-Compose exec -T $_ sh -c 'echo $(id -u) $(cat /proc/1/comm)' }
-        Add-Check 'applications run without root, as process 1' ("$users" -match '^[1-9]\d* java [1-9]\d* nginx$') "$users"
+        Add-Check 'applications run without root, as process 1' ("$users" -match '^[1-9]\d* java [1-9]\d* nginx$' -and $containers[3].Config.User -eq '10001:10001' -and $containers[3].HostConfig.ReadonlyRootfs) "$users $($containers[3].Config.User)"
         Add-Check 'applications have no Linux capabilities and cannot get new ones' `
-            (@($containers[1, 2] | Where-Object { "$($_.HostConfig.CapDrop)" -eq 'ALL' -and $_.HostConfig.SecurityOpt -contains 'no-new-privileges:true' }).Count -eq 2)
+            (@($containers[1, 2, 3] | Where-Object { "$($_.HostConfig.CapDrop)" -eq 'ALL' -and $_.HostConfig.SecurityOpt -contains 'no-new-privileges:true' }).Count -eq 3)
 
         $health = Get-Page '/api/actuator/health'
         Add-Check 'health through nginx is unchanged' ("$($health.Body) $($health.Status)" -eq $up -and $health.Headers['Content-Type'] -like 'application/*json*' -and
@@ -243,6 +274,79 @@ try {
         Add-Check 'login has the same limit for the body' ($large.Status -eq '413' -and $large.Body -ceq (($expected -replace 'register', 'login') + 'size-test-2"}')) "$($large.Status) $($large.Body)"
         $large = $form -replace "mail$person", 'large'
 
+        # Password reset of the second person. Nobody else has a session at the end of this part.
+        $newPassword = "new$person"
+        $secrets.Add($newPassword)
+        function Send-Json([string] $Path, [hashtable] $Body, [string[]] $More = @()) {
+            [IO.File]::WriteAllText("$work/json.json", ($Body | ConvertTo-Json -Compress))
+            Get-Page "/api/v1/auth/$Path" (@('-H', 'Expect:', '-H', 'Content-Type: application/json', '--data-binary', "@$work/json.json", '-H', "Cookie: XSRF-TOKEN=$token", '-H', "X-XSRF-TOKEN: $token") + $More)
+        }
+        function Get-Mail([string] $Path) { (Get-Answer "http://localhost:$mailPort/api/v1/$Path").Body | ConvertFrom-Json }
+        $unknown = Send-Json 'password-reset-requests' @{ email = "nobody$person@example.test" }
+        $asked = Send-Json 'password-reset-requests' @{ email = 'Second@Example.test' } @('-H', 'Host: evil.example', '-H', 'X-Forwarded-Host: evil.example')
+        $arrived = Wait-Until { (Get-Mail 'messages').total -ge 1 }
+        $mail = Get-Mail 'message/latest'
+        $link = [regex]::Match("$($mail.Text)", '(?m)^(\S+)/reset-password#token=([\w-]{43})\s*$')
+        $resetToken = $link.Groups[2].Value
+        if ($resetToken) { $secrets.Add($resetToken) }
+        Add-Check 'reset link arrives in Mailpit and leads to this system, whatever host the client claims' ($arrived -and "$($unknown.Status)$($unknown.Body) $($asked.Status)$($asked.Body)" -eq '202 202' -and
+            $mail.To[0].Address -eq 'second@example.test' -and $link.Groups[1].Value -eq "http://localhost:$webPort") "$($unknown.Status) $($asked.Status) $($link.Groups[1].Value)"
+        $used = 1..2 | ForEach-Object { Send-Json 'password-resets' @{ token = $resetToken; newPassword = $newPassword } }
+        $logins = 'violet-kettle-on-a-boat', $newPassword | ForEach-Object { Send-Json 'login' @{ email = 'second@example.test'; password = $_ } }
+        Add-Check 'link works once, and only the new password logs in' ("$($used.Status) $($logins.Status)" -eq '204 400 401 200' -and ($used[1].Body | ConvertFrom-Json).code -eq 'RESET_LINK_INVALID') "$($used.Status) $($logins.Status) $($used[1].Body)"
+        Add-Check 'unknown address got no email' ((Get-Mail 'messages').total -eq 1 -and (Invoke-Compose logs --no-log-prefix backend) -match 'Reset link not sent: unknown address')
+        $foreign = (Get-Answer "http://localhost:$mailPort/api/v1/messages" @('-H', 'Host: evil.example')), (Get-Answer "http://localhost:$mailPort/api/v1/messages" @('-H', 'Origin: http://evil.example', '-X', 'DELETE'))
+        Add-Check 'Mailpit shows emails only under the name of this computer, and not to foreign pages' ("$($foreign.Status)" -eq '403 403') "$($foreign.Status)"
+        $tooLarge = 'password-reset-requests', 'password-resets' | ForEach-Object { Send-Json $_ @{ note = 'x' * $limit } }
+        Add-Check 'both addresses for the reset have the limit for the body' ("$($tooLarge.Status)" -eq '413 413' -and $tooLarge[1].Body -match '"instance":"/api/v1/auth/password-resets"') "$($tooLarge.Status)"
+
+        # The first admin. The command needs a real terminal, which this test can give it only through the interface of Docker.
+        $command = 'run', '--no-deps', '--name'
+        $refused = docker compose -p $project -f "$infrastructure/compose.yaml" @command "$project-refused" -T backend --cun.command=grant-first-admin 2>&1 | Out-String
+        Add-Check 'command for the first admin refuses to run without a terminal' ($LASTEXITCODE -eq 1 -and $refused -match 'needs an interactive terminal\. Nothing was changed\.') $refused
+        # "compose run" gives no terminal to a script. The same service with one, in a file of its own:
+        Set-Content "$infrastructure/admin.yaml" @"
+services:
+  admin:
+    extends: { file: app.yaml, service: backend }
+    build: !reset null
+    image: $project-backend
+    container_name: $project-admin
+    command: ["--cun.command=grant-first-admin"]
+    stdin_open: true
+    tty: true
+"@
+        $null = Invoke-Docker compose -p $project -f "$infrastructure/compose.yaml" -f "$infrastructure/admin.yaml" up -d --no-deps --no-build admin
+        $terminal = Open-Terminal "$project-admin"
+        $code = ''
+        $steps = [ordered]@{
+            'Email: ' = { 'second@example.test' }
+            'Password: ' = { $newPassword }
+            'Code: ' = { $script:code = [regex]::Match((Get-Mail 'message/latest').Text, '(?m)^\d{8}\s*$').Value.Trim(); $script:code }
+            'first admin: ' = { 'GRANT ADMIN' }
+        }
+        foreach ($question in $steps.Keys) {
+            if (-not (Wait-Text $terminal $question)) { break }
+            $bytes = [Text.Encoding]::UTF8.GetBytes((& $steps[$question]) + "`n")
+            $terminal.Stream.Write($bytes, 0, $bytes.Length); $terminal.Stream.Flush()
+        }
+        $null = Wait-Text $terminal 'Log in again'
+        $terminal.Stream.Dispose()
+        # Still running means that it asks something again.
+        if (-not (Wait-Until { (Invoke-Docker inspect --format '{{.State.Running}}' "$project-admin") -eq 'false' } 30)) { $null = Invoke-Docker kill "$project-admin" }
+        $exit = Invoke-Docker inspect --format '{{.State.ExitCode}}' "$project-admin"
+        $screen = $terminal.Screen
+        $roles = Invoke-Sql admin "SELECT string_agg(split_part(email, '@', 1) || ' ' || role, ',' ORDER BY role) FROM cun.user_account JOIN cun.user_role ON user_id = id WHERE email LIKE 'second@%'"
+        $entry = Invoke-Sql admin "SELECT string_agg(concat_ws(' ', actor_type, action, details->>'role'), ',' ORDER BY id) FROM cun.audit_log"
+        $session2 = Get-Cookie $logins[1] 'CUN_SESSION'
+        $after = Get-Page '/api/v1/auth/me' @('-H', "Cookie: CUN_SESSION=$session2")
+        if ($session2) { $secrets.Add($session2) }
+        Add-Check 'command makes the first admin with both proofs, and ends the sessions of the account' ($exit -eq '0' -and $roles -eq 'second ADMIN,second CUSTOMER' -and
+            $entry -eq 'ACCOUNT PASSWORD_RESET,COMMAND ROLE_GRANTED ADMIN' -and $after.Status -eq '401') "exit $exit, $roles, $entry, $($after.Status)`n$screen"
+        Add-Check 'password and code are not on the screen' ($script:code -match '^\d{8}$' -and $screen -notmatch "$newPassword|$($script:code)")
+        $adminLog = $refused + $screen
+        $null = Invoke-Docker rm "$project-refused" "$project-admin"
+
         $history = Invoke-Sql migration "SELECT string_agg(DISTINCT installed_by, ',') FROM flyway_schema_history"
         $sessions = Invoke-Sql admin "SELECT string_agg(DISTINCT usename, ',') FROM pg_stat_activity WHERE client_addr IS NOT NULL AND client_addr <> '127.0.0.1'"
         Add-Check 'migrations ran as cun_migration, the application works as cun_app' ($history -eq 'cun_migration' -and $sessions -eq 'cun_app') "$history $sessions"
@@ -250,6 +354,9 @@ try {
         Add-Check 'backend gets two passwords as files, and not the one of the administrator' ($given -match '(?s)^CUN_DB_APP_PASSWORD\s+CUN_DB_MIGRATION_PASSWORD\s' -and $given -notmatch 'PASSWORD=|(?i)admin') (($given -split "`n" | Select-Object -First 4) -join ' ')
         $reach = 'web', 'backend' | ForEach-Object { Invoke-Compose exec -T $_ sh -c 'nc -z -w 2 db 5432 >/dev/null 2>&1 && echo yes || echo no' }
         Add-Check 'only the backend can reach the database' ("$reach" -eq 'no yes') "$reach"
+        $reach = 'web', 'backend' | ForEach-Object { Invoke-Compose exec -T $_ sh -c 'nc -z -w 2 mail 1025 >/dev/null 2>&1 && echo yes || echo no' }
+        $networks = $containers[3].NetworkSettings.Networks.PSObject.Properties.Name
+        Add-Check 'only the backend can reach the emails, and Mailpit nothing else' ("$reach" -eq 'no yes' -and "$networks" -eq "$($project)_mail") "$reach $networks"
 
         # The files of the images themselves, not of the running containers.
         $content = Invoke-Compose exec -T backend sh -c 'find /app -type f; find / -xdev \( -name "*.java" -o -name ".env*" -o -name ".m2" -o -name "mvnw" \) 2>/dev/null; true'
@@ -291,6 +398,11 @@ try {
         $problem = $flood[-1].Body | ConvertFrom-Json
         Add-Check 'nginx stops a flood of logins after the first request and ten more' ("$($flood[0..10].Status)" -eq ((@('403') * 11) -join ' ') -and $flood[-1].Status -eq '429' -and $flood[-1].Headers['Retry-After'] -eq '6' -and
             $problem.code -eq 'RATE_LIMITED' -and $problem.instance -eq '/api/v1/auth/login' -and $problem.requestId -eq 'login-flood-14') "$($flood.Status) $($flood[-1].Body)"
+
+        $flood = 1..8 | ForEach-Object { Get-Page '/api/v1/auth/password-reset-requests' $json }
+        $flood += 1..14 | ForEach-Object { Get-Page '/api/v1/auth/password%2Dresets' $json }
+        Add-Check 'nginx stops floods of both addresses for the reset' ("$($flood[0..5].Status) $($flood[8..18].Status)" -eq ((@('403') * 17) -join ' ') -and "$($flood[7, 21].Status)" -eq '429 429' -and
+            "$($flood[7].Headers['Retry-After']) $($flood[21].Headers['Retry-After'])" -eq '12 6' -and $flood[21].Body -match '"instance":"/api/v1/auth/password-resets"') "$($flood.Status) $($flood[21].Body)"
 
         # nginx has forgotten its counts at its restart above; the database has not. Without a CSRF token the requests end before
         # the counter of the backend.
@@ -347,7 +459,7 @@ try {
         Add-Check 'change without an answer is 502 and is not sent again' ($refused.Status -eq '502' -and (Get-Page '/api/posts').Body -eq '1') "$($refused.Status)"
 
         $log += Invoke-Compose logs --no-log-prefix
-        $text = $log + $build + (Invoke-Compose config) + (Invoke-Docker inspect @((Invoke-Compose ps -aq) -split '\s+')) + (Invoke-Docker history --no-trunc "$project-backend") + (Invoke-Docker history --no-trunc "$project-web")
+        $text = $log + $adminLog + $build + (Invoke-Compose config) + (Invoke-Docker inspect @((Invoke-Compose ps -aq) -split '\s+')) + (Invoke-Docker history --no-trunc "$project-backend") + (Invoke-Docker history --no-trunc "$project-web")
         $lines = $log -split "`n"
         $wrong = [ordered]@{
             'a secret' = (Hide-Secret $text) -cne $text

@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1, D2, D3, D5, D7 and D8 Accepted; D4, D6 and D11 Accepted for registration and login; everything else Proposed** (2026-12-27, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions). In review: M2-04 (rules for roles, audit). Everything else is a plan.
+Status: **D1, D2, D3, D5, D7, D8 and D9 Accepted; D4, D6 and D11 Accepted for registration, login and password reset; everything else Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit). In review: M2-05 (password reset, first admin). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -11,27 +11,27 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 | Accepted for registration (M2-02) | Springdoc (D4), password policy with 15 instead of 12 characters (D5), RL-4a, RL-4b, RL-9 and the life of a counter (D6), contract of `POST /auth/register` with `EMAIL_TAKEN` and `RATE_LIMITED` (D11) |
 | Accepted for login (M2-03) | Spring Session JDBC (D4), RL-1, RL-2, RL-3a, RL-3b and the life of their counters (D6), session length (D7), locked account (D8), contract of login, logout and `/auth/me` with `INVALID_CREDENTIALS` and `ACCOUNT_LOCKED` (D11) |
 | Accepted for M2-04 | No IP address in the audit log; column `actor_type`; one explicit rule for each endpoint instead of `/admin/**` and `/seller/**`; a correlation ID made by the server in the audit log instead of the request ID (2026-12-28) |
-| Proposed revision of something accepted | First admin without environment variables (D9) |
-| Proposed | The other parts of D4, D6 and D11; D9, D10, D12 |
+| Accepted for M2-05 | Spring Mail and Mailpit (D4), RL-5a, RL-5b, RL-5c, RL-6, RL-8 and the life of their counters (D6), first admin by an interactive command instead of environment variables (D9), contract of both reset endpoints with `RESET_LINK_INVALID` (D11) (2026-12-28) |
+| Proposed | The other parts of D4, D6 and D11; D10, D12 |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
 
 ## 1. Decisions for the owner
 
-The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. With M2-02 the owner accepted **D4, D5, D6 and D11 only as far as registration needs them**; the table names the exact part. With M2-03, on 2026-12-27, they accepted D7, D8 and the parts of D4, D6 and D11 that login needs. **Everything else is Proposed**; the opinion of the review about them is not an approval.
+The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. With M2-02 the owner accepted **D4, D5, D6 and D11 only as far as registration needs them**; the table names the exact part. With M2-03, on 2026-12-27, they accepted D7, D8 and the parts of D4, D6 and D11 that login needs. With M2-05, on 2026-12-28, they accepted D9 and the parts of D4, D6 and D11 that the password reset needs. **Everything else is Proposed**; the opinion of the review about them is not an approval.
 
 | # | Decision | Proposal | State after the review | Needed before | Owner |
 |---|---|---|---|---|---|
 | D1 | Tasks | [Section 9](#9-tasks). The command for the first admin is in M2-05, because it needs email and audit | Confirmed, with the move | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D2 | Personal data in database errors | Two exact settings ([section 7](#7-audit-and-privacy)) | Confirmed, with canary tests and the limits named | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Confirmed, with rules on renewal and revalidation | M2-01 | **Accepted**, owner, 2026-12-26 |
-| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc**, owner, 2026-12-26, **and Spring Session JDBC**, owner, 2026-12-27. Mail, Mailpit and form libraries: Proposed |
+| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc**, owner, 2026-12-26, **Spring Session JDBC**, owner, 2026-12-27, **Spring Mail and Mailpit**, owner, 2026-12-28. Form libraries: Proposed |
 | D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | **Accepted**, owner, 2026-12-26. Its use at login, change and reset comes with those tasks |
-| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9**, owner, 2026-12-26, **and RL-1, RL-2, RL-3a, RL-3b**, owner, 2026-12-27, with the life of their counters. Other rows: Proposed |
+| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9**, owner, 2026-12-26, **RL-1, RL-2, RL-3a, RL-3b**, owner, 2026-12-27, **and RL-5a, RL-5b, RL-5c, RL-6, RL-8**, owner, 2026-12-28, with the life of their counters. RL-7: Proposed |
 | D7 | Session length | 30 minutes idle, 12 hours in total | Recommended | M2-03 | **Accepted**, owner, 2026-12-27 |
 | D8 | Locked account at login | Say so, but only after the correct password | Recommended | M2-03 | **Accepted**, owner, 2026-12-27 |
-| D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | |
+| D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | **Accepted**, owner, 2026-12-28 |
 | D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | |
-| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26, **and for `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`**, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, owner, 2026-12-27. Other endpoints and three codes: Proposed |
+| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26, **for `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`**, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, owner, 2026-12-27, **and for `POST /auth/password-reset-requests`, `POST /auth/password-resets`**, `RESET_LINK_INVALID`, owner, 2026-12-28. Other endpoints and two codes: Proposed |
 | D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | |
 
 ## 2. Technology
@@ -41,8 +41,8 @@ Checked on 2026-12-26 in the published POMs, the npm registry and the reference 
 | Technology | Version | Compatibility |
 |---|---|---|
 | `spring-boot-starter-session-jdbc` | Boot 4.2.1 manages Spring Session 4.2.0 | **Tried**: starts, stores and finds sessions with the role `cun_app` |
-| `spring-boot-starter-mail` | Boot 4.2.1, Angus Mail 2.0.5 | **Tried**: resolves and starts. Sending is not tried |
-| Mailpit | `axllent/mailpit:v1.35.1`, 15 MB | Not tried. Development only, reachable from this computer only |
+| `spring-boot-starter-mail` | Boot 4.2.1, Angus Mail 2.0.5 | **In use** since M2-05: sending, timeouts and refusals are tested against a real socket (`EmailSenderTests`) |
+| Mailpit | 1.35.1, the program from `axllent/mailpit:v1.35.1` in an [image of our own](../infrastructure/mailpit/Dockerfile) | **In use** since M2-05. Development only, reachable from this computer only. The published image has three findings with a fix in the Alpine around it; without Alpine there are none, so no exception is needed |
 | React Hook Form, Zod, `@hookform/resolvers` | 7.94.0, 4.6.7, 7.0.29 | Published peer ranges accept React 19 and Zod 4. Not tried |
 | springdoc | 3.3.1, test scope | **In use** since M2-02 with Boot 4.2.1; `swagger-annotations` 3.0.0 is the only part in the JAR |
 
@@ -155,7 +155,7 @@ sequenceDiagram
 
 **Problem.** Without email verification, an account with the address of the operator may belong to somebody else, who knows its password. Giving ADMIN by email address alone would make that person the admin.
 
-**Proposal:** a privileged command, never an endpoint. It needs access to the server and an interactive terminal, and both proofs: the password shows control of the **account**, the code control of the **mailbox**.
+**Accepted (D9), built in M2-05:** a privileged command, never an endpoint. It needs access to the server and an interactive terminal, and both proofs: the password shows control of the **account**, the code control of the **mailbox**.
 
 1. The operator registers normally and starts the application with `--cun.command=grant-first-admin`. No web server starts. Without this option the code does not exist in the running application.
 2. The command stops if an ADMIN exists, if there is no terminal, or if email is not configured.
@@ -308,7 +308,7 @@ An admin approves the shop in another session, so the change has to happen at th
 
 ## 5. Limits
 
-RL-4a, RL-4b and RL-9 are **Accepted** and implemented for registration (M2-02), RL-1, RL-2, RL-3a and RL-3b for login (M2-03). All others are Proposed. The numbers are configurable. They are starting points, not measured values.
+RL-4a, RL-4b and RL-9 are **Accepted** and implemented for registration (M2-02), RL-1, RL-2, RL-3a and RL-3b for login (M2-03), RL-5a to RL-6 and RL-8 for password reset and first admin (M2-05). RL-7 is Proposed. The numbers are configurable. They are starting points, not measured values.
 
 | # | Protects | Key | Limit | Where | Counts | Over the limit |
 |---|---|---|---|---|---|---|
@@ -356,7 +356,7 @@ RL-6 needs no counter in the database: a token has 256 random bits, and bcrypt r
 
 ## 6. API
 
-Base `/api/v1`, JSON. This is the complete design for M2, accepted for registration only; [API_CONTRACT.md](API_CONTRACT.md) keeps the general rules. Once built, the generated OpenAPI document is the authority.
+Base `/api/v1`, JSON. This is the complete design for M2. Accepted and built: registration, login, logout, `GET /auth/me`, password reset; [API_CONTRACT.md](API_CONTRACT.md) keeps the general rules. Once built, the generated OpenAPI document is the authority.
 
 | Endpoint | Access | Request | Success | Own errors |
 |---|---|---|---|---|
@@ -534,7 +534,7 @@ In the backend, these loggers can print bound values by design. Tried in M2-01, 
 | `org.springframework.web` | DEBUG and TRACE | **Bodies of requests** | Same |
 | `org.hibernate.orm.jdbc.extract` | TRACE | Nothing, but the test reads no account; by design it prints results | Same |
 | `org.springframework.security`, `org.springframework.session` | TRACE | No password, email, hash, session ID or CSRF token of a normal request. But Spring Security writes the **whole address with its parameters**, so a value that a client wrongly puts there is in the log | Off. The application itself logs only the path. Never put a secret into an address |
-| Mail debugging | DEBUG, TRACE | Nothing yet; there is no mail. Try in M2-05 | Same |
+| `org.eclipse.angus.mail`, `jakarta.mail` | TRACE | **The whole email, so the address and the reset link** (M2-05) | Fixed at INFO in `application.yml`, so a lower level for everything does not include them |
 | `org.hibernate.SQL`, `show_sql` | DEBUG | `?` instead of values | Off, because it floods the log |
 
 A failed batch: the driver puts the statement with its values into its error text. With `logServerErrorDetail=false` they are absent, and a canary test keeps it so.
@@ -808,4 +808,31 @@ One exception: Actuator itself has two methods for its thread dump (JSON and tex
 
 Limits: `UniqueEndpoints` sees what is registered at the start, not an endpoint that code adds later. An endpoint that answers from a thread of its own (`Callable`) has neither ID in that thread, so an audited action must run in the thread of the request. The request ID in the technical log can still hold what a client writes.
 
-The rest of section 9 needs the merge of M2-04. M2-05 also needs the owner's request.
+**M2-05 is in review.** What is proven, and what is not:
+
+| Scenario | Done | Open |
+|---|---|---|
+| ID-08 | RL-5b and RL-5c at the border, after the window and with 20 at once; other spellings of one address; forged header (`PasswordResetTests`); RL-5a and RL-6 (`test-stack.ps1`) | RL-7, M2-06 |
+| ID-10 | Both proofs, 3 mistakes, late code, closed input, wrong confirmation, change between the steps, two at once (`FirstAdminCommandTests`); no terminal (`CommandLineTests`); never in the web application (`CommandTests`); with a real terminal in a container (`test-stack.ps1`) | — |
+| ID-11 | Same answer; accounts locked against reading while both requests are answered (`PasswordResetTests`) | Time is not measured (M2-10) |
+| ID-12, ID-13 | `PasswordResetTests`, `PasswordResetRaceTests` | — |
+| ID-14, ID-19, ID-22, ID-26 | Mail server silent, refusing, failing at the end; full line (`ResetLinkWorkerTests`); audit entry refused; session row that cannot be deleted | Password change, M2-06 |
+| ID-25, ID-29 | Reset against lock, password change and a new link, each order forced (`PasswordResetRaceTests`) | **The lock and the password change are SQL inside the test**, written as in section 4. Repeat with the real code in M2-06 and M7 |
+| ID-30 | Made-up values through all outcomes (`PasswordResetPrivacyTests`, `test-stack.ps1`) | M2-07 |
+
+Differences from the plan above, for the review:
+
+| Difference | Reason |
+|---|---|
+| Open links of an account are deleted, not marked as used, when a new link, a reset or the grant ends them | `used_at` then means only "somebody used it". Used rows stay until they expire |
+| No unique index for "one open link per account" | The lock of the account already guarantees it. An index would turn a race into an error instead of a wait |
+| Index on `user_id` alone | RL-5c counts in `auth_throttle`, so nobody asks for the time of creation |
+| The command ends after 3 mistakes in total, passwords and codes together | As RL-8 says. It counts one run, not the account: whoever can start the command has the server anyway |
+| The command confirms the environment by the address of the database and the active profiles | There is no name of an environment yet (M9) |
+| A failed deletion of a revoked session is only logged | Before, it turned the 401 into a 500. The session was refused either way |
+| Own image for Mailpit | See [section 2](#2-technology) |
+
+Limits: an email that is lost is not sent again. Two workers and 5 seconds per step mean that a silent mail server stops all emails for a while, and requests beyond 100 waiting are lost; the user sees 202 all the same. The answer in the time of one request does not show whether an account exists, but somebody who can watch the load of the server or the mailbox can still learn it.
+Whoever can start a command on the server can also change the database directly: the two proofs prevent mistakes and a takeover with an unverified address, not an operator with bad intentions.
+
+M2-06 needs the merge of M2-05, D10, RL-7 and the owner's request.

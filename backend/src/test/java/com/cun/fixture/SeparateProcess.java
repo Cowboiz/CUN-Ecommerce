@@ -21,6 +21,13 @@ public final class SeparateProcess {
 
     public static String outputOf(
             Class<?> main, Path workingDirectory, Map<String, String> variables, String... arguments) throws Exception {
+        return outputOf(0, main, workingDirectory, variables, arguments);
+    }
+
+    /** @param exitCode what the program must end with */
+    public static String outputOf(
+            int exitCode, Class<?> main, Path workingDirectory, Map<String, String> variables, String... arguments)
+            throws Exception {
         var output = workingDirectory.resolve("output.txt");
         var java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
         var builder = new ProcessBuilder(Stream.concat(Stream.of(java, main.getName()), Stream.of(arguments))
@@ -42,7 +49,7 @@ public final class SeparateProcess {
             process.destroyForcibly();
         }
         var text = Files.readString(output);
-        assertThat(process.exitValue()).as(text).isZero();
+        assertThat(process.exitValue()).as(text).isEqualTo(exitCode);
         return text;
     }
 }

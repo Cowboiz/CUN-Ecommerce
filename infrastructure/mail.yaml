@@ -1,0 +1,30 @@
+# Included by compose.yaml. Do not start this file directly. Mailpit shows every email in the browser and never delivers one.
+# Only for a computer of a developer: whoever sees its page can use every reset link. Not for a server (M9).
+services:
+  mail:
+    build: ./mailpit
+    environment:
+      # A page of a foreign site could otherwise reach the emails through a name of its own that points to this computer.
+      MP_ALLOWED_HOSTS: localhost
+      # No requests to the internet: no search for updates, and nothing that an email refers to.
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_BLOCK_REMOTE_CSS_AND_FONTS: "true"
+      MP_SMTP_DISABLE_RDNS: "true"
+    ports:
+      # Reachable from this computer only. The first is for a backend that is started by hand.
+      - "127.0.0.1:${CUN_SMTP_PORT:-1025}:1025"
+      - "127.0.0.1:${CUN_MAIL_PORT:-8025}:8025"
+    networks: [mail]
+    # Emails are only in memory and disappear with the container.
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+networks:
+  mail:

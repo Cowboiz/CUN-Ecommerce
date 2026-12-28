@@ -26,6 +26,17 @@ spring:
       ddl-auto: validate
     # Database access ends with the use case, not after the response is written.
     open-in-view: false
+  mail:
+    # Empty: no email is sent, and the log says so at the start. Complete only together with cun.identity.email.
+    host: ${CUN_SMTP_HOST:}
+    port: ${CUN_SMTP_PORT:587}
+    properties:
+      # For each step: connecting, waiting for an answer, writing. Without them Java waits forever.
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
+      # Would print every address and link to the console, past the settings of the log.
+      mail.debug: false
   session:
     # Without a request. The limit since the login is cun.identity.session-max-age.
     timeout: 30m
@@ -82,6 +93,19 @@ cun:
       per-address:
         attempts: 100
         window: 1h
+    password-reset:
+      requests-per-address:
+        attempts: 10
+        window: 1h
+      # Over this one, the client gets the same answer, but no email is sent.
+      requests-per-account:
+        attempts: 3
+        window: 1h
+    email:
+      # Sender, such as "CUN <no-reply@example.com>".
+      from: ${CUN_MAIL_FROM:}
+      # Where links in an email lead. Never taken from a request, because a client can send any Host header.
+      site: ${CUN_SITE_URL:}
     # After the login, however active the user is.
     session-max-age: 12h
     password-hashing:
@@ -96,11 +120,19 @@ logging:
   level:
     # At INFO, Tomcat quotes a request that it cannot parse, with the query string.
     org.apache.coyote.http11.Http11Processor: warn
+    # Below INFO, the mail library prints whole emails, so with reset links. Fixed here, because it must also hold when somebody
+    # lowers the level of everything.
+    org.eclipse.angus.mail: info
+    jakarta.mail: info
   pattern:
     # Request ID and correlation ID in text logs. JSON logs contain them as the fields "requestId" and "correlationId".
     correlation: "[%X{requestId:-}] [%X{correlationId:-}] "
 
 management:
+  health:
+    mail:
+      # CUN works without the mail server, apart from email. Its failure must not make the whole application unhealthy.
+      enabled: false
   endpoints:
     web:
       base-path: /api/actuator

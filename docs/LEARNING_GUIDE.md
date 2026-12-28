@@ -2433,3 +2433,115 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Hỏi:** "Vì sao kiểm tra lúc khởi động, khi đã có test?" **Đáp:** "Test chỉ bảo vệ khi có người chạy nó. Ứng dụng không khởi động được thì chắc chắn không phục vụ ai sai quyền."
 
 **Tự kiểm tra:** thêm một endpoint `GET /api/v1/seller/products` thì cần sửa những file nào, và test nào đỏ nếu bạn quên? Vì sao một lệnh chạy trên server không có `actor_id`?
+
+## 30. Khôi phục mật khẩu và admin đầu tiên (M2-05)
+
+**Đã có:** hai endpoint đặt lại mật khẩu, luồng gửi email, Mailpit, lệnh cấp admin đầu tiên. **Chưa có:** trang giao diện (M2-08), đổi mật khẩu khi đã đăng nhập (M2-06), nhà cung cấp email thật (OQ-13).
+
+Đọc theo thứ tự: [PasswordResetController](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/PasswordResetController.java) → [PasswordResetService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordResetService.java) → [ResetLinkWorker](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/ResetLinkWorker.java) → [AccountChanges](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/AccountChanges.java) → [FirstAdminCommand](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/FirstAdminCommand.java) → [PasswordResetTests](../backend/src/test/java/com/cun/ecommerce/identity/PasswordResetTests.java).
+
+### 30.1 SecureRandom và entropy của token
+
+- **Là gì, vì sao:** entropy là số bit mà kẻ tấn công phải đoán. `Random` thường đoán được từ vài giá trị trước; `SecureRandom` lấy nguồn ngẫu nhiên của hệ điều hành.
+- **Ví dụ trong CUN:** [ResetToken](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/ResetToken.java) lấy 32 byte, tức 256 bit, viết thành 43 ký tự Base64 URL-safe. Mã email của lệnh admin chỉ có 8 chữ số, nên phải đi kèm giới hạn 3 lần sai và 10 phút.
+- **Giới hạn:** token dài không cứu được token bị lộ. Vì thế còn có thời hạn và dùng một lần.
+- **Hỏi:** "Vì sao mã 8 chữ số chấp nhận được mà token thì không?" **Đáp:** "Mã chỉ được thử 3 lần trong một lần chạy lệnh, xác suất đoán trúng khoảng 3 phần 100 triệu. Token nằm ở endpoint công khai, ai cũng thử được mãi, nên phải tự nó không đoán được."
+
+### 30.2 Hash token khác hash mật khẩu
+
+- **Là gì, vì sao:** bcrypt cố ý chậm vì mật khẩu người đặt thì đoán được. SHA-256 rất nhanh, và như vậy là đủ khi đầu vào là 256 bit ngẫu nhiên.
+- **Ví dụ trong CUN:** bảng `password_reset_token` chỉ có SHA-256. Người đọc trộm database không mở được tài khoản nào. Hash nhanh còn cho phép tìm thẳng bằng index `UNIQUE`; bcrypt có salt nên không tìm kiểu đó được.
+- **Giới hạn:** ai đọc được bộ nhớ của ứng dụng hoặc hộp thư thì vẫn thấy token.
+- **Hỏi:** "Lưu token bằng bcrypt có an toàn hơn không?" **Đáp:** "Không đáng kể, vì không ai thử hết 2^256 giá trị. Nó chỉ làm mỗi link sai tốn một phần tư giây CPU, thành công cụ tấn công."
+
+### 30.3 Token dùng một lần
+
+- **Là gì, vì sao:** sau lần thành công đầu tiên, token chết, kể cả khi mười request đến cùng lúc.
+- **Ví dụ trong CUN:** một câu `UPDATE ... SET used_at ... WHERE used_at IS NULL` trong [PasswordResetTokens](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/PasswordResetTokens.java). PostgreSQL trả về 1 dòng cho đúng một người.
+- **Giới hạn:** mật khẩu mới không hợp lệ thì link vẫn còn, để người dùng thử lại. Đó là chủ ý.
+- **Hỏi:** "`SELECT` rồi `UPDATE` thì sai ở đâu?" **Đáp:** "Hai request cùng đọc thấy "chưa dùng" trước khi ai kịp ghi. Điều kiện phải nằm trong chính câu ghi, hoặc phải khóa trước khi đọc."
+
+### 30.4 User enumeration
+
+- **Là gì, vì sao:** dò xem một email có tài khoản hay không, qua nội dung, mã lỗi, header hoặc thời gian trả lời.
+- **Ví dụ trong CUN:** yêu cầu đặt lại luôn trả 202. Luồng của request không hỏi database về tài khoản. Test khóa hẳn bảng `user_account` rồi gửi request: vẫn có câu trả lời, nên chắc chắn nó không đọc bảng đó.
+- **Giới hạn:** đăng ký vẫn cho biết email đã có người dùng (409). Bịt lỗ này cần xác minh email (PG-1).
+- **Hỏi:** "Vì sao vượt giới hạn theo tài khoản lại trả 202 mà không phải 429?" **Đáp:** "Vì chỉ tài khoản có thật mới có bộ đếm đó. 429 sẽ nói lộ ra là tài khoản tồn tại. Giới hạn theo IP thì được phép hiện, vì nó không phụ thuộc email."
+
+### 30.5 Background executor và hàng đợi có giới hạn
+
+- **Là gì, vì sao:** giao việc cho vài luồng riêng, việc chờ xếp hàng. Hàng không giới hạn thì khi mail server chậm, nó lớn đến lúc hết bộ nhớ.
+- **Ví dụ trong CUN:** [ResetLinkWorker](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/ResetLinkWorker.java) có 2 luồng và 100 chỗ chờ. Đầy thì bỏ và ghi log. Không dùng `CallerRunsPolicy`, vì khi đó request tự làm việc và thời gian của nó tố cáo tài khoản.
+- **Giới hạn:** ứng dụng tắt là mất hàng chờ. Muốn không mất phải ghi vào bảng (outbox) hoặc dùng message broker; ở đây người dùng chỉ cần bấm lại.
+- **Hỏi:** "Vì sao không dùng `@Async` cho nhanh?" **Đáp:** "Executor mặc định của Spring Boot có hàng đợi không giới hạn và dùng chung cho mọi việc. Ở đây giới hạn là một phần của bảo mật, nên nó phải hiện rõ trong code."
+
+### 30.6 SMTP timeout và Mailpit
+
+- **Là gì, vì sao:** thư viện mail mặc định chờ vô hạn. Một server im lặng giữ luồng mãi mãi.
+- **Ví dụ trong CUN:** ba timeout 5 giây: kết nối, đọc, ghi. [EmailSenderTests](../backend/src/test/java/com/cun/ecommerce/identity/internal/application/EmailSenderTests.java) dùng một server giả biết im lặng, từ chối và hỏng ở bước cuối. Mailpit nhận mọi email khi phát triển và không gửi đi đâu.
+- **Giới hạn:** 5 giây là cho mỗi bước, không phải cả email. Mailpit chứng minh email đến nơi, không chứng minh nhà cung cấp thật sẽ nhận.
+- **Hỏi:** "Gửi lỗi thì có nên thử lại không?" **Đáp:** "Tùy. Lỗi sau khi gửi xong nội dung là mơ hồ: có thể email đã đi. Thử lại có thể gửi hai lần. CUN không thử lại, vì người dùng xin link mới rất dễ."
+
+### 30.7 Ranh giới transaction và thứ tự khóa
+
+- **Là gì, vì sao:** transaction gom những thay đổi phải cùng xảy ra. Khóa luôn lấy theo một thứ tự để hai transaction không chờ nhau vòng tròn.
+- **Ví dụ trong CUN:** [AccountChanges](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/AccountChanges.java) khóa dòng tài khoản trước, rồi mới động tới token, mật khẩu và audit. bcrypt nằm trước transaction, email nằm sau, vì cả hai đều chậm và không được giữ kết nối.
+- **Giới hạn:** giữa commit và gửi email, ứng dụng có thể chết: link tồn tại mà không ai nhận. Vô hại, vì nó tự hết hạn.
+- **Hỏi:** "Vì sao gửi email sau commit?" **Đáp:** "Gửi trước thì có thể rollback, và người dùng cầm một link không tồn tại. Gửi sau thì tệ nhất là thiếu một email."
+
+### 30.8 Advisory lock
+
+- **Là gì, vì sao:** khóa theo một con số do ứng dụng chọn, không gắn với dòng nào. `pg_advisory_xact_lock` tự nhả khi transaction kết thúc.
+- **Ví dụ trong CUN:** hai lệnh cấp admin chạy cùng lúc cho hai tài khoản khác nhau. Câu hỏi là "chưa có admin nào phải không?", tức là hỏi về một dòng không tồn tại, nên không có gì để `FOR UPDATE`.
+- **Giới hạn:** chỉ có tác dụng với code cùng lấy khóa đó. Ai `INSERT` thẳng vào `user_role` thì không bị chặn.
+- **Hỏi:** "Có cách nào khác không?" **Đáp:** "Isolation `SERIALIZABLE`, hoặc một unique index. Index "chỉ một admin" sai về nghiệp vụ, vì sau này được có nhiều admin."
+
+### 30.9 TOCTOU
+
+- **Là gì, vì sao:** time of check to time of use: kiểm tra xong rồi mới dùng, và ở giữa mọi thứ đã đổi.
+- **Ví dụ trong CUN:** token được xem một lần cho rẻ trước bcrypt, rồi kiểm tra lại dưới khóa; chỉ lần sau mới quyết định. Lệnh admin so `security_version` với lúc kiểm tra mật khẩu. [PasswordResetRaceTests](../backend/src/test/java/com/cun/ecommerce/identity/PasswordResetRaceTests.java) dựng đúng khoảng giữa đó.
+- **Giới hạn:** phải nhớ kiểm tra lại đủ mọi điều kiện: trạng thái, thời hạn, đã dùng chưa.
+- **Hỏi:** "Vì sao dùng `clock_timestamp()` thay cho `now()`?" **Đáp:** "`now()` là lúc transaction bắt đầu. Nếu nó chờ khóa lâu, token đã hết hạn mà `now()` vẫn nói là còn."
+
+### 30.10 Vô hiệu phiên
+
+- **Là gì, vì sao:** đổi mật khẩu mà phiên cũ vẫn sống thì kẻ trộm phiên không bị đuổi.
+- **Ví dụ trong CUN:** sau khi đặt lại, mọi phiên cũ nhận 401, kể cả trình duyệt vừa làm việc đó. Dòng session vẫn nằm trong bảng; test thu hồi luôn quyền `DELETE` để chứng minh việc xóa không phải là thứ bảo vệ.
+- **Giới hạn:** request đang chạy dở vẫn xong với quyền cũ.
+- **Hỏi:** "Vì sao không tự đăng nhập sau khi đặt lại?" **Đáp:** "Link nằm trong hộp thư. Bắt đăng nhập lại thì link chỉ đổi được mật khẩu, không tạo ra phiên, và mỗi phiên vẫn chỉ sinh ra ở một chỗ."
+
+### 30.11 Security version
+
+- **Là gì, vì sao:** một số trên tài khoản, tăng mỗi khi quyền cũ phải hết hiệu lực. Phiên nhớ số lúc đăng nhập.
+- **Ví dụ trong CUN:** đặt lại mật khẩu và cấp ADMIN đều tăng nó trong cùng transaction. Lệnh admin dùng nó theo hướng khác: số chưa đổi nghĩa là mật khẩu vừa kiểm tra vẫn đúng.
+- **Giới hạn:** mỗi request phải đọc tài khoản một lần.
+- **Hỏi:** "Vì sao không so `password_hash` cho xong?" **Đáp:** "Khóa tài khoản hoặc đổi role cũng phải kết thúc phiên, mà hash thì không đổi."
+
+### 30.12 Leo thang đặc quyền
+
+- **Là gì, vì sao:** một người có được quyền cao hơn mức được cấp.
+- **Ví dụ trong CUN:** email chưa được xác minh, nên người khác có thể đã đăng ký bằng email của bạn. Nếu lệnh chỉ hỏi email, chính họ thành admin. [FirstAdminCommand](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/FirstAdminCommand.java) cần cả mật khẩu và mã trong hộp thư, xóa các link đặt lại đang mở, và không tồn tại trong ứng dụng web.
+- **Giới hạn:** ai có quyền vào database thì sửa thẳng được. Lệnh này chống nhầm lẫn và chống chiếm tài khoản, không chống người vận hành xấu.
+- **Hỏi:** "Vì sao không để admin mặc định rồi bắt đổi mật khẩu?" **Đáp:** "Vì sẽ có lần không ai đổi. Mật khẩu mặc định nằm trong Git, và Git thì ai cũng đọc được."
+
+### 30.13 Tác nhân trong audit
+
+- **Là gì, vì sao:** mỗi bản ghi phải nói ai làm.
+- **Ví dụ trong CUN:** đặt lại mật khẩu: tác nhân là chính tài khoản, vì người đó đã chứng minh giữ link. Cấp admin: tác nhân là `COMMAND`, không có tài khoản và không có correlation ID, vì không có request nào.
+- **Giới hạn:** `COMMAND` không cho biết người nào ngồi trước terminal. Muốn biết phải xem log của máy chủ.
+- **Hỏi:** "Vì sao không ghi tài khoản được cấp làm tác nhân?" **Đáp:** "Vì nó là đối tượng. Ghi như thế, bản ghi sẽ nói rằng một khách hàng tự cho mình quyền admin."
+
+### 30.14 Secret trên dòng lệnh
+
+- **Là gì, vì sao:** tham số nằm trong lịch sử shell và danh sách tiến trình; biến môi trường nằm trong `docker inspect` và tiến trình con.
+- **Ví dụ trong CUN:** lệnh hỏi qua terminal, không hiện ký tự gõ. Không có terminal thì từ chối, vì khi đó mật khẩu phải đến từ một file hoặc pipe. Từ Java 22, `System.console()` có thể khác `null` cả khi không có terminal; với Java 21 thì chưa.
+- **Giới hạn:** mật khẩu vẫn ở trong bộ nhớ dạng `String` cho tới khi tiến trình kết thúc, sau vài phút. Khi nâng Java phải xem lại điều kiện này; [CommandLineTests](../backend/src/test/java/com/cun/ecommerce/identity/CommandLineTests.java) sẽ đỏ nếu nó hỏng.
+- **Hỏi:** "Vì sao `mysql -pSecret` là thói quen xấu?" **Đáp:** "Mọi người dùng trên máy có thể thấy nó trong `ps`, và shell lưu nó vào file lịch sử."
+
+### Bài học từ lần làm này
+
+- **Image nhỏ hơn thì ít lỗ hổng hơn.** Mailpit bản chính thức có ba lỗ hổng mức HIGH, tất cả nằm trong phần Alpine bao quanh nó. Chỉ giữ file chạy của Mailpit thì hết, và không phải thêm ngoại lệ CVE nào.
+- **Thư viện cũng ghi log.** Ở mức TRACE, thư viện mail in nguyên email, kể cả link. Cố định mức của riêng nó thì người hạ mức log chung để tìm lỗi khác không vô tình làm lộ link.
+- **Test cũ biết điều mới.** Hai test từng dùng `/password-resets` làm ví dụ "địa chỉ chưa mở", và một test cấm chữ "password" trong log lúc khởi động. Cả hai đỏ ngay. Cái đầu sửa ở test, cái sau sửa ở câu log.
+- **Xanh chưa chắc đã kiểm tra.** Bỏ việc kết thúc các link khác sau khi đặt lại, mọi test vẫn xanh: chưa test nào dựng hai link đang mở. Chỉ khi cố ý làm hỏng code mới thấy lỗ hổng đó trong bộ test.
+- **Test cũng có race.** Một test tìm câu "Reset link not sent" trong log và đôi khi bắt nhầm dòng muộn của test trước. Nó phải lọc theo request ID của chính nó, giống như người vận hành tìm log.

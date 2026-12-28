@@ -16,7 +16,7 @@ version, and section "Compatibility" separates what was checked from what only a
 | Flyway | Managed by Boot (12.11) | Accepted | Versioned schema changes. Do not override with 13.x |
 | springdoc-openapi | 3.3.1, only `springdoc-openapi-starter-webmvc-api`, test scope | Accepted | Generates [openapi.json](openapi.json) in a test. Not in the JAR, so there is no documentation page or address that could be public by mistake |
 | Swagger annotations | 3.0.0, `swagger-annotations` | Accepted with springdoc | Descriptions on endpoints and types. The only part in the JAR; contains no logic |
-| Spring Mail | Managed by Boot | Proposed, for the accepted password reset | SMTP is provider-neutral; no vendor library |
+| Spring Mail | Managed by Boot (Angus Mail 2.0.5) | Accepted | SMTP is provider-neutral; no vendor library |
 | Spring Modulith | 2.2.x (2.2.0), only `spring-modulith-core`, test scope | Accepted | Fails the build on cycles or access to module internals. Not managed by Boot; one artifact needs no BOM |
 
 Do not set versions for anything Spring Boot manages. **Not adopted:** Lombok (records and explicit code are better
@@ -62,7 +62,7 @@ instead of forcing an older version.
 
 ## Infrastructure
 
-Docker, Docker Compose and GitHub Actions (Accepted); nginx (required by the brief of M1-11 and by ADR 0003). Mailpit catches email in development (Proposed).
+Docker, Docker Compose and GitHub Actions (Accepted); nginx (required by the brief of M1-11 and by ADR 0003). Mailpit 1.35.1 catches email in development (Accepted, owner, 2026-12-28); only its program, in an image without an operating system.
 
 | Base image | Used for |
 |---|---|

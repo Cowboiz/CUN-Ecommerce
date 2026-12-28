@@ -29,7 +29,7 @@ public final class OpenApiContract {
         for (var header : response.path("headers").propertyNames()) {
             assertThat(answer.headers().getFirst(header)).as(header).isNotBlank();
         }
-        if (answer.status() == 204) {
+        if (answer.status() == 204 || !response.has("content")) {
             assertThat(answer.body()).isNull();
             assertThat(response.has("content")).isFalse();
             return answer;

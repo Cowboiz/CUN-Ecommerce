@@ -42,8 +42,8 @@ jobs:
         run: ./mvnw -B -ntp clean verify
       - name: No test is missing
         run: |
-          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 409
-          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 318
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 471
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 426
 
   frontend:
     name: Frontend
@@ -155,6 +155,9 @@ jobs:
       - name: Frontend image
         if: ${{ !cancelled() }}
         run: bash .github/scripts/scan-vulnerabilities.sh image cun-ci-web busybox,nginx
+      - name: Mailpit image
+        if: ${{ !cancelled() }}
+        run: bash .github/scripts/scan-vulnerabilities.sh image cun-ci-mail github.com/axllent/mailpit,stdlib
       - name: PostgreSQL image
         if: ${{ !cancelled() }}
         run: bash .github/scripts/scan-vulnerabilities.sh image "$DATABASE_IMAGE" busybox,stdlib .github/trivy/postgres-image.yaml

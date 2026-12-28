@@ -58,6 +58,13 @@ class AccountSchemaTests {
             "auth_throttle INSERT",
             "auth_throttle SELECT",
             "auth_throttle UPDATE",
+            "password_reset_token DELETE",
+            "password_reset_token SELECT",
+            // A link never changes its account, hash or end.
+            "password_reset_token.expires_at INSERT",
+            "password_reset_token.token_hash INSERT",
+            "password_reset_token.used_at UPDATE",
+            "password_reset_token.user_id INSERT",
             "spring_session DELETE",
             "spring_session INSERT",
             "spring_session SELECT",
@@ -99,7 +106,7 @@ class AccountSchemaTests {
 
     @AfterEach
     void removeAccounts() {
-        owner.execute("TRUNCATE user_account, user_role");
+        owner.execute("TRUNCATE user_account, user_role, password_reset_token");
     }
 
     @AfterAll
@@ -203,6 +210,35 @@ class AccountSchemaTests {
         assertThat(app.update("DELETE FROM auth_throttle")).isEqualTo(1);
     }
 
+    static Stream<Arguments> brokenLinks() {
+        return Stream.of(
+                Arguments.of("password_reset_token_token_hash_key", AN + ", sha256('a'), now() + interval '1 hour'"),
+                // The token instead of its hash.
+                Arguments.of(
+                        "password_reset_token_token_hash_length",
+                        AN + ", repeat('A', 43)::bytea, now() + interval '1 hour'"),
+                Arguments.of("password_reset_token_expires_later", AN + ", sha256('b'), now()"),
+                Arguments.of(
+                        "password_reset_token_user_id_fkey",
+                        "'0193f0a1-0000-7000-8000-000000000404', sha256('b'), now() + interval '1 hour'"));
+    }
+
+    @ParameterizedTest
+    @MethodSource
+    void brokenLinks(String constraint, String values) {
+        var insert = "INSERT INTO password_reset_token (user_id, token_hash, expires_at) VALUES (";
+        app.update(insert + AN + ", sha256('a'), now() + interval '1 hour')");
+
+        assertThat(catchThrowableOfType(DataAccessException.class, () -> app.update(insert + values + ")")))
+                .hasMessageContaining("\"" + constraint + "\"");
+        asOwner.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            owner.execute("ALTER TABLE password_reset_token DROP CONSTRAINT " + constraint);
+            assertThat(owner.update(insert + values + ")")).isEqualTo(1);
+        });
+        assertThat(app.update("DELETE FROM password_reset_token")).isEqualTo(1);
+    }
+
     @Test
     void longestAllowedValuesAreAccepted() {
         var insert = (String) account("", "email", "repeat('a', 254)").get()[2];
@@ -249,6 +285,14 @@ class AccountSchemaTests {
                 "UPDATE spring_session_attributes SET attribute_bytes = ''",
                 "DELETE FROM spring_session_attributes",
                 "DROP TABLE spring_session_attributes",
+                "UPDATE password_reset_token SET expires_at = now() + interval '1 day'",
+                "UPDATE password_reset_token SET user_id = uuidv7()",
+                "UPDATE password_reset_token SET token_hash = sha256('a')",
+                "INSERT INTO password_reset_token (user_id, token_hash, expires_at, created_at)"
+                        + " VALUES (uuidv7(), sha256('a'), now(), now() - interval '1 day')",
+                "TRUNCATE password_reset_token",
+                "ALTER TABLE password_reset_token DROP CONSTRAINT password_reset_token_user_id_fkey",
+                "DROP TABLE password_reset_token",
                 // ID-19
                 "UPDATE audit_log SET actor_id = NULL",
                 "UPDATE audit_log SET created_at = now()",
@@ -311,12 +355,12 @@ class AccountSchemaTests {
     /** From the state of M2-02, with data. Then the application of M2-02 again, which does not know V4. */
     @Test
     void databaseOfRegistrationCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) throws Exception {
-        owner.execute("DROP TABLE spring_session, spring_session_attributes, audit_log");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5')");
+        owner.execute("DROP TABLE spring_session, spring_session_attributes, audit_log, password_reset_token");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5', '6')");
         app.update("INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)");
         var before = owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id");
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
 
         assertThat(owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id"))
                 .isEqualTo(before);
@@ -324,24 +368,46 @@ class AccountSchemaTests {
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
-        assertThatCode(() -> startOlder(older, "[123]", 5)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[123]", 6)).doesNotThrowAnyException();
     }
 
     /** From the state of M2-03, with somebody logged in. Then the migrations of M2-03 again, which do not know V5. */
     @Test
     void databaseOfLoginCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
-        owner.execute("DROP TABLE audit_log");
-        owner.update("DELETE FROM flyway_schema_history WHERE version = '5'");
+        owner.execute("DROP TABLE audit_log, password_reset_token");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('5', '6')");
         app.update("INSERT INTO spring_session VALUES (uuidv7(), uuidv7(), 1, 1, 1, 1, NULL)");
         var before = List.of(content("user_account"), content("user_role"), content("spring_session"));
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
 
         assertThat(List.of(content("user_account"), content("user_role"), content("spring_session")))
                 .isEqualTo(before);
         assertThat(app.update("DELETE FROM spring_session")).isEqualTo(1);
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
-        assertThatCode(() -> startOlder(older, "[1234]", 5)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[1234]", 6)).doesNotThrowAnyException();
+    }
+
+    /** From the state of M2-04, with an entry in the audit log. Then the migrations of M2-04 again, which do not know V6. */
+    @Test
+    void databaseOfAuditCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
+        owner.execute("DROP TABLE password_reset_token");
+        owner.update("DELETE FROM flyway_schema_history WHERE version = '6'");
+        app.update("INSERT INTO audit_log (actor_type, action, target_type, target_id, details)"
+                + " VALUES ('COMMAND', 'PASSWORD_RESET', 'ACCOUNT', " + AN + ", '{}')");
+        try {
+            var before = List.of(content("user_account"), content("user_role"), content("audit_log"));
+
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+
+            assertThat(List.of(content("user_account"), content("user_role"), content("audit_log")))
+                    .isEqualTo(before);
+            assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
+            assertThatCode(() -> startOlder(older, "[12345]", 6)).doesNotThrowAnyException();
+        } finally {
+            owner.execute("TRUNCATE audit_log");
+        }
     }
 
     private List<Map<String, Object>> content(String table) {

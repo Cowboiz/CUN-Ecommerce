@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.LoggableException;
 import com.cun.ecommerce.common.RequestIdFilter;
 import com.cun.ecommerce.identity.internal.application.AccountDetails;
 import com.cun.ecommerce.identity.internal.application.IdentityProperties;
@@ -12,6 +13,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContext;
@@ -33,6 +37,8 @@ class AccountSession implements SecurityContextRepository {
     static final String SECURITY_VERSION = "securityVersion";
     /** Milliseconds since 1970. */
     static final String LOGIN_TIME = "loginTime";
+
+    private static final Logger log = LoggerFactory.getLogger(AccountSession.class);
 
     private final LoginService logins;
     private final CsrfTokens csrfTokens;
@@ -84,7 +90,12 @@ class AccountSession implements SecurityContextRepository {
             // Useless from now on. Deleting it is only cleaning: the values above are what ends a session.
             // Not with invalidate(), which also deletes the cookie: if this answer arrives after another login, the
             // browser would lose its new session.
-            stored.deleteById(session.getId());
+            try {
+                stored.deleteById(session.getId());
+            } catch (DataAccessException error) {
+                // Still nobody is logged in.
+                log.warn("An ended session was not deleted", LoggableException.of(error));
+            }
             return context;
         }
         RequestIdFilter.logAccount(account.get().id());

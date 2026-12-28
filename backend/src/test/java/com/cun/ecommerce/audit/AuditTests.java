@@ -82,7 +82,7 @@ class AuditTests {
     @AfterEach
     void cleanUp() {
         MDC.clear();
-        owner.execute("TRUNCATE audit_log, user_account, user_role");
+        owner.execute("TRUNCATE audit_log, user_account, user_role, password_reset_token");
     }
 
     @AfterAll

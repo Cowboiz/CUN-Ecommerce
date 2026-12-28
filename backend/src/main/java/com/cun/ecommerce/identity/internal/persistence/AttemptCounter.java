@@ -119,6 +119,14 @@ public class AttemptCounter {
                 .update();
     }
 
+    /** Deletes the counter, whichever window it counts. */
+    public void delete(String scope, byte[] keyHash) {
+        sql.sql("DELETE FROM auth_throttle WHERE scope = :scope AND key_hash = :key")
+                .param("scope", scope)
+                .param("key", keyHash)
+                .update();
+    }
+
     /** Deletes at most the given number of ended windows and returns how many. Leaves out rows that are in use right now. */
     public int deleteEnded(String scope, Duration window, int atMost) {
         return sql.sql("""
