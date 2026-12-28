@@ -53,7 +53,8 @@ class UserAccountRepositoryTests {
     /** The application may not delete accounts, so the owner of the tables does it. */
     @AfterEach
     void removeAccounts() {
-        new JdbcTemplate(flyway.getConfiguration().getDataSource()).execute("TRUNCATE user_account, user_role");
+        new JdbcTemplate(flyway.getConfiguration().getDataSource())
+                .execute("TRUNCATE user_account, user_role, password_reset_token");
     }
 
     @AfterAll

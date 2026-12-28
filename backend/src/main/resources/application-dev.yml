@@ -3,6 +3,16 @@
 spring:
   config:
     import: optional:file:../infrastructure/.env.backend[.properties]
+  # Mailpit from infrastructure/mail.yaml. It shows every email at http://localhost:8025 and delivers none.
+  mail:
+    host: localhost
+    port: ${CUN_SMTP_PORT:1025}
+cun:
+  identity:
+    email:
+      from: CUN <no-reply@cun.test>
+      # The development server of the frontend.
+      site: http://localhost:5173
 # Only this computer can connect. In a container the backend must listen on all addresses, so this is not in application.yml.
 server:
   address: localhost

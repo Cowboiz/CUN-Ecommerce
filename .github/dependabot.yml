@@ -62,7 +62,7 @@ updates:
       prefix: "ci"
 
   - package-ecosystem: docker
-    directories: [/backend, /frontend]
+    directories: [/backend, /frontend, /infrastructure/mailpit]
     schedule:
       interval: weekly
       day: monday

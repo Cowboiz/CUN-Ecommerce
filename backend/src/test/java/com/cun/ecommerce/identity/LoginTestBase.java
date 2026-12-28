@@ -83,7 +83,8 @@ abstract class LoginTestBase {
     }
 
     private static void empty(JdbcTemplate owner) {
-        owner.execute("TRUNCATE user_account, user_role, auth_throttle, spring_session, spring_session_attributes");
+        owner.execute(
+                "TRUNCATE user_account, user_role, password_reset_token, auth_throttle, spring_session, spring_session_attributes");
     }
 
     static String hash(String password) {

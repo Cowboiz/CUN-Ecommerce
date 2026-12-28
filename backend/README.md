@@ -1,6 +1,6 @@
 # CUN Backend
 
-Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check, registers customers, logs them in and out, and denies everything else.
+Spring Boot application. At this stage it connects to PostgreSQL, runs the migrations, answers a health check, registers customers, logs them in and out, sends links for a new password, and denies everything else.
 
 ## Commands
 
@@ -86,6 +86,35 @@ Invoke-WebRequest http://localhost:8080/api/v1/auth/logout -Method Post -WebSess
 | `server.servlet.session.cookie.secure`, `.name` | `true`, `__Host-CUN_SESSION` | Plain HTTP needs the profile `local-http`, which `dev` includes |
 
 Rules and reasons: [M2_PLAN.md](../docs/M2_PLAN.md#4-sessions-and-authorization).
+
+## Password reset
+
+Start Mailpit together with the database ([infrastructure](../infrastructure/README.md#emails)); it shows the email at <http://localhost:8025>. Continue in the same window, with a new `$token` as above:
+
+```powershell
+Invoke-WebRequest http://localhost:8080/api/v1/auth/password-reset-requests -Method Post -WebSession $guest -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType application/json -Body '{"email":"an@example.com"}'
+```
+
+The answer is 202 for every address. If no email comes, the log says why. Copy the part after `#token=` from the link; its page comes in M2-08:
+
+```powershell
+$link = Read-Host 'Token'
+```
+
+```powershell
+Invoke-WebRequest http://localhost:8080/api/v1/auth/password-resets -Method Post -WebSession $guest -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType application/json -Body (@{ token = $link; newPassword = 'seven-green-umbrellas' } | ConvertTo-Json)
+```
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CUN_SMTP_HOST`, `CUN_SMTP_PORT` | empty, `587`; `dev`: Mailpit | Mail server. Each step may take 5 seconds |
+| `CUN_MAIL_FROM` | empty | Sender |
+| `CUN_SITE_URL` | empty; `dev`: the Vite address | Start of every link: HTTPS, or HTTP on this computer |
+| `cun.identity.password-reset.requests-per-address` | `10` in `1h` | Over it: 429 |
+| `cun.identity.password-reset.requests-per-account` | `3` in `1h` | Over it: no email, and nobody is told |
+
+Without these settings the application starts with a warning and sends nothing. Login at a mail server and TLS are not set up; that comes with a real provider (OQ-13).
+Rules and reasons: [M2_PLAN.md](../docs/M2_PLAN.md#password-reset). The first admin: [infrastructure](../infrastructure/README.md#first-admin).
 
 ## API document
 

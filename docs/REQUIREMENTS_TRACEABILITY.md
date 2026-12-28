@@ -10,7 +10,7 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 | FR-ID-02 | identity | M2 | Login changes the session ID; after logout the old session returns 401. Backend implemented in M2-03 (`LoginTests`, `SessionTests`, `FailedLoginLimitTests`); screen in M2-08 |
 | FR-ID-03 | identity | M2 | Changing the password requires the current one and ends the user's other sessions |
 | FR-ID-04 | identity | M2 | At most one default address; another user's address returns 404 |
-| FR-ID-05 | identity | M2 | Same response and similar timing for known and unknown emails; a link works once, expires, and ends all sessions when used; the database holds no usable token |
+| FR-ID-05 | identity | M2 | Same response and similar timing for known and unknown emails; a link works once, expires, and ends all sessions when used; the database holds no usable token. Backend implemented in M2-05 (`PasswordResetTests`, `PasswordResetRaceTests`, `PasswordResetPrivacyTests`); screens in M2-08 |
 | FR-SEL-01 | seller | M3 | A second application is refused with 409 while one is pending or a shop exists |
 | FR-SEL-02 | seller | M3 | Only Admin may decide; approval grants Seller; invalid transitions return 409; after suspension the seller's next request to any seller operation returns 403 `SHOP_SUSPENDED` |
 | FR-SEL-03 | seller | M3 | Active shop returns 200; pending or suspended shop returns 404 |
@@ -49,7 +49,7 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 | FR-ADM-02 | catalog | M3 (cart check in M4, checkout in M5) | A suspended product disappears at once and cannot be bought, even if already in a cart; reinstating follows BR-20 (MS-01 to MS-03) |
 | FR-ADM-03 | order, payment | M7 | A refund can be completed once and records who completed it |
 | FR-ADM-04 | order | M7 | Only Admin; the change is audited; it applies to new orders only |
-| FR-ADM-05 | audit | M7 (recording from M2) | Each action listed in SECURITY section 5 creates one entry with actor, target and time; entries cannot be edited through the application. Recording implemented in M2-04 (`AuditTests`), the first real action in M2-05 |
+| FR-ADM-05 | audit | M7 (recording from M2) | Each action listed in SECURITY section 5 creates one entry with actor, target and time; entries cannot be edited through the application. Recording implemented in M2-04 (`AuditTests`), the first real actions in M2-05 (`PasswordResetTests`, `FirstAdminCommandTests`) |
 
 Non-functional requirements: NFR-01 M5–M6; NFR-02 M8; NFR-03 every milestone; NFR-04 and NFR-05 every
 UI milestone and M8; NFR-06 M1; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.

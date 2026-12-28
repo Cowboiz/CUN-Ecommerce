@@ -108,8 +108,8 @@ or a database.
 | | Modules |
 |---|---|
 | Designed (table above) | 11: 9 business, `common`, `config` |
-| Exist in code | 4: `common`, `config`, since M2-01 `identity`, which has only `internal` types and no public API yet, and since M2-04 `audit` with [AuditApi](../backend/src/main/java/com/cun/ecommerce/audit/AuditApi.java). Three dependencies: `config`, `identity` and `audit` → `common`. `identity` → `audit` comes with the first audited action (M2-05) |
-| Rules proven in production code | Those 4. Nothing uses `identity` or `audit` yet; for calls between business modules only small examples in the test sources prove that violations are found |
+| Exist in code | 4: `common`, `config`, since M2-01 `identity`, which has only `internal` types and no public API yet, and since M2-04 `audit` with [AuditApi](../backend/src/main/java/com/cun/ecommerce/audit/AuditApi.java). Four dependencies: `config`, `identity` and `audit` → `common`, and since M2-05 `identity` → `audit`, the first call between two business modules |
+| Rules proven in production code | Those 4, with the one call from `identity` to `AuditApi`. Small examples in the test sources prove that violations are found |
 
 | Refused | Found by |
 |---|---|
@@ -171,7 +171,8 @@ no call is needed at checkout. The line between local transactions and VNPay is 
 | Health and metrics | Actuator liveness and readiness; metrics reachable only from inside the network |
 | Time | Injected `Clock`, stored in UTC, displayed in Asia/Ho_Chi_Minh |
 | Scheduling | `@Scheduled` jobs for payment expiry and recovery; safe to run twice because rows are locked and states rechecked |
-| Email | Sent after commit, outside the request thread, through SMTP. A lost message is acceptable because the user can ask again |
+| Email | Sent after commit, outside the request thread, through SMTP with 5 seconds for each step. Two threads and a line of 100 that belong to this work only; a full line loses the message. When the application stops, the line is dropped at once and started emails get 5 seconds. A lost message is acceptable because the user can ask again |
+| Commands for the operator | The same JAR with `--cun.command=...`, without web server; ends with an exit code. A command is not a bean of the web application. Unknown names are refused |
 | Product visibility | One predicate inside `catalog`, applied by every public read and by `CatalogApi` for cart and checkout ([PRODUCT_MODERATION.md](PRODUCT_MODERATION.md)) |
 | Audit | Written through the `audit` API in the same transaction as the action, so neither exists without the other |
 

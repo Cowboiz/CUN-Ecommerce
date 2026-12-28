@@ -1,4 +1,4 @@
-# Included by compose.yaml together with database.yaml. Do not start this file directly.
+# Included by compose.yaml together with database.yaml and mail.yaml. Do not start this file directly.
 x-application: &application
   # As the database: does not start together with Docker Desktop. A wrong setting stops the container instead of repeating it.
   restart: "no"
@@ -22,13 +22,19 @@ services:
       # Takes the address of the client from nginx, for the limits per address. Safe only because nothing else can reach the
       # backend and nginx replaces these headers.
       SERVER_FORWARD_HEADERS_STRATEGY: native
+      # Mailpit (mail.yaml). It delivers nothing.
+      CUN_SMTP_HOST: mail
+      CUN_SMTP_PORT: 1025
+      CUN_MAIL_FROM: CUN <no-reply@cun.test>
+      # Links in emails lead here.
+      CUN_SITE_URL: "http://localhost:${CUN_WEB_PORT:-8088}"
     # Not the administrator password.
     secrets:
       - source: db_migration_password
         target: CUN_DB_MIGRATION_PASSWORD
       - source: db_app_password
         target: CUN_DB_APP_PASSWORD
-    networks: [data, web]
+    networks: [data, mail, web]
     # No "ports": only nginx can reach it.
     depends_on:
       db:
@@ -47,7 +53,7 @@ services:
     ports:
       # Reachable from this computer only.
       - "127.0.0.1:${CUN_WEB_PORT:-8088}:8080"
-    # Cannot reach the database.
+    # Cannot reach the database or the emails.
     networks: [web]
     # Only the order. The page also works while the backend is not ready.
     depends_on: [backend]

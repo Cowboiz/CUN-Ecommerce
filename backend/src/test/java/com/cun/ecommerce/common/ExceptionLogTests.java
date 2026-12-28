@@ -34,10 +34,13 @@ class ExceptionLogTests {
     int port;
 
     ApiClient api;
+    int before;
 
+    /** The first class that needs this application also starts it. Warnings of the start are not about a request. */
     @BeforeEach
-    void connect() {
+    void connect(CapturedOutput output) {
         api = new ApiClient(port);
+        before = output.getAll().length();
     }
 
     @ParameterizedTest
@@ -123,7 +126,7 @@ class ExceptionLogTests {
         assertThat(problems(output)).isEmpty();
     }
 
-    private static void assertSafeAndUseful(CapturedOutput output) {
+    private void assertSafeAndUseful(CapturedOutput output) {
         assertThat(output).doesNotContain(ErrorEndpoints.SECRET, "SELECT", "Key (email)");
         assertThat(problems(output)).singleElement().asString().contains(" ERROR ", "[" + ID + "]", "Request failed");
         assertThat(output)
@@ -138,8 +141,9 @@ class ExceptionLogTests {
                         "at com.cun.fixture.ErrorEndpoints.failure(ErrorEndpoints.java:");
     }
 
-    private static List<String> problems(CapturedOutput output) {
+    private List<String> problems(CapturedOutput output) {
         return output.getAll()
+                .substring(before)
                 .lines()
                 .filter(line -> line.matches("\\d{4}-\\S+ +(WARN|ERROR) .*"))
                 .toList();

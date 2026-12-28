@@ -114,7 +114,7 @@ body returns the existing order with 200; the same key with another body returns
 Access: Public, User (any logged-in account), Seller (own shop, which must be active: otherwise 403 `SHOP_SUSPENDED`), Admin.
 
 ### M2 — Identity
-The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented: registration, login, logout and `/auth/me`, with `EMAIL_TAKEN` (409), `RATE_LIMITED` (429), `INVALID_CREDENTIALS` (401) and `ACCOUNT_LOCKED` (403). The rest is Proposed. Exact types: [openapi.json](openapi.json).
+The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented: registration, login, logout, `/auth/me` and password reset, with `EMAIL_TAKEN` (409), `RATE_LIMITED` (429), `INVALID_CREDENTIALS` (401) `ACCOUNT_LOCKED` (403) and `RESET_LINK_INVALID` (400). The rest is Proposed. Exact types: [openapi.json](openapi.json).
 
 Registration answers with 201 and the `User`, **without `Location`** (revised by the owner on 2026-12-26): `/auth/me` belongs to whoever is logged in and does not name the new account, and there is no public address for one account. It creates no session.
 
@@ -226,7 +226,25 @@ Content-Type: application/json
 { "email": "someone@example.com" }
 ```
 
-`202 Accepted` with no body, whether or not the account exists.
+`202 Accepted` with no body, whether or not the account exists, is locked or has had enough emails, and also when the email cannot be sent. `429` depends only on the network address of the client.
+
+### Use a reset link
+
+```http
+POST /api/v1/auth/password-resets
+Content-Type: application/json
+
+{ "token": "<43 characters from the link>", "newPassword": "violet-kettle-on-a-boat" }
+```
+
+`204 No Content`. Nobody is logged in, and all sessions of the account end, also the one of this browser. The rules for the password are those of the registration.
+
+| 400 code | Meaning | The link afterwards |
+|---|---|---|
+| `RESET_LINK_INVALID` | Wrong, used, expired or replaced link, or a locked account. The answer does not say which | Useless; ask for a new one |
+| `VALIDATION_FAILED` with the field `newPassword` | The password breaks a rule | Still works |
+
+The page of the link reads the token from the part after `#` and removes it from the address at once.
 
 ### Checkout
 

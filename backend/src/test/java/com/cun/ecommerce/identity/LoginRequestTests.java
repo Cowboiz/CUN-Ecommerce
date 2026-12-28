@@ -155,7 +155,7 @@ class LoginRequestTests {
                 PATH + "/x",
                 "/api/v1/auth/Login",
                 "/api/v1/auth/logout/x",
-                "/api/v1/auth/password-resets",
+                "/api/v1/auth/password-resets/x",
                 "/login",
                 "/logout")) {
             assertThat(api.post(path, "{}", "Content-Type", "application/json").status())

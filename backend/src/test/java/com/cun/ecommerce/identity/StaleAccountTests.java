@@ -95,7 +95,7 @@ class StaleAccountTests {
 
     @AfterEach
     void removeAccounts() {
-        owner.execute("TRUNCATE user_account, user_role");
+        owner.execute("TRUNCATE user_account, user_role, password_reset_token");
     }
 
     @AfterAll

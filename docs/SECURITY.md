@@ -1,7 +1,7 @@
 # Security Architecture
 
 Status: session-based approach **Accepted** on 2026-12-24. What exists is in
-[section 6](#6-implemented-baseline): registration, login, logout and sessions. Rules for roles, password change and reset are not implemented.
+[section 6](#6-implemented-baseline): registration, login, logout, sessions, rules for roles, audit, password reset and the command for the first admin. Password change is not implemented.
 
 ## 1. Authentication
 
@@ -67,9 +67,8 @@ Two separate questions, both answered on the server:
 | Edit a seller's product content or stock | | | ✓ own shop | |
 
 A suspended seller loses **every** seller operation. The shop's status is read on each request instead of being trusted from
-the session, so suspension works immediately. The user can still buy as a customer. An admin finishes open orders (BR-03). The first admin is created by a one-time
-command using environment variables, never by a default password in code.
-**Revision proposed, not approved:** no environment variables, but an interactive command with two proofs of ownership ([M2_PLAN.md](M2_PLAN.md#first-admin)).
+the session, so suspension works immediately. The user can still buy as a customer. An admin finishes open orders (BR-03).
+The first admin is made by an interactive command with two proofs of ownership, password and mailbox ([M2_PLAN.md](M2_PLAN.md#first-admin); owner, 2026-12-28). There is no default password, no secret in an environment variable and no address on the web for it.
 
 ## 3. Threats and controls
 
@@ -124,7 +123,7 @@ Since M1-03 the filter chain denies every request that is not listed in [Securit
 
 | Now | Later |
 |---|---|
-| Open to everybody: `GET /api/actuator/health` (only the status), `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | Public pages of the shop (M3) |
+| Open to everybody: `GET /api/actuator/health` (only the status), `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/password-reset-requests`, `POST /api/v1/auth/password-resets` | Public pages of the shop (M3) |
 | With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | — |
 | Rules for customer, seller and admin exist and are tested (M2-04), but no endpoint needs one yet | With each endpoint, first in M3 |
 | Everything else is denied: 401 for a guest, 403 with a login | Stays |
@@ -191,6 +190,18 @@ Since M2-03, for login and sessions ([design](M2_PLAN.md#4-sessions-and-authoriz
 - **Logs** name the account by its ID, taken from the verified login or the found account, never from the client. A failed login with an unknown address is logged without the address. Password, email, hash, session ID and CSRF token are in no log and no error answer ([LoginPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/LoginPrivacyTests.java), `test-stack.ps1`).
 - **Error pages do not touch the session** (`spring.session.servlet.filter-dispatcher-types`). Otherwise a failed database would fail again there, and the client would get half an answer.
 - **Limits of this protection.** Spring Session stores the session ID as plain text, so whoever can read the database can take over open sessions. A guest's CSRF token is tied to nothing: whoever can write cookies for the domain, for example from another host of it, could make a guest register or log in. A late answer to a logout removes the cookie of a newer session ([order for the client](M2_PLAN.md#csrf-for-the-client)). Whoever copies a cookie can use it until the session ends; HTTPS (M9), `HttpOnly` and the time limits reduce this. Requests that are already running finish with their old rights. There is no list of open sessions for the user.
+
+Since M2-05, for password reset and the first admin ([design](M2_PLAN.md#password-reset)):
+
+- **The request says nothing.** Its thread counts the network address, puts the email address into a line and answers 202. Only [ResetLinkWorker](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/ResetLinkWorker.java) looks for the account, on two threads of its own. A full line loses the request; it never runs on the thread of the request, whose time would show it.
+- **The database has only the SHA-256 of a token**, so a copy of it opens no account. The token itself is in the memory of one thread and in the email.
+- **A token is checked twice:** cheaply before bcrypt, and again under the lock of the account together with the status. The second check decides. One transaction changes the password, raises `security_version`, ends all other links and writes the audit entry.
+- **Sessions end through the version**, not by deleting rows. Not even the browser that did the reset is logged in afterwards.
+- **The link has the address from `CUN_SITE_URL`.** The start fails for anything but HTTPS or this computer. No header of a client changes it.
+- **Emails in logs.** Mail errors quote the recipient, so only class, stack frames and codes are logged ([LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java)). The mail library prints whole emails at a lower level; its level is fixed ([PasswordResetPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/PasswordResetPrivacyTests.java) shows both cases).
+- **First admin.** Refuses without a terminal, because a file or a pipe would keep the password. Password, code and email address are not in its output, its arguments or its log. The code is in memory only, 8 digits, 10 minutes, 3 mistakes together with the password. A lock in the database lets only one of two commands succeed. The new role ends all sessions and open links of the account.
+- **Mailpit shows every email to whoever opens its page.** It listens on this computer only, answers no foreign host name and no foreign page, and is not for a server.
+- **Limits of this protection.** Whoever reads the mailbox can take the account, also that of the admin (PG-2). The email travels without encryption between backend and Mailpit; for a real provider TLS and login must be decided with OQ-13. An attacker can cause three emails per hour to one address and so also use up its limit.
 
 Since M1-04, for the database:
 

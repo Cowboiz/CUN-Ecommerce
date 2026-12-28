@@ -3,9 +3,11 @@ package com.cun.ecommerce.identity.internal.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.cun.ecommerce.identity.internal.application.IdentityProperties.Email;
 import com.cun.ecommerce.identity.internal.application.IdentityProperties.FailedLogins;
 import com.cun.ecommerce.identity.internal.application.IdentityProperties.Limit;
 import com.cun.ecommerce.identity.internal.application.IdentityProperties.PasswordHashing;
+import com.cun.ecommerce.identity.internal.application.IdentityProperties.PasswordReset;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,10 +57,18 @@ class RegistrationLimitTests {
         var limit = new Limit(10, hour);
         var logins = new FailedLogins(limit, limit, limit);
         var hashing = new PasswordHashing(1, hour);
-        assertThatThrownBy(() -> new IdentityProperties(null, logins, hashing, hour))
+        var reset = new PasswordReset(limit, limit);
+        var email = new Email("", "");
+        assertThatThrownBy(() -> new IdentityProperties(null, logins, hashing, reset, email, hour))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IdentityProperties(limit, null, hashing, hour))
+        assertThatThrownBy(() -> new IdentityProperties(limit, null, hashing, reset, email, hour))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IdentityProperties(limit, logins, hashing, null, email, hour))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IdentityProperties(limit, logins, hashing, reset, null, hour))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PasswordReset(null, limit)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PasswordReset(limit, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> settings(null, hour)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> settings(hashing, null)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> settings(hashing, Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
@@ -83,6 +93,12 @@ class RegistrationLimitTests {
 
     static IdentityProperties settings(PasswordHashing hashing, Duration sessionMaxAge) {
         var limit = new Limit(10, Duration.ofHours(1));
-        return new IdentityProperties(limit, new FailedLogins(limit, limit, limit), hashing, sessionMaxAge);
+        return new IdentityProperties(
+                limit,
+                new FailedLogins(limit, limit, limit),
+                hashing,
+                new PasswordReset(limit, limit),
+                new Email("", ""),
+                sessionMaxAge);
     }
 }

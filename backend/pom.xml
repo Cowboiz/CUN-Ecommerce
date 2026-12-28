@@ -61,6 +61,11 @@
       <artifactId>spring-boot-starter-session-jdbc</artifactId>
     </dependency>
     <dependency>
+      <!-- Sends through SMTP, so no library of a provider is needed. -->
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-mail</artifactId>
+    </dependency>
+    <dependency>
       <groupId>org.flywaydb</groupId>
       <artifactId>flyway-database-postgresql</artifactId>
       <scope>runtime</scope>

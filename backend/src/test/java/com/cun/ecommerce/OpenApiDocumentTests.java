@@ -182,7 +182,12 @@ class OpenApiDocumentTests {
         // Nothing appears here by accident.
         assertThat(document.path("paths").propertyNames())
                 .containsExactlyInAnyOrder(
-                        "/api/v1/auth/register", "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me");
+                        "/api/v1/auth/register",
+                        "/api/v1/auth/login",
+                        "/api/v1/auth/logout",
+                        "/api/v1/auth/me",
+                        "/api/v1/auth/password-reset-requests",
+                        "/api/v1/auth/password-resets");
 
         var register = document.at("/paths/~1api~1v1~1auth~1register/post");
         assertThat(register.path("responses").propertyNames())
@@ -228,6 +233,28 @@ class OpenApiDocumentTests {
         assertThat(me.path("responses").propertyNames()).containsExactlyInAnyOrder("200", "401", "406", "500");
         assertThat(me.has("parameters")).isFalse();
         assertThat(me.at("/security/0/session").isArray()).isTrue();
+    }
+
+    @Test
+    void documentDescribesPasswordReset() throws Exception {
+        var document = JsonMapper.shared().readTree(generate());
+        var request = document.at("/paths/~1api~1v1~1auth~1password-reset-requests/post");
+        assertThat(request.path("responses").propertyNames())
+                .containsExactlyInAnyOrder("202", "400", "403", "406", "413", "415", "429", "500");
+        assertThat(request.at("/responses/202").has("content")).isFalse();
+        assertThat(request.at("/responses/429/headers").propertyNames()).contains("Retry-After");
+
+        var reset = document.at("/paths/~1api~1v1~1auth~1password-resets/post");
+        assertThat(reset.path("responses").propertyNames())
+                .containsExactlyInAnyOrder("204", "400", "403", "406", "413", "415", "429", "500");
+        assertThat(reset.at("/responses/400/description").asString()).contains("RESET_LINK_INVALID");
+        assertThat(reset.at("/parameters/0/name").asString()).isEqualTo("X-XSRF-TOKEN");
+        assertThat(request.has("security") || reset.has("security")).isFalse();
+
+        var body = document.at("/components/schemas/NewPasswordRequest");
+        assertThat(body.path("properties").propertyNames()).containsExactlyInAnyOrder("token", "newPassword");
+        assertThat(body.at("/properties/token/writeOnly").asBoolean()).isTrue();
+        assertThat(body.at("/properties/newPassword/writeOnly").asBoolean()).isTrue();
     }
 
     private String generate() throws Exception {

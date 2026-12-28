@@ -24,6 +24,7 @@ class DevelopmentProfileTests {
                 CUN_DB_MIGRATION_PASSWORD=inventedMigration
                 CUN_DB_APP_PASSWORD=inventedApp
                 CUN_DB_PORT=1
+                CUN_SMTP_PORT=2525
                 """);
 
         assertThat(SeparateProcess.outputOf(Reader.class, Files.createDirectory(root.resolve("backend"))))
@@ -34,7 +35,8 @@ class DevelopmentProfileTests {
                         "DATASOURCE inventedApp",
                         "FLYWAY inventedMigration",
                         "ADDRESS localhost",
-                        "COOKIE CUN_SESSION false")
+                        "COOKIE CUN_SESSION false",
+                        "MAIL localhost 2525")
                 .doesNotContain("CUN_DB_ADMIN_PASSWORD", "inventedAdmin");
     }
 
@@ -58,6 +60,8 @@ class DevelopmentProfileTests {
                 System.out.println("DATASOURCE " + environment.getProperty("spring.datasource.password"));
                 System.out.println("FLYWAY " + environment.getProperty("spring.flyway.password"));
                 System.out.println("ADDRESS " + environment.getProperty("server.address"));
+                System.out.println("MAIL " + environment.getProperty("spring.mail.host") + " "
+                        + environment.getProperty("spring.mail.port"));
                 System.out.println("COOKIE " + environment.getProperty("server.servlet.session.cookie.name") + " "
                         + environment.getProperty("server.servlet.session.cookie.secure"));
             }

@@ -2,7 +2,7 @@
 
 Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
 milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), since M2-01 the tables `user_account` and `user_role`
-([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), and since M2-04 [`audit_log`](#audit_log). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
+([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), since M2-04 [`audit_log`](#audit_log), and since M2-05 [`password_reset_token`](#password_reset_token). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
 ## 1. Conventions
 
@@ -84,7 +84,7 @@ Implemented by [V3](../backend/src/main/resources/db/migration/V3__create_auth_t
 
 | Column | Rule in the database |
 |---|---|
-| `scope` | What is limited, 1 to 40 characters: `REGISTRATION_ADDRESS`, `LOGIN_ADDRESS`, `LOGIN_ACCOUNT`, `LOGIN_ACCOUNT_AND_ADDRESS` |
+| `scope` | What is limited, 1 to 40 characters: `REGISTRATION_ADDRESS`, `LOGIN_ADDRESS`, `LOGIN_ACCOUNT`, `LOGIN_ACCOUNT_AND_ADDRESS`, `RESET_ADDRESS`, `RESET_ACCOUNT` |
 | `key_hash` | SHA-256 of the network address, the normalised email, or both; exactly 32 bytes. A pseudonym: somebody with the table could try all IPv4 addresses |
 | `window_start` | Time of the first attempt |
 | `attempts` | Positive |
@@ -121,6 +121,23 @@ Implemented by [V5](../backend/src/main/resources/db/migration/V5__create_audit_
 - Rights of `cun_app`: SELECT, and INSERT only on the columns that it may set.
 - Never an email address, name, phone number, IP address or text from a request ([SECURITY.md](SECURITY.md#5-security-logging)).
 - Rollback: the application of M2-03 starts on this database and ignores the table ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Never drop it once it has real entries.
+
+### `password_reset_token`
+
+Implemented by [V6](../backend/src/main/resources/db/migration/V6__create_password_reset_token.sql). Only [PasswordResetTokens](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/PasswordResetTokens.java) uses it.
+
+| Column | Rule in the database |
+|---|---|
+| `user_id` | The account. Foreign key |
+| `token_hash` | SHA-256 of the token, exactly 32 bytes, unique. Not a password hash: 256 random bits cannot be guessed, so slowness would add nothing |
+| `expires_at` | After `created_at`. The application sets 30 minutes, with the clock of the database |
+| `used_at` | Empty until somebody uses the link |
+
+- An account has at most one open link. The lock of its row in `user_account` guarantees this, not an index: every change of links takes that lock first.
+- `used_at` and the last comparison with `expires_at` use `clock_timestamp()`. `now()` is the start of the transaction, before it waited for the lock.
+- Rights of `cun_app`: SELECT, INSERT on three columns, UPDATE only on `used_at`, DELETE. So a stored token can never be exchanged or made longer.
+- An hourly job deletes expired rows, used or not.
+- Rollback: the application of M2-04 starts on this database and ignores the table ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping it only ends open links.
 
 ### Registration
 
@@ -161,7 +178,7 @@ Unique constraints already create indexes. In addition:
 | `seller_order (shop_id, status, created_at desc)` | Seller order list |
 | `payment (expires_at)` where status is PENDING | Expiry job |
 | `payment_attempt (created_at)` where CREATED | Recovery job |
-| `password_reset_token (user_id, created_at)` | Limits per account |
+| `password_reset_token (user_id)` | Ending all links of an account |
 | `audit_log (created_at)`, `audit_log (target_type, target_id)` | Audit search |
 | `stock_movement (variant_id, created_at)` | Stock history |
 | Foreign keys that are joined and not covered above | Joins and deletes |
@@ -190,7 +207,8 @@ Isolation level: PostgreSQL's default, READ COMMITTED, plus explicit protection 
 | Two edits of one product | Optimistic locking through `version` |
 | Content changes during a review | Conditional update on the reviewed `content_revision` ([PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#5-concurrency)) |
 | Product suspended or edited during checkout | Checkout holds `FOR SHARE` on its product rows until commit |
-| One reset link used twice | `UPDATE ... SET used_at = now() WHERE token_hash = ? AND used_at IS NULL AND expires_at > now()`; one row means success |
+| One reset link used twice | Under the lock of the account: `UPDATE ... SET used_at = clock_timestamp() WHERE token_hash = ? AND user_id = ? AND used_at IS NULL AND expires_at > clock_timestamp()`; one row means success |
+| Two commands for the first admin | `pg_advisory_xact_lock` before the question whether an admin exists. There is no row to lock yet |
 | COD collected twice | Update only where `cod_collected_at` is null |
 | Commission rate changed during checkout | Read once in the transaction and stored on each seller order |
 
@@ -228,7 +246,8 @@ Order and payment transactions T1–T7 are listed in
 | Suspend shop | Shop status, `shop_active` on its products, audit entry |
 | Decide on a product | Moderation status, approved revision, history, audit entry |
 | Material edit | Product row, options, values, images, `content_revision`, history if the product becomes hidden |
-| Reset password | Token use, password, `security_version` + 1, audit entry. Session rows are deleted after the commit, because Spring Session uses a transaction of its own ([M2_PLAN.md](M2_PLAN.md#4-sessions-and-authorization)) |
+| Reset password | Lock of the account, token use, password, `security_version` + 1, end of other links, audit entry. Session rows stay; the next request of each finds the old version and deletes its row ([M2_PLAN.md](M2_PLAN.md#4-sessions-and-authorization)) |
+| First admin | Advisory lock, lock of the account, role, `security_version` + 1, end of open links, audit entry |
 
 ## 6. Migrations
 

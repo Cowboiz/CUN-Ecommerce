@@ -56,6 +56,15 @@ class LoginLimit {
         counter.giveBack(attempt.address());
     }
 
+    /**
+     * After a password reset, so that somebody who has guessed wrongly before can log in. The counters of the account at other
+     * addresses cannot be found, because account and address are hashed together. They end by themselves.
+     */
+    void forget(String normalizedEmail, String clientAddress) {
+        counter.delete(ACCOUNT, CounterKey.ofAccount(normalizedEmail));
+        counter.delete(ACCOUNT_AND_ADDRESS, CounterKey.ofAccountAndClient(normalizedEmail, clientAddress));
+    }
+
     private Reservation reserve(String scope, byte[] key, IdentityProperties.Limit limit, String clientAddress) {
         return counter.reserve(scope, key, limit.attempts(), limit.window()).orElseThrow(() -> {
             log.atWarn()

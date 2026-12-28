@@ -6,7 +6,11 @@ import com.cun.ecommerce.identity.internal.application.AccountLockedException;
 import com.cun.ecommerce.identity.internal.application.EmailTakenException;
 import com.cun.ecommerce.identity.internal.application.InvalidCredentialsException;
 import com.cun.ecommerce.identity.internal.application.RateLimitedException;
+import com.cun.ecommerce.identity.internal.application.ResetLinkInvalidException;
+import com.cun.ecommerce.identity.internal.application.UnacceptablePasswordException;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.Map;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpHeaders;
@@ -47,6 +51,27 @@ class IdentityExceptionHandler {
         return problem(
                 Problems.create(HttpStatus.FORBIDDEN, "ACCOUNT_LOCKED", "This account is locked.", request),
                 new HttpHeaders());
+    }
+
+    /** One answer for every reason, so it says nothing about the link or its account. */
+    @ExceptionHandler(ResetLinkInvalidException.class)
+    ResponseEntity<ProblemDetail> resetLinkInvalid(HttpServletRequest request) {
+        return problem(
+                Problems.create(
+                        HttpStatus.BAD_REQUEST,
+                        "RESET_LINK_INVALID",
+                        "This link is not valid or no longer valid. Ask for a new one.",
+                        request),
+                new HttpHeaders());
+    }
+
+    /** Only the link says whose password it is, so this rule cannot be an annotation of the request. */
+    @ExceptionHandler(UnacceptablePasswordException.class)
+    ResponseEntity<ProblemDetail> unacceptablePassword(
+            UnacceptablePasswordException error, HttpServletRequest request) {
+        var problem = Problems.create(ErrorCode.VALIDATION_FAILED, request);
+        problem.setProperty("errors", List.of(Map.of("field", "newPassword", "message", error.reason())));
+        return problem(problem, new HttpHeaders());
     }
 
     @ExceptionHandler(RateLimitedException.class)
