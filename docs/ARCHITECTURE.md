@@ -171,7 +171,7 @@ no call is needed at checkout. The line between local transactions and VNPay is 
 | Health and metrics | Actuator liveness and readiness; metrics reachable only from inside the network |
 | Time | Injected `Clock`, stored in UTC, displayed in Asia/Ho_Chi_Minh |
 | Scheduling | `@Scheduled` jobs for payment expiry and recovery; safe to run twice because rows are locked and states rechecked |
-| Email | Sent after commit, outside the request thread, through SMTP with 5 seconds for each step. Two threads and a line of 100 that belong to this work only; a full line loses the message. A lost message is acceptable because the user can ask again |
+| Email | Sent after commit, outside the request thread, through SMTP with 5 seconds for each step. Two threads and a line of 100 that belong to this work only; a full line loses the message. When the application stops, the line is dropped at once and started emails get 5 seconds. A lost message is acceptable because the user can ask again |
 | Commands for the operator | The same JAR with `--cun.command=...`, without web server; ends with an exit code. A command is not a bean of the web application. Unknown names are refused |
 | Product visibility | One predicate inside `catalog`, applied by every public read and by `CatalogApi` for cart and checkout ([PRODUCT_MODERATION.md](PRODUCT_MODERATION.md)) |
 | Audit | Written through the `audit` API in the same transaction as the action, so neither exists without the other |

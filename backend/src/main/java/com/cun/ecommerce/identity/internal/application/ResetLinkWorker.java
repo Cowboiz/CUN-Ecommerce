@@ -56,8 +56,7 @@ class ResetLinkWorker {
         executor.setMaxPoolSize(THREADS);
         executor.setQueueCapacity(WAITING);
         executor.setThreadNamePrefix("reset-link-");
-        // Lets a started email finish when the application stops, but not for long.
-        executor.setWaitForTasksToCompleteOnShutdown(true);
+        // See stop().
         executor.setAwaitTerminationSeconds(5);
         executor.initialize();
     }
@@ -68,8 +67,11 @@ class ResetLinkWorker {
         var ids = MDC.getCopyOfContextMap();
         try {
             executor.execute(() -> run(normalizedEmail, ids));
-        } catch (TaskRejectedException full) {
-            log.error("Reset link not sent: too many are waiting");
+        } catch (TaskRejectedException refused) {
+            log.error(
+                    isStopping()
+                            ? "Reset link not sent: the application is stopping"
+                            : "Reset link not sent: too many are waiting");
         }
     }
 
@@ -126,8 +128,21 @@ class ResetLinkWorker {
         }
     }
 
+    boolean isStopping() {
+        return executor.getThreadPoolExecutor().isShutdown();
+    }
+
+    /**
+     * Nothing from the line may start any more, because Spring closes the database next. A started email normally still
+     * finishes: reading from the mail server ignores the interrupt, and there are 5 seconds for it. After that the
+     * thread can live on for a while, but only an email is left to do, and the end of the process stops it.
+     */
     @PreDestroy
     void stop() {
+        int waiting = executor.getThreadPoolExecutor().shutdownNow().size();
+        if (waiting > 0) {
+            log.warn("{} reset links not sent: the application is stopping", waiting);
+        }
         executor.shutdown();
     }
 }

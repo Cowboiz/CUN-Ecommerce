@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 
 /** A small SMTP server that keeps every email and can behave badly. Nothing leaves this computer. */
 public final class MailServer implements AutoCloseable {
@@ -35,6 +36,7 @@ public final class MailServer implements AutoCloseable {
     private final List<Email> emails = new CopyOnWriteArrayList<>();
     private final List<Socket> connections = new CopyOnWriteArrayList<>();
     private volatile Behaviour behaviour = Behaviour.NORMAL;
+    private volatile CountDownLatch open = new CountDownLatch(0);
 
     public MailServer() throws IOException {
         server = new ServerSocket(0, 200, InetAddress.getLoopbackAddress());
@@ -49,9 +51,19 @@ public final class MailServer implements AutoCloseable {
         this.behaviour = behaviour;
     }
 
+    /** Accepts connections, but says nothing until {@link #release}. Then it behaves as set. */
+    public void hold() {
+        open = new CountDownLatch(1);
+    }
+
+    public void release() {
+        open.countDown();
+    }
+
     /** Normal again, without emails. Ends connections that are waiting. */
     public void reset() {
         behaviour = Behaviour.NORMAL;
+        release();
         connections.forEach(MailServer::close);
         connections.clear();
         emails.clear();
@@ -111,6 +123,7 @@ public final class MailServer implements AutoCloseable {
                 in.readLine();
                 return;
             }
+            open.await();
             say(socket, "220 test");
             var recipient = "";
             Email complete = null;
@@ -148,7 +161,7 @@ public final class MailServer implements AutoCloseable {
                     say(socket, "250 ok");
                 }
             }
-        } catch (IOException | MessagingException broken) {
+        } catch (IOException | MessagingException | InterruptedException broken) {
             // The client sees the closed connection.
         }
     }

@@ -64,7 +64,11 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     }
 
     Answer request(String email, String... headers) {
-        return post(new Browser(port), "password-reset-requests", Map.of("email", email), headers);
+        return request(new Browser(port), email, headers);
+    }
+
+    static Answer request(Browser browser, String email, String... headers) {
+        return post(browser, "password-reset-requests", Map.of("email", email), headers);
     }
 
     static Answer reset(Browser browser, String token, String password) {

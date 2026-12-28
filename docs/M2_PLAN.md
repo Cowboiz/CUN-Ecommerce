@@ -567,7 +567,7 @@ flowchart LR
 ```
 
 - The request does the same work for every address, so its time reveals nothing. A fixed number of workers (2) and a waiting line of 100 limit the load.
-- **Failures.** SMTP waits at most 5 seconds. If sending fails, the line is full or the process ends, the email is lost, a log line without address is written, and the user asks again. No retry and no queue: the [architecture](ARCHITECTURE.md#5-cross-cutting-concerns) accepts a lost message here.
+- **Failures.** SMTP waits at most 5 seconds. If sending fails, the line is full or the process ends, the email is lost, a log line without address is written, and the user asks again. When the application stops, all waiting requests are dropped at once (one log line with their number), and started emails get 5 seconds before the database closes. No retry and no queue: the [architecture](ARCHITECTURE.md#5-cross-cutting-concerns) accepts a lost message here.
   A mail server that is down is not visible to the user, because telling them would need to know that the account exists.
 - **Use.** Check the token cheaply, then calculate bcrypt, then the transaction. Otherwise invalid tokens would cost server time.
 - The page takes the token from the part after `#` and removes it from the address bar and history at once.
@@ -816,11 +816,11 @@ Limits: `UniqueEndpoints` sees what is registered at the start, not an endpoint 
 | ID-10 | Both proofs, 3 mistakes, late code, closed input, wrong confirmation, change between the steps, two at once (`FirstAdminCommandTests`); no terminal (`CommandLineTests`); never in the web application (`CommandTests`); with a real terminal in a container (`test-stack.ps1`) | — |
 | ID-11 | Same answer; accounts locked against reading while both requests are answered (`PasswordResetTests`) | Time is not measured (M2-10) |
 | ID-12, ID-13 | `PasswordResetTests`, `PasswordResetRaceTests` | — |
-| ID-14, ID-19, ID-22, ID-26 | Mail server silent, refusing, failing at the end; full line (`ResetLinkWorkerTests`); audit entry refused; session row that cannot be deleted | Password change, M2-06 |
+| ID-14, ID-19, ID-22, ID-26 | Mail server silent, refusing, failing at the end; full line (`ResetLinkWorkerTests`); stop with a full line, a slow mail server or nothing to do (`ResetLinkWorkerShutdownTests`, `PasswordResetShutdownTests`); audit entry refused; session row that cannot be deleted | Password change, M2-06 |
 | ID-25, ID-29 | Reset against lock, password change and a new link, each order forced (`PasswordResetRaceTests`) | **The lock and the password change are SQL inside the test**, written as in section 4. Repeat with the real code in M2-06 and M7 |
 | ID-30 | Made-up values through all outcomes (`PasswordResetPrivacyTests`, `test-stack.ps1`) | M2-07 |
 
-Differences from the plan above, for the review:
+Differences from the plan above. The owner accepted the first, the sixth and the last on 2026-12-28; the others are for the review:
 
 | Difference | Reason |
 |---|---|
@@ -831,6 +831,8 @@ Differences from the plan above, for the review:
 | The command confirms the environment by the address of the database and the active profiles | There is no name of an environment yet (M9) |
 | A failed deletion of a revoked session is only logged | Before, it turned the 401 into a 500. The session was refused either way |
 | Own image for Mailpit | See [section 2](#2-technology) |
+
+**M2-05.1, after the independent review of `891ebd3`.** On that commit, the line went on while the application stopped: Spring waited 5 seconds, closed the database, and 100 of 100 waiting requests then ran against it. Now nothing from the line starts after the stop has begun. A thread that still waits for a silent mail server after 5 seconds is left alone: Java cannot interrupt it, it has only the email left to do, and it ends at the latest with the process.
 
 Limits: an email that is lost is not sent again. Two workers and 5 seconds per step mean that a silent mail server stops all emails for a while, and requests beyond 100 waiting are lost; the user sees 202 all the same. The answer in the time of one request does not show whether an account exists, but somebody who can watch the load of the server or the mailbox can still learn it.
 Whoever can start a command on the server can also change the database directly: the two proofs prevent mistakes and a takeover with an unverified address, not an operator with bad intentions.

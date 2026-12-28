@@ -2472,7 +2472,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì, vì sao:** giao việc cho vài luồng riêng, việc chờ xếp hàng. Hàng không giới hạn thì khi mail server chậm, nó lớn đến lúc hết bộ nhớ.
 - **Ví dụ trong CUN:** [ResetLinkWorker](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/ResetLinkWorker.java) có 2 luồng và 100 chỗ chờ. Đầy thì bỏ và ghi log. Không dùng `CallerRunsPolicy`, vì khi đó request tự làm việc và thời gian của nó tố cáo tài khoản.
-- **Giới hạn:** ứng dụng tắt là mất hàng chờ. Muốn không mất phải ghi vào bảng (outbox) hoặc dùng message broker; ở đây người dùng chỉ cần bấm lại.
+- **Giới hạn:** ứng dụng tắt là mất hàng chờ (xem 30.15). Muốn không mất phải ghi vào bảng (outbox) hoặc dùng message broker; ở đây người dùng chỉ cần bấm lại.
 - **Hỏi:** "Vì sao không dùng `@Async` cho nhanh?" **Đáp:** "Executor mặc định của Spring Boot có hàng đợi không giới hạn và dùng chung cho mọi việc. Ở đây giới hạn là một phần của bảo mật, nên nó phải hiện rõ trong code."
 
 ### 30.6 SMTP timeout và Mailpit
@@ -2537,6 +2537,14 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Ví dụ trong CUN:** lệnh hỏi qua terminal, không hiện ký tự gõ. Không có terminal thì từ chối, vì khi đó mật khẩu phải đến từ một file hoặc pipe. Từ Java 22, `System.console()` có thể khác `null` cả khi không có terminal; với Java 21 thì chưa.
 - **Giới hạn:** mật khẩu vẫn ở trong bộ nhớ dạng `String` cho tới khi tiến trình kết thúc, sau vài phút. Khi nâng Java phải xem lại điều kiện này; [CommandLineTests](../backend/src/test/java/com/cun/ecommerce/identity/CommandLineTests.java) sẽ đỏ nếu nó hỏng.
 - **Hỏi:** "Vì sao `mysql -pSecret` là thói quen xấu?" **Đáp:** "Mọi người dùng trên máy có thể thấy nó trong `ps`, và shell lưu nó vào file lịch sử."
+
+### 30.15 Dừng một executor
+
+- **Là gì, vì sao:** `shutdown()` ngừng nhận việc mới nhưng **vẫn chạy hết hàng chờ**. `shutdownNow()` bỏ hàng chờ và gửi interrupt cho việc đang chạy. `awaitTermination()` chỉ chờ, hết giờ không huỷ gì cả.
+- **Ví dụ trong CUN:** bản đầu của `ResetLinkWorker` dùng `setWaitForTasksToCompleteOnShutdown(true)` với 5 giây, tức là `shutdown()` rồi chờ. Sau 5 giây Spring đóng database, còn 100 việc chờ vẫn lần lượt chạy trên database đã đóng. Nay `stop()` gọi `shutdownNow()` trước, rồi chờ email đang gửi tối đa 5 giây.
+- **Thứ tự đóng:** Spring huỷ bean theo chiều ngược với phụ thuộc: worker trước, repository và connection pool sau. Vì vậy `@PreDestroy` của worker là lúc cuối cùng còn chắc chắn có database.
+- **Giới hạn:** interrupt chỉ là lời đề nghị. Đọc từ socket không nghe thấy nó, nên email đang gửi thường vẫn xong, và một mail server im lặng giữ luồng tới khi hết timeout. Muốn cắt ngay phải đóng socket.
+- **Hỏi:** "`awaitTermination(5s)` trả về `false` nghĩa là gì?" **Đáp:** "Việc vẫn đang chạy. Người gọi phải tự quyết định: huỷ, bỏ mặc hay chờ tiếp."
 
 ### Bài học từ lần làm này
 

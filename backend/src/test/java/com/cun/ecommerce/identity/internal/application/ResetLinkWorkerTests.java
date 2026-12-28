@@ -1,6 +1,7 @@
 package com.cun.ecommerce.identity.internal.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -15,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -72,6 +74,7 @@ class ResetLinkWorkerTests {
                 .containsOnlyOnce("Reset link not sent: too many are waiting")
                 .doesNotContain("canary");
         open.countDown();
+        await(() -> done.get() == fits);
         worker.stop();
         assertThat(done).hasValue(102).hasValue(fits);
         assertThat(threads).hasSize(2).allMatch(name -> name.startsWith("reset-link-"));
@@ -86,6 +89,8 @@ class ResetLinkWorkerTests {
 
         worker.submit(EMAIL);
         worker.submit(EMAIL);
+        await(() -> output.getOut().contains("Reset link not sent: unknown address")
+                && output.getOut().contains("IllegalStateException"));
         worker.stop();
 
         assertThat(output)
@@ -99,11 +104,20 @@ class ResetLinkWorkerTests {
     @Test
     void withoutEmailSettingsNoLinkIsCreated(CapturedOutput output) {
         worker.submit(EMAIL);
+        await(() -> output.getOut().contains("Reset link not sent"));
         worker.stop();
 
         assertThat(output)
                 .contains("Reset link not sent: email is not configured")
                 .doesNotContain("canary");
         verifyNoInteractions(accounts, limit);
+    }
+
+    private static void await(BooleanSupplier condition) {
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            while (!condition.getAsBoolean()) {
+                Thread.sleep(5);
+            }
+        });
     }
 }
