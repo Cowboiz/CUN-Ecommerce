@@ -3,8 +3,13 @@ package com.cun.ecommerce.common;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
+import jakarta.servlet.http.Cookie;
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.UUID;
 import org.apache.catalina.connector.ClientAbortException;
 import org.apache.coyote.CloseNowException;
@@ -47,6 +52,44 @@ class RequestIdFilterTests {
 
         assertThat(response.getStatus()).isEqualTo(500);
         assertThat(MDC.get("requestId")).isNull();
+    }
+
+    /** Error and async dispatches are the same request. The container keeps its attributes. */
+    @Test
+    void correlationIdStaysForAllDispatchesOfARequest() throws Exception {
+        var ids = new ArrayList<UUID>();
+        for (var dispatch : List.of(DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR)) {
+            request.setDispatcherType(dispatch);
+            // The filter marks a request that it is working on, and removes the mark at the end.
+            new RequestIdFilter()
+                    .doFilter(request, response, (req, res) -> ids.add(RequestIdFilter.currentCorrelationId()));
+            assertThat(RequestIdFilter.currentCorrelationId()).isNull();
+        }
+
+        assertThat(ids).hasSize(3).doesNotContainNull().containsOnly(ids.getFirst());
+    }
+
+    /** Also if the client sends a valid UUID, under any name that could be meant. */
+    @ParameterizedTest
+    @ValueSource(strings = {"X-Request-ID", "X-Correlation-ID", "Correlation-ID", "correlationId"})
+    void correlationIdIsNeverTakenFromTheClient(String name) throws Exception {
+        var sent = UUID.randomUUID();
+        var ids = new HashSet<UUID>();
+        for (int i = 0; i < 2; i++) {
+            var again = new MockHttpServletRequest("GET", "/path");
+            again.addHeader(name, sent.toString());
+            again.addParameter(name, sent.toString());
+            again.setCookies(new Cookie(name, sent.toString()));
+            var answer = new MockHttpServletResponse();
+            new RequestIdFilter()
+                    .doFilter(again, answer, (req, res) -> ids.add(RequestIdFilter.currentCorrelationId()));
+
+            // The contract of the request ID is unchanged, and the answer does not show the other one.
+            assertThat(answer.getHeader("X-Request-ID").equals(sent.toString())).isEqualTo(name.equals("X-Request-ID"));
+            assertThat(answer.getHeaderNames()).containsExactly("X-Request-ID");
+            assertThat(ids).noneMatch(id -> id.toString().equals(answer.getHeader("X-Request-ID")));
+        }
+        assertThat(ids).hasSize(2).doesNotContainNull().doesNotContain(sent);
     }
 
     @Test

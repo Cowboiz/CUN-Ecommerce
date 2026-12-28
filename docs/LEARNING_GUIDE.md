@@ -2079,7 +2079,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì:** authentication trả lời "bạn là ai"; authorization trả lời "bạn được làm gì".
 - **CUN áp dụng:** `LoginService` xác định tài khoản. `SecurityConfiguration` quyết định địa chỉ nào cần đăng nhập. Thiếu cái đầu là 401, thiếu cái sau là 403.
-- **Đánh đổi:** hiện chỉ có "đã đăng nhập hay chưa". Quy tắc theo role và chủ sở hữu đến ở M2-04.
+- **Đánh đổi:** hiện chỉ có "đã đăng nhập hay chưa". Quy tắc theo role đến ở M2-04 (mục 29), chủ sở hữu cùng từng nghiệp vụ.
 - **Hỏi:** "Vì sao 401 tên là Unauthorized mà lại nói về authentication?" **Đáp:** "Tên lịch sử của HTTP. Hiểu là "chưa biết bạn là ai"; 403 mới là "biết rồi, nhưng không được"."
 
 ### 28.2 Stateful và stateless
@@ -2252,3 +2252,184 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Cùng một việc, hai cách viết.** Tomcat xoá cookie bằng ngày 1970, Spring Session bằng `Max-Age=0`. Trình duyệt hiểu cả hai; trình duyệt giả trong test thì phải dạy.
 
 **Tự kiểm tra:** vì sao phiên mang version đọc **trước** khi băm? Vì sao đăng nhập lại phải tạo phiên mới thay vì chỉ đổi mã?
+
+## 29. Phân quyền và audit (M2-04)
+
+**Đã có:** luật cho từng endpoint, ba role độc lập, module `audit` với bảng chỉ ghi thêm. **Chưa có:** endpoint thật cần role và hành động thật được audit; chúng đến cùng nghiệp vụ, bắt đầu ở M2-05.
+
+Đọc theo thứ tự: [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java) → [SecurityConfiguration](../backend/src/main/java/com/cun/ecommerce/config/SecurityConfiguration.java) → [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) → [AuditLog](../backend/src/main/java/com/cun/ecommerce/audit/internal/AuditLog.java) → [AuditTests](../backend/src/test/java/com/cun/ecommerce/audit/AuditTests.java). Sau đó đọc hai lỗi mà review tìm ra, mục 29.21 đến 29.23.
+
+### 29.1 Authentication và authorization, phần hai
+
+- **Là gì:** mục 28.1 trả lời "bạn là ai". Ở đây là "bạn được làm gì", và nó gồm hai câu hỏi: role có đủ không, và bản ghi này có phải của bạn không.
+- **CUN áp dụng:** `AccountSession` dựng danh tính, [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java) quyết định theo role. Khách nhận 401, thiếu role nhận 403.
+- **Đánh đổi:** tách hai bước thì mỗi bước đơn giản, nhưng quên bước nào cũng thành lỗ hổng.
+- **Hỏi:** "Đăng nhập rồi mà vẫn 403, lỗi ở đâu?" **Đáp:** "Không ở đăng nhập. Hoặc thiếu role, hoặc địa chỉ đó chưa có dòng nào cho phép. Response cố ý không nói rõ là cái nào."
+
+### 29.2 RBAC
+
+- **Là gì:** quyền gắn với vai trò, người dùng nhận vai trò.
+- **CUN áp dụng:** ba role, lưu ở `user_role`, một người có thể có nhiều. Ma trận quyền nằm trong [SECURITY.md](SECURITY.md#2-authorization).
+- **Đánh đổi:** dễ hiểu và dễ kiểm tra, nhưng không diễn đạt được "chỉ đơn hàng của tôi".
+- **Hỏi:** "Khi nào RBAC không đủ?" **Đáp:** "Khi quyền phụ thuộc vào từng bản ghi hoặc trạng thái của nó. CUN thêm điều kiện chủ sở hữu vào câu truy vấn thay vì tạo thêm role."
+
+### 29.3 GrantedAuthority và tiền tố `ROLE_`
+
+- **Là gì:** Spring Security chỉ biết các chuỗi quyền. `hasRole("ADMIN")` thực ra tìm chuỗi `ROLE_ADMIN`.
+- **CUN áp dụng:** `AccountSession` thêm tiền tố khi đọc role từ database; database chỉ lưu `ADMIN`.
+- **Đánh đổi:** quy ước ngầm: quên tiền tố thì mọi người bị từ chối. Đó là hướng sai an toàn.
+- **Hỏi:** "`hasRole` khác `hasAuthority` thế nào?" **Đáp:** "`hasRole` tự thêm `ROLE_`, `hasAuthority` so nguyên chuỗi."
+
+### 29.4 Deny by default
+
+- **Là gì:** không có quyết định thì từ chối.
+- **CUN áp dụng:** mỗi endpoint một dòng, ký tự `*` và `?` bị từ chối ngay khi tạo rule. [EndpointRulesTests](../backend/src/test/java/com/cun/ecommerce/config/EndpointRulesTests.java) hỏi Spring MVC mọi endpoint đang có và so với danh sách, theo cả hai chiều.
+- **Đánh đổi:** thêm endpoint phải sửa hai chỗ. Đổi lại, quên thì endpoint đóng chứ không mở.
+- **Hỏi:** "Vì sao không viết `/admin/**` cho gọn?" **Đáp:** "Vì ngày mai ai đó thêm `/admin/export` thì nó mở sẵn cho mọi admin mà chưa ai xem xét. Danh sách rõ ràng biến việc đó thành một dòng trong review."
+
+### 29.5 Thứ tự rule
+
+- **Là gì:** rule khớp đầu tiên quyết định, còn Spring MVC chọn đường dẫn cụ thể nhất. Hai cách chọn khác nhau là một lỗ hổng.
+- **CUN áp dụng:** rule được sắp theo độ cụ thể, giống Spring MVC. Test đặt `/shops/{id}` công khai trước `/shops/mine` của người bán.
+- **Đánh đổi:** thêm một dòng sắp xếp, nhưng thứ tự trong danh sách không còn nguy hiểm. Riêng việc sắp thứ tự vẫn chưa đủ, xem mục 29.21.
+- **Hỏi:** "Nếu không sắp thì sao?" **Đáp:** "`GET /shops/mine` khớp `/shops/{id}`, nên khách vào được trang của người bán."
+
+### 29.6 Least privilege
+
+- **Là gì:** chỉ cấp đúng thứ cần dùng.
+- **CUN áp dụng:** `cun_app` chỉ được INSERT vào bảy cột của `audit_log`. Nó không đặt được `id` và `created_at`, nên không ghi lùi ngày được.
+- **Đánh đổi:** mỗi nhu cầu mới cần một migration.
+- **Hỏi:** "Quyền theo cột có bẫy gì?" **Đáp:** "`has_table_privilege` không thấy nó. Test quyền phải hỏi thêm `has_column_privilege`, nếu không một quyền UPDATE trên một cột sẽ vô hình."
+
+### 29.7 IDOR và chủ sở hữu
+
+- **Là gì:** IDOR: đổi mã trong địa chỉ để xem dữ liệu của người khác. Role đúng nhưng bản ghi không phải của họ.
+- **CUN áp dụng:** thiết kế: chủ sở hữu là một phần của câu truy vấn, lấy từ phiên; của người khác thì 404. **Chưa có code**, vì chưa có dữ liệu có chủ; bắt đầu ở M2-06.
+- **Đánh đổi:** mỗi truy vấn phải nhớ điều kiện này, nên mỗi endpoint cần một test với hai người dùng.
+- **Hỏi:** "Dùng UUID thì hết IDOR chưa?" **Đáp:** "Chưa. UUID chỉ khó đoán. Mã vẫn lộ qua link, log, ảnh chụp màn hình."
+
+### 29.8 Role phân cấp và role độc lập
+
+- **Là gì:** phân cấp: ADMIN tự có mọi quyền của SELLER. Độc lập: không role nào bao gồm role khác.
+- **CUN áp dụng:** độc lập. Admin không sửa được sản phẩm của shop, vì người duyệt không được là người viết.
+- **Đánh đổi:** ai cần hai vai trò phải được cấp cả hai.
+- **Hỏi:** "Khi nào nên phân cấp?" **Đáp:** "Khi cấp trên thật sự làm được mọi việc của cấp dưới, như editor và viewer. Ở sàn thương mại, admin và người bán là hai phía."
+
+### 29.9 Vô hiệu phiên theo logic
+
+- **Là gì:** phiên còn trong database nhưng không còn giá trị.
+- **CUN áp dụng:** gỡ role thì tăng `security_version`, mọi phiên cũ nhận 401. Nếu ai đó quên tăng, role vẫn mất ở request kế tiếp vì role đọc từ database mỗi lần.
+- **Đánh đổi:** một truy vấn cho mỗi request có đăng nhập.
+- **Hỏi:** "Vì sao cần cả hai lớp?" **Đáp:** "Lớp một kết thúc phiên bị nghi ngờ. Lớp hai đảm bảo một lỗi lập trình không để lại quyền cũ. Test cố ý bỏ lớp một để chứng minh lớp hai."
+
+### 29.10 Kiểm tra ở request và trong transaction
+
+- **Là gì:** kiểm tra ở đầu request chỉ đúng tại lúc đó. Quyền có thể bị gỡ trong khi request còn chạy.
+- **CUN áp dụng:** hiện có kiểm tra ở request. Với thao tác nhạy cảm, M2_PLAN bắt buộc kiểm tra lại trong transaction, có khoá dòng tài khoản. Phần đó đến cùng nghiệp vụ đầu tiên cần nó.
+- **Đánh đổi:** thêm một khoá và một truy vấn, nên chỉ dùng cho thao tác nhạy cảm.
+- **Hỏi:** "Admin bị gỡ quyền đúng lúc đang bấm duyệt thì sao?" **Đáp:** "Hai transaction khoá cùng một dòng nên phải xếp hàng: hoặc duyệt xong trước, hoặc thấy quyền đã mất và bị từ chối."
+
+### 29.11 Audit log và technical log
+
+- **Là gì:** audit: ai đã làm gì, cho admin đọc. Technical log: hệ thống có chuyện gì, cho người vận hành.
+- **CUN áp dụng:** đăng nhập thất bại nằm ở technical log, vì có thể đến hàng nghìn dòng. Đổi mật khẩu nằm ở audit. IP chỉ ở technical log; `correlation_id` nối hai bên (mục 29.22).
+- **Đánh đổi:** hai nơi để tìm. Khi technical log đã bị xoá thì không còn biết IP của một hành động cũ.
+- **Hỏi:** "Sao không ghi audit bằng `log.info`?" **Đáp:** "Log không cùng transaction: hành động bị rollback mà dòng log vẫn còn, hoặc ngược lại log mất mà hành động đã xong."
+
+### 29.12 Bảng append-only
+
+- **Là gì:** chỉ thêm dòng, không sửa, không xoá.
+- **CUN áp dụng:** không cấp UPDATE, DELETE, TRUNCATE. PostgreSQL từ chối, dù code Java có lỗi hay bị SQL injection.
+- **Đánh đổi:** ghi nhầm thì không sửa được, chỉ ghi thêm. Vì vậy dữ liệu cá nhân không được vào đây.
+- **Hỏi:** "Vì sao không dùng trigger chặn UPDATE?" **Đáp:** "Không cấp quyền là đủ và không cần thêm code. Trigger chỉ cần khi chính role đó phải giữ quyền UPDATE."
+
+### 29.13 ACID và audit trong transaction
+
+- **Là gì:** atomicity: mọi thay đổi trong transaction cùng xảy ra hoặc cùng không.
+- **CUN áp dụng:** [AuditTests](../backend/src/test/java/com/cun/ecommerce/audit/AuditTests.java) thử commit, rollback, audit bị từ chối, mất bảng, và cả khi code nuốt exception. Lần nào hành động và dấu vết cũng cùng số phận.
+- **Đánh đổi:** audit hỏng thì nghiệp vụ cũng dừng. Đó là chủ ý: thà không làm còn hơn làm mà không có dấu vết.
+- **Hỏi:** "Vì sao nuốt exception mà vẫn rollback?" **Đáp:** "Spring đã đánh dấu transaction là rollback-only, và PostgreSQL cũng từ chối mọi lệnh sau lỗi. Lúc commit sẽ có `UnexpectedRollbackException`."
+
+### 29.14 MANDATORY, REQUIRED, REQUIRES_NEW
+
+- **Là gì:** MANDATORY: phải có sẵn transaction, không thì lỗi. REQUIRED: có thì dùng, không thì tạo. REQUIRES_NEW: luôn tạo cái riêng.
+- **CUN áp dụng:** `AuditLog` dùng MANDATORY.
+- **Đánh đổi:** người gọi phải tự mở transaction. Quên là lỗi ngay ở lần chạy đầu, không phải lỗi âm thầm.
+- **Hỏi:** "REQUIRES_NEW nghe an toàn, vì sao sai ở đây?" **Đáp:** "Nó commit dấu vết trước, rồi nghiệp vụ rollback: audit kể một việc chưa từng xảy ra. Nó còn cần kết nối thứ hai trong khi đang giữ kết nối thứ nhất, nên khi tải cao có thể tự khoá nhau."
+
+### 29.15 Dữ liệu audit có cấu trúc
+
+- **Là gì:** mỗi loại sự kiện là một kiểu, với đúng các giá trị của nó.
+- **CUN áp dụng:** [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) là `sealed interface` với các `record` chỉ có UUID và enum. Muốn ghi email thì phải đổi kiểu, và `AuditEventTests` sẽ đỏ.
+- **Đánh đổi:** thêm sự kiện phải sửa Java và một migration.
+- **Hỏi:** "Vì sao không nhận `Map<String, Object>`?" **Đáp:** "Tiện cho người gọi hôm nay, nhưng sớm muộn có người đưa cả request vào. Kiểu dữ liệu chặn được trước khi chạy; review thì có thể bỏ sót."
+
+### 29.16 JSONB
+
+- **Là gì:** JSON lưu dạng đã phân tích, có thể truy vấn và đánh index.
+- **CUN áp dụng:** cột `details`, vì mỗi sự kiện có giá trị khác nhau. Phần dùng để tìm kiếm vẫn là cột thật.
+- **Đánh đổi:** database không kiểm tra bên trong; CUN chỉ yêu cầu nó là một object và để Java quyết định nội dung.
+- **Hỏi:** "Khi nào không nên dùng JSONB?" **Đáp:** "Khi trường đó luôn có, cần constraint hoặc hay được lọc. Lúc đó nó đáng là một cột."
+
+### 29.17 Public API của module
+
+- **Là gì:** thứ duy nhất module khác được dùng.
+- **CUN áp dụng:** package `audit` có ba kiểu: `AuditApi`, `AuditActor`, `AuditEvent`. Class ghi bảng nằm trong `audit.internal`.
+- **Đánh đổi:** thêm một interface chỉ có một cách cài đặt. Ở đây nó đáng, vì nó là ranh giới.
+- **Hỏi:** "Module khác `INSERT` thẳng vào `audit_log` thì có gì chặn?" **Đáp:** "Build không đọc SQL, và mọi module dùng chung `cun_app`. Chỉ có review. Đây là giới hạn đã biết của monolith dùng chung database."
+
+### 29.18 Hướng phụ thuộc
+
+- **Là gì:** mũi tên đi từ nơi cụ thể tới nơi chung, không quay lại.
+- **CUN áp dụng:** mọi module sẽ gọi `audit`; `audit` chỉ biết `common`. Vì vậy `Role` chuyển sang `common`: để ở `identity` thì `audit` phải phụ thuộc ngược và tạo vòng.
+- **Đánh đổi:** `common` dễ thành chỗ chứa mọi thứ. Chỉ đưa vào tên và kiểu kỹ thuật, không đưa quy tắc.
+- **Hỏi:** "Audit cần hiện tên người dùng thì sao?" **Đáp:** "Audit trả về ID. Nơi hiển thị hỏi `identity` để lấy tên. Tên cũng không bị đóng băng trong bảng không xoá được."
+
+### 29.19 Giới hạn của quyền database
+
+- **Là gì:** quyền chặn ứng dụng, không chặn người có quyền cao hơn.
+- **CUN áp dụng:** `cun_migration` sở hữu bảng và `cun_admin` làm được mọi thứ. Tài liệu ghi rõ: append-only đối với ứng dụng, không phải bất biến tuyệt đối.
+- **Đánh đổi:** muốn chắc hơn phải gửi bản sao ra hệ thống khác hoặc nối các dòng bằng hash; chưa cần cho MVP.
+- **Hỏi:** "Làm sao phát hiện admin database đã sửa audit?" **Đáp:** "Chỉ bằng thứ nằm ngoài tầm tay họ, như một bản sao chỉ ghi ở nơi khác. Hash nằm trong cùng database thì họ tính lại được."
+
+### 29.20 Negative testing cho phân quyền
+
+- **Là gì:** kiểm tra điều **không** được xảy ra, rồi cố ý phá lớp bảo vệ để xem test có đỏ không.
+- **CUN áp dụng:** test đếm số lần controller chạy, không chỉ nhìn mã 403. Bộ lỗi cố ý gồm bỏ kiểm tra role, tin header, lưu role vào phiên, đổi `MANDATORY`, mở `UPDATE`.
+- **Đánh đổi:** tốn thời gian chạy.
+- **Hỏi:** "Test phân quyền toàn màu xanh có đủ tin không?" **Đáp:** "Chỉ khi biết nó đỏ được. Một test gọi sai địa chỉ cũng nhận 403 và trông như đúng."
+
+### 29.21 Kiểm tra trong CI và chặn khi đang chạy
+
+- **Là gì:** test độ phủ báo sớm cho người viết code. Lớp chặn lúc chạy bảo vệ người dùng. Có cái này không có nghĩa là có cái kia.
+- **Lỗi đã gặp:** `/shops/mine` không có luật, nhưng luật PUBLIC của `/shops/{id}` khớp địa chỉ đó, nên khách chạy được controller. Filter chain chỉ so địa chỉ, còn nơi chọn controller là Spring MVC.
+- **CUN áp dụng:** [EndpointCheck](../backend/src/main/java/com/cun/ecommerce/config/EndpointCheck.java) là interceptor: chạy sau khi MVC đã chọn, trước controller. Luật đã cho qua phải là luật của đúng endpoint đó.
+- **Đánh đổi:** khi hai bên chọn khác nhau, người có quyền cũng bị từ chối. Hỏng theo hướng đóng dễ phát hiện hơn hỏng theo hướng mở.
+- **Hỏi:** "Vì sao không tính trước MVC sẽ chọn gì ngay trong filter?" **Đáp:** "Vì phải viết lại cách chọn của MVC: method, đường dẫn, `Content-Type`, `Accept`. Hai bản sao rồi sẽ lệch nhau. Hỏi kết quả thật thì không lệch được."
+
+### 29.22 Request ID và correlation ID
+
+- **Là gì:** hai mã cho cùng một request. Request ID là của client: họ gửi hoặc nhận lại, và đọc cho bộ phận hỗ trợ. Correlation ID là của server, không trả ra ngoài.
+- **Lỗi đã gặp:** audit lưu request ID. Định dạng hợp lệ không có nghĩa là nội dung vô hại: `0901234567` đúng định dạng, và bảng này không xoá được.
+- **CUN áp dụng:** [RequestIdFilter](../backend/src/main/java/com/cun/ecommerce/common/RequestIdFilter.java) tạo một UUID ở lần dispatch đầu và giữ trong request, nên dispatch async và trang lỗi dùng lại đúng mã đó. Cột `correlation_id` có kiểu `uuid`, nên chữ hay số điện thoại không vào được. Log JSON có trường `correlationId`; log chữ của profile `dev` có nó trong cặp ngoặc vuông thứ hai.
+- **Đánh đổi:** tra cứu thêm một bước: request ID → log → correlation ID → audit. Đổi lại, contract của API giữ nguyên.
+- **Hỏi:** "Client gửi một UUID hợp lệ làm request ID thì sao?" **Đáp:** "Vẫn không vào audit. Bảo vệ chính là nguồn gốc của giá trị; kiểu `uuid` chỉ là lớp thứ hai."
+
+### 29.23 URL, RequestMappingInfo và HandlerMethod
+
+- **Là gì:** ba thứ dễ bị gọi chung là "endpoint".
+
+| | Là gì | Ví dụ |
+|---|---|---|
+| URL | Địa chỉ client gửi, chỉ là chữ | `/shops/7` |
+| `RequestMappingInfo` | Điều kiện để một request được nhận: method, mẫu đường dẫn, `params`, `headers`, `consumes`, `produces` | `POST /imports`, `consumes = text/csv` |
+| `HandlerMethod` | Method Java sẽ chạy | `ImportController.importCsv()` |
+
+- **Quan hệ:** nhiều URL khớp một `RequestMappingInfo`. Mỗi `RequestMappingInfo` dẫn tới một `HandlerMethod`. Hai `RequestMappingInfo` có thể cùng method và đường dẫn mà chỉ khác `consumes`, nên dẫn tới hai method Java khác nhau.
+- **Lỗi đã gặp:** luật chỉ ghi method và đường dẫn. Hai controller cùng `POST /same`, một nhận CSV, một nhận JSON; một luật PUBLIC mở cả hai. `EndpointCheck` không thấy, vì đường dẫn của cả hai đều đúng là đường dẫn của luật.
+- **CUN áp dụng:** [UniqueEndpoints](../backend/src/main/java/com/cun/ecommerce/config/UniqueEndpoints.java) đọc mọi `RequestMappingInfo` lúc khởi động. Hai `HandlerMethod` chung method và đường dẫn thì ứng dụng không chạy. `/shops/{id}` và `/shops/{slug}` cũng tính là một, vì chúng nhận cùng những địa chỉ.
+- **Đánh đổi:** không dùng được cách chia controller theo `consumes`. Cần hai định dạng thì dùng hai đường dẫn, hoặc một method xử lý cả hai.
+- **Hỏi:** "Sao không đưa `consumes` vào luật?" **Đáp:** "Khi đó luật phải chép lại mọi điều kiện của MVC, và người đọc phải hiểu hết mới biết ai vào được. Cấm trường hợp khó rẻ hơn là hỗ trợ nó."
+- **Hỏi:** "Vì sao kiểm tra lúc khởi động, khi đã có test?" **Đáp:** "Test chỉ bảo vệ khi có người chạy nó. Ứng dụng không khởi động được thì chắc chắn không phục vụ ai sai quyền."
+
+**Tự kiểm tra:** thêm một endpoint `GET /api/v1/seller/products` thì cần sửa những file nào, và test nào đỏ nếu bạn quên? Vì sao một lệnh chạy trên server không có `actor_id`?

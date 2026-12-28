@@ -59,7 +59,7 @@ Codes that any endpoint can return. Codes with a business meaning come with thei
 | `MALFORMED_REQUEST` | 400 | Unreadable JSON, text after the JSON, or another JSON type than the contract names; unreadable URL or parameter encoding |
 | `VALIDATION_FAILED` | 400 | Missing value (also `null`), broken rule, or a parameter of the wrong type; with `errors` |
 | `UNAUTHENTICATED` | 401 | Not logged in |
-| `ACCESS_DENIED` | 403 | Logged in without the needed role |
+| `ACCESS_DENIED` | 403 | Logged in without the needed role, or nobody may call this address. The answer does not say which |
 | `CSRF_TOKEN_INVALID` | 403 | CSRF token missing, outdated or of another session. Checked before the login; the client can get a new token and repeat |
 | `NOT_FOUND` | 404 | Nothing here. Without access the answer is 401 or 403, so unknown addresses are not revealed |
 | `METHOD_NOT_ALLOWED`, `NOT_ACCEPTABLE`, `UNSUPPORTED_MEDIA_TYPE` | 405, 406, 415 | See the status codes |

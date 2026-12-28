@@ -1,7 +1,7 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.Role;
 import com.cun.ecommerce.identity.internal.application.AccountDetails;
-import com.cun.ecommerce.identity.internal.domain.Role;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import java.util.UUID;

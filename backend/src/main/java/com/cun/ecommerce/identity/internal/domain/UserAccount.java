@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.domain;
 
+import com.cun.ecommerce.common.Role;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;

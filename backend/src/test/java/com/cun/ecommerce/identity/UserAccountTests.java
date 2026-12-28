@@ -2,7 +2,7 @@ package com.cun.ecommerce.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.cun.ecommerce.identity.internal.domain.Role;
+import com.cun.ecommerce.common.Role;
 import com.cun.ecommerce.identity.internal.domain.UserAccount;
 import java.util.HashSet;
 import java.util.List;

@@ -3,6 +3,7 @@ package com.cun.ecommerce;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
+import com.cun.ecommerce.config.OwnRules;
 import com.cun.fixture.OpenApiContract;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.PathItem;
@@ -19,6 +20,7 @@ import io.swagger.v3.oas.models.parameters.Parameter;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
+import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -229,8 +231,11 @@ class OpenApiDocumentTests {
     }
 
     private String generate() throws Exception {
-        // Without the security filters: in the real chain this address is denied like any other.
+        // Without the security filters: in the real chain this address is denied like any other, and EndpointCheck
+        // would refuse it here too.
         var bytes = MockMvcBuilders.webAppContextSetup(application)
+                .addFilters((request, response, chain) ->
+                        chain.doFilter(OwnRules.accept((HttpServletRequest) request), response))
                 .build()
                 .perform(get("/v3/api-docs"))
                 .andReturn()

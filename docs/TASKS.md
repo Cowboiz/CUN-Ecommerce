@@ -52,8 +52,8 @@ Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D
 | M2-00 | Design and plan | DONE. Merged as `1b2462e` ([PR 16](https://github.com/Cowboiz/CUN-Ecommerce/pull/16)) | M1 |
 | M2-01 | Account schema, safe database logs | DONE. Merged as `8334710` ([PR 17](https://github.com/Cowboiz/CUN-Ecommerce/pull/17)) | M2-00 merged |
 | M2-02 | Registration, password rules, limits, OpenAPI document | DONE. Merged as `e191891` ([PR 18](https://github.com/Cowboiz/CUN-Ecommerce/pull/18)) | M2-01 |
-| M2-03 | Login and session | IN REVIEW | M2-02 |
-| M2-04 | Roles, audit | TODO | M2-03 |
+| M2-03 | Login and session | DONE. Merged as `e657802` ([PR 20](https://github.com/Cowboiz/CUN-Ecommerce/pull/20)) | M2-02 |
+| M2-04 | Roles, audit | IN REVIEW | M2-03 |
 | M2-05 | Password recovery, first admin | TODO | M2-04 |
 | M2-06 | Profile and addresses | TODO | M2-04 |
 | M2-07 | Audit and privacy verification | TODO | M2-05, M2-06 |

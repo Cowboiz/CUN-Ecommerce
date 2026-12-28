@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1, D2, D3, D5, D7 and D8 Accepted; D4, D6 and D11 Accepted for registration and login; everything else Proposed** (2026-12-27, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration). In review: M2-03 (login, sessions). Everything else is a plan.
+Status: **D1, D2, D3, D5, D7 and D8 Accepted; D4, D6 and D11 Accepted for registration and login; everything else Proposed** (2026-12-27, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions). In review: M2-04 (rules for roles, audit). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -10,6 +10,7 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 | Accepted with this plan | D1 task order, D2 log settings and canary tests, D3 `security_version` instead of deleted sessions as the guarantee |
 | Accepted for registration (M2-02) | Springdoc (D4), password policy with 15 instead of 12 characters (D5), RL-4a, RL-4b, RL-9 and the life of a counter (D6), contract of `POST /auth/register` with `EMAIL_TAKEN` and `RATE_LIMITED` (D11) |
 | Accepted for login (M2-03) | Spring Session JDBC (D4), RL-1, RL-2, RL-3a, RL-3b and the life of their counters (D6), session length (D7), locked account (D8), contract of login, logout and `/auth/me` with `INVALID_CREDENTIALS` and `ACCOUNT_LOCKED` (D11) |
+| Accepted for M2-04 | No IP address in the audit log; column `actor_type`; one explicit rule for each endpoint instead of `/admin/**` and `/seller/**`; a correlation ID made by the server in the audit log instead of the request ID (2026-12-28) |
 | Proposed revision of something accepted | First admin without environment variables (D9) |
 | Proposed | The other parts of D4, D6 and D11; D9, D10, D12 |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
@@ -60,7 +61,7 @@ Module `identity` owns all tables here except `audit_log`. Final columns are fix
 | `user_role` | PK (user_id, role); CHECK role; `created_at` | INSERT | M2-01 |
 | `auth_throttle` (new) | PK (scope, key_hash); `window_start`; `attempts` | INSERT, UPDATE, DELETE | M2-02 |
 | `spring_session`, `spring_session_attributes` | From Spring Session | INSERT, UPDATE, DELETE; for the attributes only INSERT | M2-03 |
-| `audit_log` (module `audit`) | As in [DATABASE_DESIGN.md](DATABASE_DESIGN.md#2-tables) | INSERT only | M2-04 |
+| `audit_log` (module `audit`) | As in [DATABASE_DESIGN.md](DATABASE_DESIGN.md#audit_log) | INSERT, without `id` and `created_at` | M2-04 |
 | `password_reset_token` | user_id FK; `token_hash` UNIQUE; `expires_at`; `used_at`; `created_at` | INSERT, UPDATE, DELETE | M2-05 |
 | `address` | user_id FK; `recipient`, `phone`, `province`, `ward`, `street`; `is_default`; partial UNIQUE (user_id) where default | INSERT, UPDATE, DELETE | M2-06 |
 
@@ -295,7 +296,7 @@ An admin approves the shop in another session, so the change has to happen at th
 - **New session** at login; new ID after a password change. A session exists only after login, so nobody can prepare one for a victim.
 - **End:** logout; 30 minutes without a request; 12 hours after login; password change (other sessions); reset, lock, removed role or new ADMIN (all). Spring Session removes expired rows every minute.
 - **CSRF.** See [section 6](#csrf-for-the-client).
-- **Authorization.** Deny by default. Order of rules: listed public endpoints, `/admin/**` with ADMIN, `/seller/**` with SELLER, everything else in the contract with a login. Each module adds the owner to its query, from the session.
+- **Authorization.** Deny by default. One rule for each endpoint in [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java): public, login, or one role. No wildcards, by the brief of M2-04: `/admin/**` would open a new endpoint before anybody has thought about it. [EndpointCheck](../backend/src/main/java/com/cun/ecommerce/config/EndpointCheck.java) refuses an endpoint that only the rule of another one matches. Each module adds the owner to its query, from the session.
 - **Locked account.** Spring normally checks the status *before* the password and would reveal it to anybody. CUN checks it after (D8). A locked account gets no reset link, without saying so.
 
 | Cookie | Local HTTP | Production |
@@ -469,7 +470,7 @@ After registration the page logs in with a second request, so only one place cre
 | Question | Who did what, and when? | What happens in the system? |
 | M2 content | Password changed, password reset, first admin granted | Login success and failure, limits reached, denied access, email not sent |
 | Written | In the same transaction as the action | Immediately |
-| Person | Account ID | Account ID if known; IP address for security events |
+| Person | Account ID, or "command". No IP address | Account ID if known; IP address for security events |
 | Reader | Admin (M7) | Operator |
 
 Never in either: passwords, hashes, reset tokens or links, session IDs, CSRF tokens, addresses, phone numbers, email addresses. `AuditApi` takes an action from a fixed list and refuses to run outside a transaction (`MANDATORY`), so an undone action leaves no entry.
@@ -730,7 +731,7 @@ Additions to the plan, for the review:
 
 **Decided by the owner on 2026-12-26 (M2-02.1):** the 64 KiB limit for JSON bodies with its [scope](API_CONTRACT.md#request-body), and registration without `Location`.
 
-**M2-03 is in review.** What is proven, and what is not:
+**M2-03 is done.** What is proven, and what is not:
 
 | Scenario | Done | Open |
 |---|---|---|
@@ -768,4 +769,43 @@ Differences from the plan above, for the review:
 
 The review also approved the new session at login, the INSERT-only right on the attributes, and the counted attempts of earlier limits.
 
-The rest of section 9 needs the merge of M2-03. M2-04 also needs the owner's request.
+**M2-04 is in review.** What is proven, and what is not:
+
+| Scenario | Done | Open |
+|---|---|---|
+| ID-09 | Every registered endpoint has exactly one rule or is closed for a named reason (`EndpointRulesTests`). Production endpoints as guest, each role and all roles; test endpoints for each kind of access with 7 combinations of roles (`RoleTests`). Overlapping paths, methods and media types, also without a rule (`EndpointAccessTests`) | Real endpoints with a role: with their milestone |
+| ID-19 | Commit, two kinds of undoing, refused entry, missing table, caught exception, no transaction (`AuditTests`); UPDATE, DELETE, TRUNCATE, ALTER, DROP and backdating refused (`AccountSchemaTests`) | With the real actions in M2-05 and M2-06 |
+| ID-23 | Role removed with a new version: 401. Without: 403 at the next request, other roles stay (`RoleTests`) | — |
+| ID-30 | Made-up values through an audited action: absent in entries, answers and both logs; a phone number as request ID stays out of the database (`AuditPrivacyTests`) | All later flows, M2-07 |
+
+Differences from the plan above, for the review:
+
+| Difference | Reason |
+|---|---|
+| Events are types with their own values, not a name plus a map | A map would accept an email address. Here it does not compile, and a test refuses text fields |
+| `ROLE_GRANTED` with the role covers "first admin granted"; the actor `COMMAND` tells it apart | One kind of event for the same change. `ROLE_REVOKED` comes with the first code that removes a role |
+| `Role` moved from `identity` to `common` | Rules in `config` and entries in `audit` need the names, and `audit` must not know `identity`. Who has which role stays in `identity` |
+| No public API for the current user yet | No other module needs it. It comes with the first that does, together with the check inside the transaction ([above](#requests-that-are-already-running)) |
+| The test of grants also looks at single columns | `has_table_privilege` does not see them, so a right on one column would have been invisible |
+
+M2-04.1, after the independent review of `73f8cd2`:
+
+| Finding | Reproduced | Now |
+|---|---|---|
+| PUBLIC `/shops/{id}` opened `/shops/mine`, which had no rule | Yes, in a test, as guest and as customer. No endpoint of production was open: all five paths are fixed and have rules | 401 or 403, the controller does not run |
+| Two endpoints with one path and different media types | Found while fixing. No order of the rules can solve it | Refused, if rule and controller differ |
+| `?` accepted in a rule | Yes | Refused like `*` |
+| Request ID of the client stored in `audit_log` | Yes | `correlation_id uuid`, made by the server. V5 was changed before its merge; it had never run on the development database |
+
+M2-04.2, after the independent review of `ce9d54a`:
+
+| Finding | Reproduced | Now |
+|---|---|---|
+| Two controller methods with one method and path, different `consumes` or `headers`, one PUBLIC rule | Yes, over HTTP: a guest reached the second one, and `EndpointRulesTests` reported nothing. No endpoint of production is like this | [UniqueEndpoints](../backend/src/main/java/com/cun/ecommerce/config/UniqueEndpoints.java) stops the start. `EndpointRulesTests` reports "Two handlers" |
+| Text log of the profile `dev` without the correlation ID | Yes | Both IDs in every line; the way from an audit entry to the log is tested in both formats |
+
+One exception: Actuator itself has two methods for its thread dump (JSON and text). They are not exposed, and without a rule they stay closed. A controller of CUN on a path of Actuator still stops the start.
+
+Limits: `UniqueEndpoints` sees what is registered at the start, not an endpoint that code adds later. An endpoint that answers from a thread of its own (`Callable`) has neither ID in that thread, so an audited action must run in the thread of the request. The request ID in the technical log can still hold what a client writes.
+
+The rest of section 9 needs the merge of M2-04. M2-05 also needs the owner's request.

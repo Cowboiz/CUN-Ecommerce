@@ -47,6 +47,11 @@ A locked account receives no link. Mailpit captures email in development; nothin
 Two separate questions, both answered on the server:
 
 1. **Role**: may this kind of user call this endpoint? Deny by default in the filter chain.
+   The roles are independent: an admin is not also a seller, and one user can have several. Each endpoint has one line in
+   [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java); wildcards are refused, so a new endpoint stays closed, also for an admin, until somebody has decided.
+   That one decision counts only for its own endpoint: [EndpointCheck](../backend/src/main/java/com/cun/ecommerce/config/EndpointCheck.java) runs after Spring MVC has chosen the controller and refuses the request if the rule belongs to another one, such as `/shops/{id}` for `/shops/mine`.
+   A rule knows only method and path, so these belong to exactly one controller method. [UniqueEndpoints](../backend/src/main/java/com/cun/ecommerce/config/UniqueEndpoints.java) stops the start if two share them and differ only by a header, a parameter or a media type.
+   The test in CI finds a forgotten rule early; this check protects the running application.
 2. **Ownership**: is this particular record theirs? The owner is part of the query, such as
    `findByIdAndShopId(id, currentShopId)`. The shop ID comes from the session user, never from the request.
 
@@ -99,13 +104,19 @@ command using environment variables, never by a default password in code.
 ## 5. Security logging
 
 Log login success and failure, lockout, password change and reset, denied access, shop and product decisions, account
-locks, admin actions on orders, refund completion, setting changes (old and new value) and rejected IPNs, each with time, actor, target, IP and request ID. Never log passwords,
-session IDs, CSRF tokens, signatures or full addresses.
+locks, admin actions on orders, refund completion, setting changes (old and new value) and rejected IPNs, each with time, actor, target and correlation ID. Never log passwords,
+session IDs, CSRF tokens, signatures or full addresses. The IP address is only in the application log, never in the audit log
+(owner, 2026-12-27): audit entries cannot be deleted, and the retention of personal data is open (OQ-14). The correlation ID connects the two: the server creates it for each request, and it is never sent to the client.
+The request ID is not in the audit log, because a client can put personal data into it (owner, 2026-12-28).
 
 Two destinations: the **audit log** in the database holds completed business actions for admins to search (FR-ADM-05), and
 **application logs** hold technical events, such as failed logins and rejected IPNs, that could arrive in large numbers.
 Audit entries cover shop and product decisions (with reason and content revision), changes to controlled vocabularies, account locks, password changes and resets, admin order actions, refund
 completion and setting changes.
+
+Since M2-04 the module `audit` writes the audit log ([table and rights](DATABASE_DESIGN.md#audit_log)). [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) lists what can be recorded.
+Its values are only IDs and fixed names; a test refuses any other type. The reason of a shop or product decision (M3) will be the first text: decide then what it may contain.
+"Append-only" is a promise about the application, not about people: the owner of the table and the database administrator can change every entry.
 
 ## 6. Implemented baseline
 
@@ -114,7 +125,8 @@ Since M1-03 the filter chain denies every request that is not listed in [Securit
 | Now | Later |
 |---|---|
 | Open to everybody: `GET /api/actuator/health` (only the status), `POST /api/v1/auth/register`, `POST /api/v1/auth/login` | Public pages of the shop (M3) |
-| With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | Customer, seller and admin rules (M2-04) |
+| With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | — |
+| Rules for customer, seller and admin exist and are tested (M2-04), but no endpoint needs one yet | With each endpoint, first in M3 |
 | Everything else is denied: 401 for a guest, 403 with a login | Stays |
 | 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Stays |
 | A change without a valid CSRF token gets 403 before the login is checked. Only the header counts | Stays |
@@ -126,7 +138,7 @@ Since M1-05, for errors and logs:
 - Responses never contain text from an exception. Details are fixed sentences; validation messages come from the rule, not from the value.
 - Each request gives one log line with method, path, status and duration. Query string, headers and body are not logged, and path
   parameters such as `;jsessionid=` are removed. Tomcat's own message about unreadable requests is off, because it quotes the query string.
-- A request ID from a client is accepted only in a narrow format, so it cannot forge log lines.
+- A request ID from a client is accepted only in a narrow format, so it cannot forge log lines. It can still hold any text of that format, such as a phone number: it stays in the technical log, which expires, and never reaches the audit log.
 - The log of an unexpected error contains the class and stack frames of the exception, its causes and suppressed exceptions, and the
   SQLState of a database error, but **no message**. [LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java)
   makes this copy. It leaves messages out instead of searching them for secrets, because a search finds only the patterns that somebody thought of.
