@@ -22,6 +22,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -94,6 +96,19 @@ class AccountPrivacyTests {
 
         assertThat(run.log()).contains("\"DEBUG\"");
         assertThat(run.visible()).as("numbers of visible secrets").isEmpty();
+    }
+
+    /** Why these loggers stay at INFO. It also shows that the search above finds a value in the log. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "org.hibernate.orm.jdbc.bind=trace",
+                "org.springframework.jdbc.core=trace",
+                "org.postgresql=trace",
+                "org.springframework.web=debug"
+            })
+    void eachOfTheseLoggersLeaks(String logger) throws Exception {
+        assertThat(run("--logging.level." + logger).visible()).contains(0);
     }
 
     private Run run(String... settings) throws Exception {

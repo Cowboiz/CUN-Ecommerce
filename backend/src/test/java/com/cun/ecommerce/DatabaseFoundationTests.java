@@ -105,11 +105,21 @@ class DatabaseFoundationTests {
         }
     }
 
-    /** Also with the Compose setup, where the server log itself cannot be read (see PersonalDataInLogsTests). */
-    @Test
-    void errorsInTheServerLogHaveNoDetails() throws SQLException {
+    /**
+     * As the application sees them. Also with the Compose setup, where the server log itself cannot be read (see
+     * PersonalDataInLogsTests).
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "log_error_verbosity, terse",
+        "log_statement, none",
+        "log_min_duration_statement, -1",
+        "log_parameter_max_length, -1",
+        "log_parameter_max_length_on_error, 0"
+    })
+    void serverLogShowsNoValues(String setting, String value) throws SQLException {
         try (var app = application.getConnection()) {
-            assertThat(query(app, "SHOW log_error_verbosity")).containsExactly("terse");
+            assertThat(query(app, "SHOW " + setting)).containsExactly(value);
         }
     }
 
@@ -143,6 +153,16 @@ class DatabaseFoundationTests {
                 "TRUNCATE flyway_schema_history",
                 "ALTER TABLE flyway_schema_history ADD COLUMN forbidden int",
                 "DROP TABLE flyway_schema_history",
+                "CREATE DATABASE forbidden",
+                "CREATE FUNCTION forbidden() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+                "ALTER ROLE cun_app CREATEROLE",
+                "ALTER ROLE cun_migration PASSWORD NULL",
+                "GRANT cun_migration TO cun_app",
+                "SELECT rolpassword FROM pg_authid",
+                // Would bring values into the server log.
+                "SET log_error_verbosity = 'default'",
+                "SET log_statement = 'all'",
+                "ALTER SYSTEM SET log_statement = 'all'",
                 // The mark that TestDatabaseGuard trusts.
                 "COMMENT ON DATABASE cun IS 'forbidden'"
             })
@@ -199,15 +219,16 @@ class DatabaseFoundationTests {
         }
     }
 
-    @Test
-    void applicationMayNotUseOtherDatabases() throws SQLException {
+    @ParameterizedTest
+    @ValueSource(strings = {"postgres", "template1"})
+    void applicationMayNotUseOtherDatabases(String other) throws SQLException {
         String verified;
         try (var app = application.getConnection()) {
             verified = app.getMetaData().getURL();
         }
         assertThat(verified).endsWith("/cun");
         var error = catchThrowable(() -> DriverManager.getConnection(
-                        verified.replaceFirst("/cun$", "/postgres"), "cun_app", applicationPassword)
+                        verified.replaceFirst("/cun$", "/" + other), "cun_app", applicationPassword)
                 .close());
         assertThat(error).isInstanceOf(SQLException.class);
         assertThat(((SQLException) error).getSQLState()).isEqualTo(PERMISSION_DENIED);

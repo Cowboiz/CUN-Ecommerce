@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cun.ecommerce.CunApplication;
 import com.cun.fixture.ApiClient;
+import com.cun.fixture.Canaries;
 import com.cun.fixture.SeparateProcess;
 import com.cun.fixture.TestDatabase;
 import java.nio.file.Files;
@@ -61,16 +62,23 @@ class RegistrationPrivacyTests {
                 .extracting(line -> line.substring(0, 3))
                 .containsExactly("201", "409", "400", "400", "500", "429");
         var hash = Files.readString(directory.resolve("hash.txt"));
-        assertThat(hash).startsWith("{bcrypt}$2a$12$");
+        assertThat(hash.startsWith("{bcrypt}$2a$12$")).as("form of the hash").isTrue();
 
         // Only the first answer shows the owner the address and the name. Nothing shows a password or a hash.
-        assertThat(answers.getFirst())
-                .contains("mail" + canary, "Name" + canary)
-                .doesNotContain("pass" + canary, "$2a$");
-        assertThat(answers.subList(1, answers.size()))
-                .noneMatch(line -> line.contains(canary) || line.contains("$2a$"));
-        assertThat(log).doesNotContainIgnoringCase(canary).doesNotContain("$2a$", hash);
-        assertThat(serverLog).doesNotContainIgnoringCase(canary).doesNotContain("$2a$", hash);
+        // Only the kind and the place, so that a failure does not print the values.
+        var values = new Canaries();
+        values.add("email", "mail" + canary);
+        values.add("name", "Name" + canary);
+        values.add("password", "pass" + canary);
+        values.add("hash", hash);
+        values.add("any value", canary);
+        values.add("start of a hash", "{bcrypt}$2a$");
+        assertThat(values.in(answers.getFirst())).as("first answer").containsExactly("email", "name", "any value");
+        assertThat(values.in(String.join("\n", answers.subList(1, answers.size()))))
+                .as("other answers")
+                .isEmpty();
+        assertThat(values.in(log)).as("application log").isEmpty();
+        assertThat(values.in(serverLog)).as("server log").isEmpty();
 
         // The failure can still be explained, with the request ID that the client has.
         assertThat(serverLog).contains("no_customer");

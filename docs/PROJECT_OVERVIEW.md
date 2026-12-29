@@ -46,5 +46,6 @@ described as processing real money.
 | How do we work and test? | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [TESTING_STRATEGY.md](TESTING_STRATEGY.md) |
 | Which vulnerabilities are accepted for now? | [VULNERABILITY_EXCEPTIONS.md](VULNERABILITY_EXCEPTIONS.md) |
 | What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M2_PLAN.md](M2_PLAN.md) (current milestone) |
+| How is it proven that personal data stays where it belongs? | [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md) |
 | How was M1 built, and what was checked at its end? | [M1_PLAN.md](M1_PLAN.md), [M1_COMPLETION_REPORT.md](M1_COMPLETION_REPORT.md) |
 | What is uncertain? | [RISK_REGISTER.md](RISK_REGISTER.md) |
