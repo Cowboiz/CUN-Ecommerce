@@ -57,6 +57,7 @@ Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D
 | M2-05 | Password recovery, first admin | DONE. Merged as `cd4bd38` ([PR 24](https://github.com/Cowboiz/CUN-Ecommerce/pull/24)) | M2-04 |
 | M2-06 | Profile, password change, addresses | DONE. Merged as `7e8131a` ([PR 25](https://github.com/Cowboiz/CUN-Ecommerce/pull/25)) | M2-04 |
 | M2-07 | Audit and privacy verification, [report](M2_PRIVACY_VERIFICATION.md) | IN REVIEW | M2-05, M2-06 |
+| M2-07.2 | V8: narrower UPDATE on `user_account`, [finding 3](M2_PRIVACY_VERIFICATION.md#8-findings) | TODO | M2-07 merged |
 | M2-08 | Login screens | TODO | M2-03, M2-05, screens approved |
 | M2-09 | Account screens | TODO | M2-06, M2-08 |
 | M2-10 | Acceptance | TODO | M2-07, M2-09 |

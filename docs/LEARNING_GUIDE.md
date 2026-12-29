@@ -2689,6 +2689,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì, vì sao:** một giá trị bịa, mới ở mỗi lần chạy, cho đi qua hệ thống rồi đi tìm. Thấy nó ở đâu là biết dữ liệu thật cũng tới đó.
 - **Ví dụ trong CUN:** `StoredValuesTests` cho một người giả dùng mọi luồng, rồi tìm từng giá trị trong mọi cột của mọi bảng, kể cả trong cột byte.
+- **Có và ở đâu:** tìm trong `pg_dump` chỉ biết giá trị có tồn tại. Muốn biết nó chỉ nằm ở đúng một cột thì phải tìm theo từng cột.
 - **Đánh đổi:** chỉ tìm được dạng đã nghĩ tới. Giá trị bị mã hoá Base64 thì phép tìm này không thấy.
 - **Hỏi:** "Sao không dùng một email cố định?" **Đáp:** "Giá trị cố định có thể nằm sẵn trong code hay tài liệu, và kết quả của lần chạy trước trông như lần này."
 
@@ -2697,6 +2698,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Là gì, vì sao:** test "không tìm thấy gì" xanh cả khi log rỗng hoặc đọc nhầm container. Positive control chứng minh phép tìm có thể tìm thấy.
 - **Ví dụ trong CUN:** `WrongInputTests` tự gây một lỗi cast ở cuối. Nó phải thấy đúng lỗi đó trong log PostgreSQL, rồi mới được kết luận là trước đó không có lỗi nào.
 - **Đánh đổi:** mỗi khẳng định "không có" phải kèm một khẳng định "có", nên test dài gấp đôi.
+- **Test xanh vì sai lý do:** trước M2-07.1, test gửi `newPassword` là số kèm một link bịa. Server trả 400 vì link, không phải vì kiểu dữ liệu, nên bỏ hẳn lớp kiểm tra kiểu mà test vẫn xanh. Cách sửa: chỉ để một giá trị sai trong một request hợp lệ, và so đúng mã lỗi.
 - **Hỏi:** "Test đỏ sau khi phá code là đủ chưa?" **Đáp:** "Chưa. Phải đỏ vì đúng lý do. Đỏ vì lỗi biên dịch hay hết RAM không chứng minh gì."
 
 ### 32.6 Secure logging
@@ -2738,7 +2740,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì, vì sao:** `GRANT UPDATE ON bảng` cho mọi cột, kể cả cột thêm sau này. `GRANT UPDATE (cột)` chỉ cho cột được nêu tên.
 - **Ví dụ trong CUN:** `cun_app` sửa được `address.street` nhưng không sửa được `address.user_id`: không câu SQL nào của ứng dụng chuyển được địa chỉ sang người khác.
-- **Đánh đổi:** thêm cột thì phải thêm quyền. `user_account` (M2-01) vẫn dùng quyền theo bảng, nên rộng hơn mức cần: phát hiện này được ghi trong báo cáo.
+- **Đánh đổi:** thêm cột thì phải thêm quyền. `user_account` (M2-01) vẫn dùng quyền theo bảng, nên rộng hơn mức cần: việc thu hẹp đã được duyệt cho migration V8 (M2-07.2).
 - **Hỏi:** "Thu quyền một cột khi đã cấp cả bảng được không?" **Đáp:** "`REVOKE UPDATE (cột)` không có tác dụng khi quyền nằm ở mức bảng. Phải thu quyền bảng rồi cấp lại từng cột."
 
 ### 32.12 Transactional audit

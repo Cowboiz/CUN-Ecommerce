@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cun.fixture.Browser;
 import com.cun.fixture.Canaries;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
@@ -45,18 +48,18 @@ class StoredValuesTests extends PasswordResetTestBase {
                         "address.recipient: recipient",
                         "address.street: street",
                         "address.ward: ward",
+                        "password_reset_token.token_hash: hash of the open link",
+                        "password_reset_token.token_hash: hash of the used link",
                         // Ended sessions are gone: the first with the change of the password, the second when it was
                         // used again
                         // after the reset. The token of a guest exists only in the browser.
                         "spring_session.session_id: session",
                         "spring_session_attributes.attribute_bytes: CSRF token",
                         "user_account.display_name: new name",
-                        "user_account.email: email");
-        // The link itself is only in the email. The database has its hash, which nobody can turn back into the link.
+                        "user_account.email: email",
+                        // The hashes of the first two passwords are gone. Each was here before the next change.
+                        "user_account.password_hash: hash of the third password");
         assertThat(openLinks()).isEqualTo(1);
-        assertThat(sql.queryForList(
-                        "SELECT DISTINCT octet_length(token_hash) FROM password_reset_token", Integer.class))
-                .containsExactly(32);
         // Both changes left an entry, the name and the address none.
         assertThat(sql.queryForList("SELECT action FROM audit_log ORDER BY id", String.class))
                 .containsExactly("PASSWORD_CHANGED", "PASSWORD_RESET");
@@ -84,6 +87,31 @@ class StoredValuesTests extends PasswordResetTestBase {
         });
     }
 
+    /** The same with the two kinds of hashes, which are copied here to places where they do not belong. */
+    @Test
+    void searchFindsACopiedHash() throws Exception {
+        values.add("password hash", bcrypt(HASH));
+        values.add("link hash", sha256(newToken(account)));
+        var asOwner = new TransactionTemplate(new JdbcTransactionManager(owner.getDataSource()));
+        asOwner.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            owner.execute("""
+                    CREATE TABLE planted AS
+                    SELECT password_hash AS note, convert_to(password_hash, 'UTF8') AS content, token_hash AS copy,
+                           jsonb_build_object('a', encode(token_hash, 'hex')) AS details
+                      FROM user_account JOIN password_reset_token ON user_id = user_account.id""");
+
+            assertThat(places(owner))
+                    .containsExactly(
+                            "password_reset_token.token_hash: link hash",
+                            "planted.content: password hash",
+                            "planted.copy: link hash",
+                            "planted.details: link hash",
+                            "planted.note: password hash",
+                            "user_account.password_hash: password hash");
+        });
+    }
+
     private void useEveryFlow(String email, String password) throws Exception {
         var requestId = values.add("request ID", "request-" + UUID.randomUUID());
         values.add("address of the client", "127.0.0.1");
@@ -95,6 +123,7 @@ class StoredValuesTests extends PasswordResetTestBase {
         assertThat(send(browser, HttpMethod.POST, "/api/v1/auth/register", registration)
                         .status())
                 .isEqualTo(201);
+        rememberHash("first", email);
         assertThat(browser.login(email, "x" + password, "X-Request-ID", requestId)
                         .status())
                 .isEqualTo(401);
@@ -119,6 +148,7 @@ class StoredValuesTests extends PasswordResetTestBase {
         var change = Map.of("currentPassword", password, "newPassword", second);
         assertThat(send(browser, HttpMethod.PUT, "/api/v1/me/password", change).status())
                 .isEqualTo(204);
+        rememberHash("second", email);
         values.add("second session", browser.session());
 
         var third = values.add("third password", "third" + canary);
@@ -126,6 +156,7 @@ class StoredValuesTests extends PasswordResetTestBase {
         assertThat(send(new Browser(port), HttpMethod.POST, "/api/v1/auth/password-resets", used)
                         .status())
                 .isEqualTo(204);
+        rememberHash("third", email);
         assertThat(browser.me().status()).as("session from before the reset").isEqualTo(401);
         link("open link", email, 2);
         browser = new Browser(port);
@@ -143,7 +174,35 @@ class StoredValuesTests extends PasswordResetTestBase {
                                 Map.of("email", email))
                         .status())
                 .isEqualTo(202);
-        return values.add(kind, MAIL.await(numberOfEmails).text().replaceAll("(?s).*#token=(\\S+).*", "$1"));
+        var token = values.add(kind, MAIL.await(numberOfEmails).text().replaceAll("(?s).*#token=(\\S+).*", "$1"));
+        // Calculated from the link in the email, not read from the database.
+        values.add("hash of the " + kind, sha256(token));
+        assertThat(places(owner)).contains("password_reset_token.token_hash: hash of the " + kind);
+        return token;
+    }
+
+    /** Also shows that the search finds it while it is in use. */
+    private void rememberHash(String number, String email) {
+        var kind = "hash of the " + number + " password";
+        values.add(
+                kind,
+                bcrypt(sql.queryForObject(
+                        "SELECT password_hash FROM user_account WHERE email = ?", String.class, email)));
+        assertThat(places(owner))
+                .filteredOn(place -> place.contains("password_hash") || place.contains(" password"))
+                .containsExactly("user_account.password_hash: " + kind);
+    }
+
+    /** Without the name of the algorithm in front, so that a copy without it is found too. */
+    private static String bcrypt(String stored) {
+        assertThat(stored.startsWith("{bcrypt}$2a$")).as("form of the hash").isTrue();
+        return stored.substring("{bcrypt}".length());
+    }
+
+    /** In the form in which the search sees bytes. */
+    private static String sha256(String token) throws Exception {
+        return HexFormat.of()
+                .formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII)));
     }
 
     /** In every column of every table, so a new table is searched without a change here. */

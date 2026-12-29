@@ -3,6 +3,7 @@ package com.cun.ecommerce.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import com.cun.fixture.ApiClient.Answer;
 import com.cun.fixture.Browser;
 import com.cun.fixture.TestDatabase;
 import java.io.IOException;
@@ -11,10 +12,12 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,27 +34,38 @@ import tools.jackson.databind.json.JsonMapper;
  * Sends unusable values in every field of every request body to a real PostgreSQL. No setting keeps a value of the wrong type out
  * of the server log, so it must be refused before it reaches a statement (ID-30). Endpoints and fields come from the contract:
  * a new one is tested without a change here, or this test asks for a valid example of its value.
+ *
+ * <p>Everything else about a request is good: the login, the link, the current password, the address. So the one bad value is the
+ * only possible reason for a refusal, and the code must be the one of the contract.
  */
 @ExtendWith(OutputCaptureExtension.class)
 @Tag("database")
 @Tag("container")
-class WrongInputTests extends LoginTestBase {
+class WrongInputTests extends PasswordResetTestBase {
 
-    private static final Map<String, String> VALID = Map.ofEntries(
-            Map.entry("email", "\"somebody@example.test\""),
-            Map.entry("password", "\"" + PASSWORD + "\""),
-            Map.entry("currentPassword", "\"" + PASSWORD + "\""),
-            Map.entry("newPassword", "\"seven-green-umbrellas\""),
-            Map.entry("token", "\"" + "A".repeat(43) + "\""),
-            Map.entry("displayName", "\"An\""),
-            Map.entry("recipient", "\"An\""),
-            Map.entry("phone", "\"0912345678\""),
-            Map.entry("province", "\"A\""),
-            Map.entry("ward", "\"B\""),
-            Map.entry("street", "\"C\""),
-            Map.entry("isDefault", "false"));
+    private static final String ACCEPTED = "accepted";
+    private static final String MALFORMED = "400 MALFORMED_REQUEST";
+
+    /** Without the token of a link and the email address, which depend on the request. */
+    private static final Map<String, String> VALID = Map.of(
+            "password", PASSWORD,
+            "currentPassword", PASSWORD,
+            "newPassword", NEW_PASSWORD,
+            "displayName", "An",
+            "recipient", "An",
+            "phone", "0912345678",
+            "province", "A",
+            "ward", "B",
+            "street", "C");
 
     private final String canary = "canary" + UUID.randomUUID().toString().replace("-", "");
+    private UUID address;
+    private String link;
+
+    @AfterEach
+    void removeEntries() {
+        owner.execute("TRUNCATE audit_log");
+    }
 
     static Stream<Arguments> bodies() throws IOException {
         var contract =
@@ -80,34 +94,33 @@ class WrongInputTests extends LoginTestBase {
     @MethodSource("bodies")
     void unusableValuesNeverReachAStatement(String method, String path, List<String> fields, CapturedOutput output)
             throws Exception {
-        assertThat(VALID).containsKeys(fields.toArray(String[]::new));
-        browser.login(EMAIL, PASSWORD);
-        var address = path.replace("{id}", UUID.randomUUID().toString());
         int before = TestDatabase.serverLog().length();
         var problems = new ArrayList<String>();
 
+        // Without a bad value the same request works.
+        check(method, path, fields, "", "nothing wrong", null, problems);
         for (var field : fields) {
-            // A wrong type is always an error.
             var values = new LinkedHashMap<String, String>();
-            values.put("number", "20261229");
+            // Long enough for a password, if somebody turned it into a text.
+            values.put("number", "8261937405182736");
             values.put("list", "[\"" + canary + "\"]");
             values.put("object", "{\"a\":\"" + canary + "\"}");
-            values.put("wrong scalar", VALID.get(field).startsWith("\"") ? "true" : "\"" + canary + "\"");
+            values.put("wrong scalar", field.equals("isDefault") ? "\"" + canary + "\"" : "true");
             values.put("half a character", "\"" + canary + "\\ud800\"");
             values.put("long", "\"" + canary.repeat(50) + "\"");
-            values.forEach((kind, value) -> check(method, address, fields, field, kind, value, true, problems));
-            // A password may contain any character, and a missing "isDefault" is allowed. But no error of the server.
-            for (var value : List.of("\"" + canary + "\\u0000\"", "\"\"", "null")) {
-                check(method, address, fields, field, value.contains("u0000") ? "NUL" : value, value, false, problems);
-            }
+            values.put("NUL", "\"" + canary + "\\u0000\"");
+            values.put("empty", "\"\"");
+            values.put("null", "null");
+            values.forEach((kind, value) -> check(method, path, fields, field, kind, value, problems));
         }
-        check(method, address, fields, "", "text instead of an object", "\"" + canary + "\"", true, problems);
+        check(method, path, fields, "", "text instead of an object", "\"" + canary + "\"", problems);
 
         assertThat(problems).isEmpty();
         assertThat(errorsOfTheServerSince(before)).isEmpty();
         assertThat(output.toString().contains(canary)).as("canary in the log").isFalse();
         // Not vacuous: the requests did reach the application.
-        assertThat(output.toString().contains(method + " " + address + " 400")).isTrue();
+        assertThat(output.toString().contains(method + " " + path.replace("{id}", address.toString()) + " 400"))
+                .isTrue();
     }
 
     /** An ID in the path is the other way in. The path itself may be in the log, so nothing private belongs there. */
@@ -122,10 +135,9 @@ class WrongInputTests extends LoginTestBase {
                 List.of("1", "x", "%27", "0193f0a1-0000-7000-8000-00000000000g", "%F0%9F%98%80", "a".repeat(300))) {
             for (var method : List.of(HttpMethod.PUT, HttpMethod.DELETE)) {
                 var body = method == HttpMethod.PUT ? AddressTests.address("An") : null;
-                assertThat(send(browser, method, "/api/v1/me/addresses/" + id, body)
-                                .status())
+                assertThat(outcome(send(browser, method, "/api/v1/me/addresses/" + id, body)))
                         .as(id)
-                        .isEqualTo(400);
+                        .isEqualTo("400 VALIDATION_FAILED [id]");
             }
         }
 
@@ -141,7 +153,7 @@ class WrongInputTests extends LoginTestBase {
             var guest = new Browser(port);
             guest.cookies.put("__Host-CUN_SESSION", value);
             guest.cookies.put("CUN_SESSION", value);
-            assertThat(guest.me().status()).isEqualTo(401);
+            assertRefused(guest.me(), 401, "UNAUTHENTICATED");
         }
 
         assertThat(errorsOfTheServerSince(before)).isEmpty();
@@ -155,27 +167,107 @@ class WrongInputTests extends LoginTestBase {
             String field,
             String kind,
             String value,
-            boolean mustBeRefused,
             List<String> problems) {
-        // The limits are not the subject.
-        owner.execute("TRUNCATE auth_throttle");
-        var body = field.isEmpty()
+        prepare();
+        var body = field.isEmpty() && value != null
                 ? value
                 : fields.stream()
-                        .map(it -> "\"" + it + "\":" + (it.equals(field) ? value : VALID.get(it)))
+                        .map(it -> "\"" + it + "\":" + (it.equals(field) ? value : valid(it, path)))
                         .collect(Collectors.joining(",", "{", "}"));
-        // A login or a new password takes the token away. Without one, the request would end before its body is read.
-        if (browser.token() == null) {
+        var before = content();
+        var answer = browser.send(HttpMethod.valueOf(method), path.replace("{id}", address.toString()), body);
+
+        var name = field + ", " + kind + ": ";
+        var expected = value == null ? ACCEPTED : expected(path, field, kind);
+        if (!outcome(answer).equals(expected)) {
+            problems.add(name + outcome(answer) + " instead of " + expected);
+        }
+        if (answer.status() >= 400) {
+            if ((answer.headers() + answer.body()).contains(canary)) {
+                problems.add(name + "the answer shows the value");
+            }
+            // Also: a link that was sent with a bad password still works.
+            if (!content().equals(before)) {
+                problems.add(name + "refused, but something has changed");
+            }
+        }
+    }
+
+    /** From docs/API_CONTRACT.md: another JSON type is MALFORMED_REQUEST, a missing value or a broken rule VALIDATION_FAILED. */
+    private static String expected(String path, String field, String kind) {
+        if (field.isEmpty()
+                || List.of("number", "list", "object", "wrong scalar").contains(kind)) {
+            return MALFORMED;
+        }
+        if (field.equals("isDefault")) {
+            // The only value that may be missing. The others are texts here.
+            return kind.equals("null") ? ACCEPTED : MALFORMED;
+        }
+        if (field.equals("token") && !kind.equals("null")) {
+            return "400 RESET_LINK_INVALID";
+        }
+        // A password may contain any character, so this is only another password.
+        if (kind.equals("NUL") && field.equals("currentPassword")) {
+            return "400 CURRENT_PASSWORD_WRONG";
+        }
+        if (kind.equals("NUL") && field.equals("password") && path.endsWith("/login")) {
+            return "401 INVALID_CREDENTIALS";
+        }
+        if (kind.equals("NUL") && field.toLowerCase(Locale.ROOT).endsWith("password")) {
+            return ACCEPTED;
+        }
+        return "400 VALIDATION_FAILED [" + field + "]";
+    }
+
+    /** Status, code and the names of the wrong fields. One field can break several rules. */
+    private static String outcome(Answer answer) {
+        if (answer.status() < 400) {
+            return ACCEPTED;
+        }
+        var problem = JsonMapper.shared().readTree(answer.body());
+        var wrong = problem.path("errors").values().stream()
+                .map(error -> error.path("field").asString())
+                .distinct()
+                .toList();
+        return answer.status() + " " + problem.path("code").asString() + (wrong.isEmpty() ? "" : " " + wrong);
+    }
+
+    /** The state in which every request with good values works, whatever the request before has done. */
+    private void prepare() {
+        owner.execute("TRUNCATE auth_throttle, password_reset_token, address, audit_log");
+        owner.update("DELETE FROM user_role WHERE user_id <> ?", account);
+        owner.update("DELETE FROM user_account WHERE id <> ?", account);
+        sql.update("UPDATE user_account SET password_hash = ? WHERE id = ?", HASH, account);
+        address = sql.queryForObject("""
+                INSERT INTO address (user_id, recipient, phone, province, ward, street, is_default)
+                VALUES (?, 'An', '0912345678', 'A', 'B', 'C', true) RETURNING id""", UUID.class, account);
+        link = newToken(account);
+        // A reset ends the login. This also gets a new CSRF token.
+        if (browser.me().status() != 200) {
+            browser = new Browser(port);
+            assertLoggedIn(browser.login(EMAIL, PASSWORD));
             browser.me();
         }
-        var answer = browser.send(HttpMethod.valueOf(method), path, body);
-        boolean expected = mustBeRefused ? answer.status() == 400 : answer.status() < 500;
-        if (!expected) {
-            problems.add(field + ", " + kind + ": status " + answer.status());
-        }
-        if (answer.status() >= 400 && (answer.headers() + answer.body()).contains(canary)) {
-            problems.add(field + ", " + kind + ": the answer shows the value");
-        }
+    }
+
+    private String valid(String field, String path) {
+        var value = switch (field) {
+            case "isDefault" -> null;
+            case "token" -> link;
+            case "email" -> path.endsWith("/login") ? EMAIL : "new@example.test";
+            default -> {
+                assertThat(VALID).as("valid examples").containsKey(field);
+                yield VALID.get(field);
+            }
+        };
+        return value == null ? "false" : "\"" + value + "\"";
+    }
+
+    private List<Object> content() {
+        return List.of(
+                state(),
+                sql.queryForObject("SELECT count(*) FROM user_account", Integer.class),
+                sql.queryForList("SELECT a::text FROM address a ORDER BY id", String.class));
     }
 
     /**

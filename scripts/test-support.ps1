@@ -7,11 +7,15 @@ function Hide-Secret([string] $Text) {
     foreach ($secret in $secrets) { $Text = $Text.Replace($secret, '***') }
     $Text
 }
+# Also values that the test does not know yet, because the failing step was the one that should tell it: a hash, a cookie, a link
+# and the code for the first admin, which is a number with eight digits.
+function Format-Detail([string] $Text) {
+    (Hide-Secret $Text) -replace '\$2a\$\S+|(?<=(SESSION|XSRF-TOKEN|token)=)[\w-]{20,}|(?<!\d)\d{8}(?!\d)', '***'
+}
 function Add-Check([string] $Name, [bool] $Passed, [string] $Detail) {
     $results.Add($Passed)
     Write-Host "$($Passed ? 'PASS' : 'FAIL')  $Name"
-    # Also values that the test does not know yet, because the failing step was the one that should tell it.
-    if (-not $Passed -and $Detail) { Write-Host "      $((Hide-Secret $Detail) -replace '\$2a\$\S+|(?<=(SESSION|XSRF-TOKEN|token)=)[\w-]{20,}', '***')" }
+    if (-not $Passed -and $Detail) { Write-Host "      $(Format-Detail $Detail)" }
 }
 # Runs Docker and stops the test when the command fails, so that no later check can pass by accident.
 function Invoke-Docker {

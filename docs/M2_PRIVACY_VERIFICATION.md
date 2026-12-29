@@ -2,7 +2,7 @@
 
 Status: in review. Baseline `7e8131a` (merge of [PR 25](https://github.com/Cowboiz/CUN-Ecommerce/pull/25)), CI green 8/8. Requirements NFR-03, NFR-06; scenarios ID-18, ID-19, ID-30 of [M2_PLAN.md](M2_PLAN.md#10-tests).
 
-This task checks what M2-01 to M2-06 built. It adds no feature, changes no production code, no migration and no setting. The rules themselves are in [M2_PLAN.md, section 7](M2_PLAN.md#7-audit-and-privacy) and [SECURITY.md](SECURITY.md#5-security-logging).
+This task checks what M2-01 to M2-06 built. It adds no feature, changes no production code, no migration and no setting. The evidence was made stronger after the first review (M2-07.1, [section 11](#11-evidence-corrected-after-the-review)). The rules themselves are in [M2_PLAN.md, section 7](M2_PLAN.md#7-audit-and-privacy) and [SECURITY.md](SECURITY.md#5-security-logging).
 
 ## 1. How it is checked
 
@@ -22,8 +22,8 @@ Results on 2026-12-29:
 | Suite | Passed | Before M2-07 |
 |---|---|---|
 | Fast backend tests | 513 | 511 |
-| PostgreSQL tests, also in reverse order | 609 | 558 |
-| Complete system | 70 checks | 69 |
+| PostgreSQL tests, also in reverse order | 610 | 558 |
+| Complete system | 71 checks | 69 |
 | Faults of the infrastructure, database, its faults, workspaces | 13, 18, 10, 21 | Same |
 | Frontend | 83 | Same |
 
@@ -35,11 +35,11 @@ Results on 2026-12-29:
 | Login | Accepted, wrong, unknown, locked, damaged hash, not stored, no table, limit | Password, session ID, CSRF token | `LoginPrivacyTests` (HTTP), Stack | — |
 | Logout, `GET /auth/me` | Good, old and misplaced token, ended session, session without values | Session ID, CSRF token | `LoginPrivacyTests`, `SessionCsrfTests`, `PasswordChangeTests` (HTTP) | Unusable cookies (`WrongInputTests`) |
 | Reset request | Sent, unknown; mail server refusing, failing late, slow, offline | Email, link | `PasswordResetPrivacyTests`, `ResetLinkWorkerTests`, `EmailSenderTests`, Stack | — |
-| Reset completion | Done, used, bad token, bad password, refused audit entry | Token, passwords, hashes | `PasswordResetPrivacyTests` (HTTP), Stack | Token is in no table (`StoredValuesTests`) |
+| Reset completion | Done, used, bad token, bad password, refused audit entry | Token, passwords, hashes | `PasswordResetPrivacyTests` (HTTP), Stack | Token is in no table, its SHA-256 only in `password_reset_token`; a bad password leaves a working link as it was (`StoredValuesTests`, `WrongInputTests`) |
 | First admin | Done, wrong proofs, no terminal, failed mail, refused audit entry | Password, code, email | `FirstAdminCommandTests` (DB), Stack: screen | Stack: **the code** in all logs and in the database |
 | Profile, password change | Done, bad values, wrong password, limit, failed SQL | Name, passwords | `AccountPrivacyTests` (HTTP), Stack | — |
 | Addresses | Created, replaced, deleted, foreign, bad values, failed SQL | Recipient, phone, address | `AccountPrivacyTests`, `AddressTests` (HTTP), Stack | — |
-| Every body of the contract | Wrong type, NUL, half a character, too long, missing, no object | All of the above | Single endpoints | **All 8 bodies and all their fields**, from `openapi.json` (`WrongInputTests`) |
+| Every body of the contract | Wrong type, NUL, half a character, too long, missing, no object | All of the above | Single endpoints | **All 8 bodies and all their fields**, from `openapi.json`, each with otherwise good values and the exact code (`WrongInputTests`) |
 | Broken SQL | Unique, check, length, failed batch, cast | Email, name, hash | `PersonalDataInLogsTests` (HTTP) | — |
 | Unexpected exception | Message, cause, suppressed, half an answer | Made-up secret | `LoggableExceptionTests`, `ExceptionLogTests`, `JsonLogTests` (M, HTTP) | — |
 | Roles and audit | Allowed, denied, undone, no table | Request ID, name | `RoleTests`, `AuditTests`, `AuditPrivacyTests` (DB, HTTP) | — |
@@ -52,7 +52,7 @@ Results on 2026-12-29:
 | Name | `user_account.display_name`; own answers | Same |
 | Recipient, phone, address | `address`; own answers | Same |
 | Password | The request only | Everywhere else |
-| Password hash | `user_account.password_hash` | Logs, audit, answers |
+| Password hash | `user_account.password_hash`, only the present one | Logs, audit, answers, every other column; the hash of an old password everywhere |
 | Session ID | `spring_session`, cookie of its owner | Logs, audit, bodies. After a reset the row of an old session is useless and stays until it is used again or expires |
 | CSRF token | `spring_session_attributes`, cookie and header | Logs, audit; token of a guest also in the database |
 | Reset link | Email in Mailpit; SHA-256 in `password_reset_token` | Raw token in database, logs, answers |
@@ -61,7 +61,10 @@ Results on 2026-12-29:
 | Address of the client | Technical log for security events; as a hash in `auth_throttle` | Audit, every table as text |
 | Database passwords | Files in `/run/secrets` | Logs, images, `docker inspect` |
 
-Two tests compare this with the whole database: [StoredValuesTests](../backend/src/test/java/com/cun/ecommerce/identity/StoredValuesTests.java) searches every column of every table after all flows, also inside bytes, and expects exactly nine places. `test-stack.ps1` does the same with `pg_dump` of the complete system.
+Two tests search the whole database, and they do not prove the same:
+
+- [StoredValuesTests](../backend/src/test/java/com/cun/ecommerce/identity/StoredValuesTests.java) searches every column of every table after all flows, also inside bytes, and expects exactly twelve places. A value in one more column is noticed. It knows the hashes too: that of each password while it is in use and after its end, and the SHA-256 of each link, calculated from the link in the email.
+- `test-stack.ps1` searches the text of `pg_dump` of the complete system. It says whether a value exists, not where. So it proves that passwords, links, the code and ended sessions are nowhere, and that audit and counters have no personal value. **A second copy of a value that may be stored, such as an email in a wrong column, stays unseen there.**
 
 The email in Mailpit is no leak: a mailbox is the place for it. The logs of Mailpit are searched like all others.
 
@@ -130,7 +133,7 @@ Each on a copy with its own temporary database, with the smallest test that can 
 | Mail library at TRACE | `PasswordResetPrivacyTests` |
 | Exception logged as it is, without `LoggableException` | `ExceptionLogTests`, `JsonLogTests` |
 | nginx logs the query | `test-stack.ps1`: a query string |
-| Admin command logs its code at WARN | `test-stack.ps1`: the code of the command. At INFO nothing appears, because the command logs from WARN on |
+| Admin command logs its code at WARN and ends with an error | `test-stack.ps1`: the code on the screen and in the logs. The report prints the screen with `***` instead of the code. At INFO nothing appears, because the command logs from WARN on |
 | Request ID of the client in the details of an entry | `AuditPrivacyTests` |
 | Client decides the correlation ID | `AuditPrivacyTests`, `AuditTests` |
 | `cun_app` may UPDATE `audit_log` | `AccountSchemaTests` |
@@ -140,8 +143,12 @@ Each on a copy with its own temporary database, with the smallest test that can 
 | Output of a failed test program without masking | `CanariesTests` |
 | PUBLIC may read `address` | `DatabaseRightsTests`. **The older comparison of the rights of `cun_app` did not see it** |
 | `cun_app` may DELETE from future tables | `DatabaseRightsTests` |
-| Names with control characters are accepted | `WrongInputTests`: error of the server |
+| Names with control characters are accepted | `WrongInputTests`: 500 instead of `VALIDATION_FAILED` |
 | Network address of the client in the session | `StoredValuesTests` |
+| JSON types are not checked: a number becomes a text | `WrongInputTests`: all 8 bodies. **Before M2-07.1 only 5**: the reset, the request for a link and the password change stayed green, although a number was accepted as the new password |
+| A trigger copies each new password hash to another table | `StoredValuesTests`: that column. **Not noticed before M2-07.1** |
+| Stored hash of a link is not the SHA-256 of the link | `StoredValuesTests`. **Not noticed by it before M2-07.1**, only by `PasswordResetTests` |
+| A bad new password ends the link | `WrongInputTests`: refused, but something has changed |
 
 Four loggers are also switched on in every run of `AccountPrivacyTests`, one at a time, and each must leak: Hibernate bind, Spring JDBC and the PostgreSQL driver at TRACE, Spring Web at DEBUG. So the search for leaks proves itself in CI too.
 
@@ -153,16 +160,18 @@ No leak in production code was found. Severity: P0/P1 security hole or loss of d
 |---|---|---|---|
 | 1 | P2, tests | A failing `RegistrationPrivacyTests` or `PersonalDataInLogsTests`, or a test program that ends with an error, printed the canaries and the complete log into the report. With invented data no harm, but the same pattern would hide a real leak in a public log | Corrected: kinds and places only, printed output is masked |
 | 2 | P2, tests | The code for the first admin was searched on the screen of the command, but not in the logs or the database | Corrected in `test-stack.ps1` |
-| 3 | P3 | `cun_app` may change `id`, `email` and `created_at` of an account, because V2 grants UPDATE on the whole table. No statement of the application does it | Open. **Proposal for a later migration**, for the owner to decide: UPDATE only on `display_name`, `password_hash`, `status`, `security_version`, `updated_at` |
+| 3 | P3 | `cun_app` may change `id`, `email` and `created_at` of an account, because V2 grants UPDATE on the whole table. No statement of the application does it | **Approved by the owner on 2026-12-29 as M2-07.2**, after this pull request: V8 takes UPDATE on the table away and grants it only on `display_name`, `password_hash`, `status`, `security_version`, `updated_at`. SELECT and INSERT stay. Until then the finding holds |
 | 4 | P3 | PostgreSQL lets every role change its own password, so `cun_app` can lock itself out. There is no right that could be taken away | Accepted limit of PostgreSQL |
 | 5 | P3 | A database that the administrator creates later is open for CONNECT to every role, the default of PostgreSQL. Today there is none besides `cun`, `postgres` and `template1`, all closed | Whoever creates one must revoke it |
+| 6 | P2, tests | A failed check of the admin command could print the code: the script searched for it, but did not know it as a secret | Corrected in M2-07.1 |
 
 `DatabaseRightsTests` shows findings 3 and 4 and fails when they no longer hold, so that this document stays true.
 
 ## 9. Limits
 
 - The two settings do not protect every log. A value of a wrong type in SQL, `RAISE` with a value and SQL built from input still reach the log of PostgreSQL ([list](M2_PLAN.md#7-audit-and-privacy)). `WrongInputTests` shows that no present endpoint has the first way; the other two do not exist in CUN.
-- A canary finds only what the test sends, in the forms it searches: text in any letter case and hexadecimal bytes. A value in Base64, encrypted or cut into parts stays unseen.
+- A canary finds only what the test sends, in the forms it searches: text in any letter case and hexadecimal bytes. A value in Base64, encrypted or cut into parts stays unseen, for example only the salt of a password hash.
+- The report of the scripts hides known secrets, hashes, cookies, links and every number with exactly eight digits. A secret of another form that the test has not read yet would be printed.
 - The path is in the technical log and in `instance` of an error by contract. Whoever puts private data into a path or a request ID puts it into the log.
 - Log levels below INFO are not safe, except that emails stay out.
 - `docker logs` of the database is read by whoever may use Docker. Who may read which log in production, and for how long, is open (OQ-14, M9).
@@ -175,3 +184,15 @@ No leak in production code was found. Severity: P0/P1 security hole or loss of d
 | ID-18 | Values of all flows are only in the places of section 3 | `StoredValuesTests`, `test-stack.ps1`, the five `…PrivacyTests` |
 | ID-19 | An undone action has no entry; changing, deleting and emptying `audit_log` is refused | `AuditTests`, `AccountSchemaTests`, `DatabaseRightsTests` |
 | ID-30 | Absent in answers and all four logs; diagnostics present; settings in effect as documented; wrong types stop before SQL | `PersonalDataInLogsTests`, `WrongInputTests`, `DatabaseFoundationTests`, the five `…PrivacyTests` |
+
+## 11. Evidence corrected after the review
+
+The first review of the pull request found no hole in the application, but three gaps in the evidence. Each was reproduced before the change; the faults ran with the old and the new version of the test.
+
+| Gap | Before | After |
+|---|---|---|
+| Hashes in the database | The hash of a password was not searched. For the hash of a link only its length was checked, which the table enforces anyway | Both are canaries with an exact place. `searchFindsACopiedHash` copies them to four wrong columns in every run |
+| Code of the admin command | Searched, but not hidden: a failed check printed the screen with it | Known as a secret as soon as it is read. A check of its own shows that the report hides it, also before that |
+| Wrong input | Any 400 was enough. With an invented link the reset answered 400 whatever the password was | One bad value in an otherwise good request, compared with code and field of the contract. The same request without the bad value must work, and a refused one must change nothing |
+
+Not every bad value has the same code: another JSON type is `MALFORMED_REQUEST`, a broken rule `VALIDATION_FAILED`, any text that is no link `RESET_LINK_INVALID`, and a password with NUL is simply another password.

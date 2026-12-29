@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 70 : 8
+$expectedChecks = $Part -eq 'All' ? 71 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -351,7 +351,12 @@ services:
         $steps = [ordered]@{
             'Email: ' = { 'second@example.test' }
             'Password: ' = { $newPassword }
-            'Code: ' = { $script:code = [regex]::Match((Get-Mail 'message/latest').Text, '(?m)^\d{8}\s*$').Value.Trim(); $script:code }
+            'Code: ' = {
+                $script:code = [regex]::Match((Get-Mail 'message/latest').Text, '(?m)^\d{8}\s*$').Value.Trim()
+                # At once, because every later step can fail and print the screen.
+                if ($script:code) { $secrets.Add($script:code) }
+                $script:code
+            }
             'first admin: ' = { 'GRANT ADMIN' }
         }
         foreach ($question in $steps.Keys) {
@@ -373,9 +378,13 @@ services:
         Add-Check 'command makes the first admin with both proofs, and ends the sessions of the account' ($exit -eq '0' -and $roles -eq 'second ADMIN,second CUSTOMER' -and
             $entry -eq 'ACCOUNT PASSWORD_CHANGED,ACCOUNT PASSWORD_RESET,COMMAND ROLE_GRANTED ADMIN' -and $after.Status -eq '401') "exit $exit, $roles, $entry, $($after.Status)`n$screen"
         Add-Check 'password and code are not on the screen' ($script:code -match '^\d{8}$' -and $screen -notmatch "$newPassword|$($script:code)")
+        $example = "Code $($script:code). Other 12345678, longer 123456789."
+        Add-Check 'report of a failed check hides the code, also one that the test has not read' ($script:code -and $secrets.Contains($script:code) -and
+            (Format-Detail $example) -ceq 'Code ***. Other ***, longer 123456789.')
         $adminLog = $refused + $screen
 
-        # The whole content of the database, with bytes as hexadecimal digits. What must be there shows that the search works.
+        # The whole content of the database, with bytes as hexadecimal digits. This says whether a value exists, not in which column:
+        # a second copy of a value that may be there stays unseen. StoredValuesTests compares the columns.
         $dump = 'PGPASSWORD=$(cat /run/secrets/db_admin_password) pg_dump --data-only -h 127.0.0.1 -U cun_admin -d cun "$@"'
         $content = Invoke-Compose exec -T db bash -c $dump
         $keys = Invoke-Compose exec -T db bash -c $dump _ -t cun.audit_log -t cun.auth_throttle
@@ -383,8 +392,8 @@ services:
         $places = [ordered]@{ email = "mail$person"; name = "name$person"; street = "at$person"; phone = '0912345678'; session = $session; 'CSRF token' = $userToken
             'first name' = "Name$person"; password = "pass$person"; 'changed password' = $changedPassword; 'reset password' = $newPassword; 'reset link' = $resetToken; 'ended session' = $oldSession; 'guest token' = $token }
         $stored = @($places.Keys | Where-Object { Test-Stored $places[$_] }) -join ', '
-        Add-Check 'database holds each value only where it belongs, and no password, link or code' ($stored -ceq 'email, name, street, phone, session, CSRF token' -and $resetToken -and $oldSession -and
-            $content -notmatch "(?<!\d)$($script:code)(?!\d)" -and $keys -match 'PASSWORD_CHANGED' -and $keys -notmatch "$person|@example|0912345678") "Found: $stored"
+        Add-Check 'database contains no password, link, code or ended session, and audit and counters no personal value' ($stored -ceq 'email, name, street, phone, session, CSRF token' -and $resetToken -and $oldSession -and
+            $content -notmatch "(?<!\d)$($script:code)(?!\d)" -and $keys -match 'PASSWORD_CHANGED' -and $keys -notmatch "$person|@example|0912345678|\`$2a\`$" -and $content -match '\$2a\$') "Found: $stored"
         $null = Invoke-Docker rm "$project-refused" "$project-admin"
 
         $history = Invoke-Sql migration "SELECT string_agg(DISTINCT installed_by, ',') FROM flyway_schema_history"
