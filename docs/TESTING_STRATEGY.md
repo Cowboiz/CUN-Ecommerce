@@ -232,6 +232,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Addresses: no owner when reading, changing or deleting; no limit; no lock of the account; no unique index for the default (M2-06) | `AddressTests`, `AccountSchemaTests` |
 | Password or address in a log line (M2-06) | `AccountPrivacyTests` |
 | 23 faults in logs, audit, rights, input and the tests themselves (M2-07) | [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md#7-deliberate-faults) |
+| Rights on `user_account`: right on the table not revoked, only columns revoked, `email` granted, `security_version` forgotten (M2-07.2) | `AccountSchemaTests`; the last one also by `PasswordChangeTests`, `PasswordResetTests`, `FirstAdminCommandTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

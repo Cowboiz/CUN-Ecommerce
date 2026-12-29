@@ -1,6 +1,6 @@
 # M2-07: Audit, Security and Privacy Verification
 
-Status: in review. Baseline `7e8131a` (merge of [PR 25](https://github.com/Cowboiz/CUN-Ecommerce/pull/25)), CI green 8/8. Requirements NFR-03, NFR-06; scenarios ID-18, ID-19, ID-30 of [M2_PLAN.md](M2_PLAN.md#10-tests).
+Status: done, accepted by the owner with its limits on 2026-12-29 ([PR 26](https://github.com/Cowboiz/CUN-Ecommerce/pull/26)). Sections 6 and 8 include the correction of the rights in M2-07.2. Baseline `7e8131a` (merge of [PR 25](https://github.com/Cowboiz/CUN-Ecommerce/pull/25)), CI green 8/8. Requirements NFR-03, NFR-06; scenarios ID-18, ID-19, ID-30 of [M2_PLAN.md](M2_PLAN.md#10-tests).
 
 This task checks what M2-01 to M2-06 built. It adds no feature, changes no production code, no migration and no setting. The evidence was made stronger after the first review (M2-07.1, [section 11](#11-evidence-corrected-after-the-review)). The rules themselves are in [M2_PLAN.md, section 7](M2_PLAN.md#7-audit-and-privacy) and [SECURITY.md](SECURITY.md#5-security-logging).
 
@@ -104,7 +104,7 @@ Read from PostgreSQL and compared exactly, so an additional right fails the test
 |---|---|---|---|
 | Databases `cun` / `postgres`, `template1` | CONNECT / nothing | CONNECT / nothing | Nothing |
 | Schema `cun` / `public` | USAGE / nothing | Owner / nothing | Nothing |
-| `user_account` | SELECT, INSERT, UPDATE | Owner | Nothing |
+| `user_account` | SELECT, INSERT; UPDATE without `id`, `email`, `created_at` (V8, M2-07.2) | Owner | Nothing |
 | `user_role` | SELECT, INSERT | Owner | Nothing |
 | `auth_throttle` | SELECT, INSERT, UPDATE, DELETE | Owner | Nothing |
 | `spring_session` | SELECT, INSERT, UPDATE, DELETE | Owner | Nothing |
@@ -115,7 +115,7 @@ Read from PostgreSQL and compared exactly, so an additional right fails the test
 | `flyway_schema_history` | Nothing | Owner | Nothing |
 | Future tables / functions | SELECT / nothing | Owner | Nothing |
 
-`cun_admin` is a superuser and can do everything; the application never gets its password. No role is a member of another, and no right can be passed on. 72 statements must fail with SQLState 42501 as `cun_app`, 17 must work.
+`cun_admin` is a superuser and can do everything; the application never gets its password. No role is a member of another, and no right can be passed on. 77 statements must fail with SQLState 42501 as `cun_app`, 18 must work. For `user_account`, each column that the table has is also tried alone.
 
 **"Append-only" is a promise about the application only.** `cun_migration` owns `audit_log`, and `cun_admin` may do everything: both can change entries.
 
@@ -160,12 +160,12 @@ No leak in production code was found. Severity: P0/P1 security hole or loss of d
 |---|---|---|---|
 | 1 | P2, tests | A failing `RegistrationPrivacyTests` or `PersonalDataInLogsTests`, or a test program that ends with an error, printed the canaries and the complete log into the report. With invented data no harm, but the same pattern would hide a real leak in a public log | Corrected: kinds and places only, printed output is masked |
 | 2 | P2, tests | The code for the first admin was searched on the screen of the command, but not in the logs or the database | Corrected in `test-stack.ps1` |
-| 3 | P3 | `cun_app` may change `id`, `email` and `created_at` of an account, because V2 grants UPDATE on the whole table. No statement of the application does it | **Approved by the owner on 2026-12-29 as M2-07.2**, after this pull request: V8 takes UPDATE on the table away and grants it only on `display_name`, `password_hash`, `status`, `security_version`, `updated_at`. SELECT and INSERT stay. Until then the finding holds |
+| 3 | P3 | `cun_app` may change `id`, `email` and `created_at` of an account, because V2 grants UPDATE on the whole table. No statement of the application does it | Corrected in M2-07.2 by V8: UPDATE only on `display_name`, `password_hash`, `status`, `security_version`, `updated_at` |
 | 4 | P3 | PostgreSQL lets every role change its own password, so `cun_app` can lock itself out. There is no right that could be taken away | Accepted limit of PostgreSQL |
 | 5 | P3 | A database that the administrator creates later is open for CONNECT to every role, the default of PostgreSQL. Today there is none besides `cun`, `postgres` and `template1`, all closed | Whoever creates one must revoke it |
 | 6 | P2, tests | A failed check of the admin command could print the code: the script searched for it, but did not know it as a secret | Corrected in M2-07.1 |
 
-`DatabaseRightsTests` shows findings 3 and 4 and fails when they no longer hold, so that this document stays true.
+`DatabaseRightsTests` shows finding 4 and fails when it no longer holds, so that this document stays true.
 
 ## 9. Limits
 

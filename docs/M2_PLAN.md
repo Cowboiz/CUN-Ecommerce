@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1 to D3 and D5 to D11 Accepted; D4 Accepted except the form libraries; D12 Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin). M2-06 (display name, password change, addresses). In review: M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)). Everything else is a plan.
+Status: **D1 to D3 and D5 to D11 Accepted; D4 Accepted except the form libraries; D12 Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin), M2-06 (display name, password change, addresses), M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)). In review: M2-07.2 (narrower rights on `user_account`). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -58,7 +58,7 @@ Module `identity` owns all tables here except `audit_log`. Final columns are fix
 
 | Table | Columns and constraints | Grants for `cun_app` | Task |
 |---|---|---|---|
-| `user_account` | `id` uuid v7; `email` text UNIQUE, CHECK lower case and at most 254; `password_hash`; `display_name` 1–100; `status` ACTIVE or LOCKED; **`security_version`** integer, starts at 0, never decreases; `created_at`, `updated_at` | INSERT, UPDATE | M2-01 |
+| `user_account` | `id` uuid v7; `email` text UNIQUE, CHECK lower case and at most 254; `password_hash`; `display_name` 1–100; `status` ACTIVE or LOCKED; **`security_version`** integer, starts at 0, never decreases; `created_at`, `updated_at` | INSERT; UPDATE on the columns that may change | M2-01, M2-07.2 |
 | `user_role` | PK (user_id, role); CHECK role; `created_at` | INSERT | M2-01 |
 | `auth_throttle` (new) | PK (scope, key_hash); `window_start`; `attempts` | INSERT, UPDATE, DELETE | M2-02 |
 | `spring_session`, `spring_session_attributes` | From Spring Session | INSERT, UPDATE, DELETE; for the attributes only INSERT | M2-03 |
@@ -879,4 +879,6 @@ Decided while building, **Accepted** by the owner on 2026-12-29:
 
 Limits: somebody who knows the password can change it as often as they like, limited only by RL-9. The current password protects an open session that somebody else sits at, not against a program that reads what is typed.
 
-M2-07 is in review: [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md).
+M2-07 is done: [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md). The owner closed its three P2 findings about the evidence (hashes in the database, code in reports, reason of a refusal) and accepted the limits of the canary tests.
+
+**M2-07.2** is in review. V8 changes only rights, no data and no Java code, because every statement of the application already names only the five columns. Checked with the JAR of M2-07 on one database: it creates V1 to V7, the new JAR adds V8, then the old one runs on V8 with registration, login, name, address and password change. So going back needs no change of the database. If a right is missing after all, the answer is a new migration that grants it, never a change of V8.

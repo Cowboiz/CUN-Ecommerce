@@ -2,7 +2,7 @@
 
 Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
 milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), since M2-01 the tables `user_account` and `user_role`
-([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), since M2-04 [`audit_log`](#audit_log), and since M2-05 [`password_reset_token`](#password_reset_token). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
+([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), since M2-04 [`audit_log`](#audit_log), since M2-05 [`password_reset_token`](#password_reset_token), and since M2-06 [`address`](#address). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
 ## 1. Conventions
 
@@ -76,6 +76,7 @@ Implemented by [V2](../backend/src/main/resources/db/migration/V2__create_user_a
   excluded, saving a display name brought back an old password hash or unlocked an account. Such SQL also sets `updated_at`.
 - The owner accepted the checks for ASCII email, UUID version 7 and the hash format on 2026-12-26.
 - `updated_at` is set by Hibernate. A plain SQL `UPDATE` must set it itself.
+- Rights of `cun_app`: SELECT, INSERT, and since [V8](../backend/src/main/resources/db/migration/V8__narrow_account_rights.sql) UPDATE only on `display_name`, `password_hash`, `status`, `security_version` and `updated_at`. An account keeps its ID, address and creation whatever the code does. V2 had granted UPDATE on the whole table. Changing the email address later needs a migration with that right.
 - No `DELETE` for the application: accounts are locked, not deleted. Removing a role (M3 or later) needs a new grant.
 
 ### `auth_throttle`
@@ -307,8 +308,9 @@ All CUN objects are in schema `cun`. The roles and the schema are created once b
 Rules for migrations:
 
 - Default privileges work only for objects created by `cun_migration`. Never create objects as `cun_admin`.
-- Reading is the only default. Grant writes for each table, for example `GRANT INSERT, UPDATE ON shop TO cun_app`. A forgotten grant fails
+- Reading is the only default. Grant writes for each table, for example `GRANT INSERT, UPDATE (name) ON shop TO cun_app`: UPDATE names its columns when some of them never change. A forgotten grant fails
   at once; a grant that is too wide would never be noticed.
+- To narrow a right on a table, revoke it on the table and grant the columns again. `REVOKE UPDATE (column)` has no effect while the right on the table exists.
 - Append-only tables (`audit_log`, `stock_movement`, the history tables) get `GRANT INSERT` and nothing more besides the reading by default. `audit_log` gets it only for the columns that the application may set.
 - An extension such as `pg_trgm` (M3) needs `CREATE` on the database, which `cun_migration` does not have. Decide then between a grant and a
   step in the first setup.

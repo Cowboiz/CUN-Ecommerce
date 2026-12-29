@@ -90,7 +90,12 @@ class AccountSchemaTests {
             "spring_session_attributes SELECT",
             "user_account INSERT",
             "user_account SELECT",
-            "user_account UPDATE",
+            // An account never changes its ID, address or creation (V8).
+            "user_account.display_name UPDATE",
+            "user_account.password_hash UPDATE",
+            "user_account.security_version UPDATE",
+            "user_account.status UPDATE",
+            "user_account.updated_at UPDATE",
             "user_role INSERT",
             "user_role SELECT");
 
@@ -320,16 +325,48 @@ class AccountSchemaTests {
         });
     }
 
+    /** Every column that the table has, so a new one is refused until a migration grants it and this list names it. */
     @Test
-    void applicationMayChangeAnAccount() {
-        assertThat(app.update("UPDATE user_account SET display_name = 'Bình' WHERE id = " + AN))
-                .isEqualTo(1);
+    void applicationMayChangeOnlySomeColumnsOfAnAccount() {
+        var changed = owner
+                .queryForList(
+                        "SELECT attname::text FROM pg_attribute WHERE attrelid = 'user_account'::regclass AND attnum > 0"
+                                + " AND NOT attisdropped ORDER BY attname",
+                        String.class)
+                .stream()
+                .filter(column -> mayRun("UPDATE user_account SET " + column + " = " + column))
+                .toList();
+
+        assertThat(changed)
+                .containsExactly("display_name", "password_hash", "security_version", "status", "updated_at");
+        // Locking a row needs the right to change at least one column.
+        assertThat(mayRun("SELECT id FROM user_account FOR NO KEY UPDATE")).isTrue();
+        assertThat(mayRun("SELECT id FROM user_account FOR UPDATE")).isTrue();
+    }
+
+    private boolean mayRun(String statement) {
+        try {
+            app.execute(statement);
+            return true;
+        } catch (DataAccessException error) {
+            assertThat(((SQLException) error.getMostSpecificCause()).getSQLState())
+                    .as(statement)
+                    .isEqualTo(PERMISSION_DENIED);
+            return false;
+        }
     }
 
     @ParameterizedTest
     @ValueSource(
             strings = {
                 "DELETE FROM user_account",
+                "UPDATE user_account SET id = uuidv7()",
+                "UPDATE user_account SET email = 'other@example.test'",
+                "UPDATE user_account SET created_at = now()",
+                // One forbidden column is enough.
+                "UPDATE user_account SET display_name = 'An', email = 'other@example.test'",
+                "INSERT INTO user_account (id, email, password_hash, display_name) VALUES (uuidv7(), 'an@example.test',"
+                        + " '{bcrypt}a', 'An') ON CONFLICT (email) DO UPDATE SET email = 'other@example.test'",
                 "DELETE FROM user_role",
                 "UPDATE user_role SET role = 'ADMIN'",
                 "TRUNCATE user_account CASCADE",
@@ -426,11 +463,13 @@ class AccountSchemaTests {
     @Test
     void databaseOfRegistrationCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) throws Exception {
         owner.execute("DROP TABLE spring_session, spring_session_attributes, audit_log, password_reset_token, address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5', '6', '7')");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5', '6', '7', '8')");
+        // What V8 took away. Without this, the state would be newer than the history says.
+        owner.execute("GRANT UPDATE ON user_account TO cun_app");
         app.update("INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)");
         var before = owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id");
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(5);
 
         assertThat(owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id"))
                 .isEqualTo(before);
@@ -438,43 +477,45 @@ class AccountSchemaTests {
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
-        assertThatCode(() -> startOlder(older, "[123]", 7)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[123]", 8)).doesNotThrowAnyException();
     }
 
     /** From the state of M2-03, with somebody logged in. Then the migrations of M2-03 again, which do not know V5. */
     @Test
     void databaseOfLoginCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
         owner.execute("DROP TABLE audit_log, password_reset_token, address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('5', '6', '7')");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('5', '6', '7', '8')");
+        owner.execute("GRANT UPDATE ON user_account TO cun_app");
         app.update("INSERT INTO spring_session VALUES (uuidv7(), uuidv7(), 1, 1, 1, 1, NULL)");
         var before = List.of(content("user_account"), content("user_role"), content("spring_session"));
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
 
         assertThat(List.of(content("user_account"), content("user_role"), content("spring_session")))
                 .isEqualTo(before);
         assertThat(app.update("DELETE FROM spring_session")).isEqualTo(1);
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
-        assertThatCode(() -> startOlder(older, "[1234]", 7)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[1234]", 8)).doesNotThrowAnyException();
     }
 
     /** From the state of M2-04, with an entry in the audit log. Then the migrations of M2-04 again, which do not know V6. */
     @Test
     void databaseOfAuditCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
         owner.execute("DROP TABLE password_reset_token, address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('6', '7')");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('6', '7', '8')");
+        owner.execute("GRANT UPDATE ON user_account TO cun_app");
         app.update("INSERT INTO audit_log (actor_type, action, target_type, target_id, details)"
                 + " VALUES ('COMMAND', 'PASSWORD_RESET', 'ACCOUNT', " + AN + ", '{}')");
         try {
             var before = List.of(content("user_account"), content("user_role"), content("audit_log"));
 
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
 
             assertThat(List.of(content("user_account"), content("user_role"), content("audit_log")))
                     .isEqualTo(before);
             assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
-            assertThatCode(() -> startOlder(older, "[12345]", 7)).doesNotThrowAnyException();
+            assertThatCode(() -> startOlder(older, "[12345]", 8)).doesNotThrowAnyException();
         } finally {
             owner.execute("TRUNCATE audit_log");
         }
@@ -484,22 +525,39 @@ class AccountSchemaTests {
     @Test
     void databaseOfPasswordResetCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
         owner.execute("DROP TABLE address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version = '7'");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('7', '8')");
+        owner.execute("GRANT UPDATE ON user_account TO cun_app");
         app.update("INSERT INTO password_reset_token (user_id, token_hash, expires_at) VALUES (" + AN
                 + ", sha256('a'), now() + interval '1 hour')");
         // As text, because two equal arrays of bytes are not equal in Java.
         var links = "SELECT t::text FROM password_reset_token t";
         var before = List.of(content("user_account"), content("user_role"), owner.queryForList(links));
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
 
         assertThat(List.of(content("user_account"), content("user_role"), owner.queryForList(links)))
                 .isEqualTo(before);
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         app.update(ADDRESS + "'An', '0912345678', 'A', 'B', 'C', true)");
-        assertThatCode(() -> startOlder(older, "[123456]", 7)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[123456]", 8)).doesNotThrowAnyException();
         assertThat(content("address")).hasSize(1);
+    }
+
+    /** From the state of M2-07, where the right was too wide. Then the migrations of M2-07 again, which do not know V8. */
+    @Test
+    void databaseWithTooWideRightsCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
+        owner.update("DELETE FROM flyway_schema_history WHERE version = '8'");
+        owner.execute("GRANT UPDATE ON user_account TO cun_app");
+        assertThat(mayRun("UPDATE user_account SET created_at = created_at")).isTrue();
+        var before = List.of(content("user_account"), content("user_role"));
+
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+
+        assertThat(List.of(content("user_account"), content("user_role"))).isEqualTo(before);
+        assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+        assertThatCode(() -> startOlder(older, "[1234567]", 8)).doesNotThrowAnyException();
     }
 
     private List<Map<String, Object>> content(String table) {

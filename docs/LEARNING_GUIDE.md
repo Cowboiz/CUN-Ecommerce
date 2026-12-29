@@ -2740,7 +2740,8 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì, vì sao:** `GRANT UPDATE ON bảng` cho mọi cột, kể cả cột thêm sau này. `GRANT UPDATE (cột)` chỉ cho cột được nêu tên.
 - **Ví dụ trong CUN:** `cun_app` sửa được `address.street` nhưng không sửa được `address.user_id`: không câu SQL nào của ứng dụng chuyển được địa chỉ sang người khác.
-- **Đánh đổi:** thêm cột thì phải thêm quyền. `user_account` (M2-01) vẫn dùng quyền theo bảng, nên rộng hơn mức cần: việc thu hẹp đã được duyệt cho migration V8 (M2-07.2).
+- **Đánh đổi:** thêm cột thì phải thêm quyền. Đổi email sau này sẽ cần một migration cấp quyền cho cột `email`.
+- **Sửa một quyền đã cấp rộng:** M2-01 cấp UPDATE cả bảng `user_account`. V8 (M2-07.2) thu lại rồi cấp đúng năm cột. Không sửa V2, vì Flyway so checksum và database đã chạy V2 sẽ bị từ chối. JAR cũ vẫn chạy trên V8, vì nó chưa bao giờ dùng phần quyền bị thu.
 - **Hỏi:** "Thu quyền một cột khi đã cấp cả bảng được không?" **Đáp:** "`REVOKE UPDATE (cột)` không có tác dụng khi quyền nằm ở mức bảng. Phải thu quyền bảng rồi cấp lại từng cột."
 
 ### 32.12 Transactional audit
