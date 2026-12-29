@@ -15,6 +15,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -30,6 +32,12 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** The application with a mail server on this computer. */
 abstract class PasswordResetTestBase extends LoginTestBase {
+
+    /**
+     * A thread for each action that waits. The common pool of Java has one thread less than the computer has processors, and the
+     * HTTP client needs it too: on a small computer the waiting actions stop each other.
+     */
+    private static final Executor THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
     static final String SITE = "https://shop.example.test";
     static final String NEW_PASSWORD = "seven-green-umbrellas";
@@ -160,13 +168,15 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     void waitFor(int statements) {
         try {
             // From another connection, because this one is inside the transaction.
-            var outside = CompletableFuture.runAsync(() -> {
-                try {
-                    awaitWaiting(statements);
-                } catch (InterruptedException error) {
-                    throw new IllegalStateException(error);
-                }
-            });
+            var outside = CompletableFuture.runAsync(
+                    () -> {
+                        try {
+                            awaitWaiting(statements);
+                        } catch (InterruptedException error) {
+                            throw new IllegalStateException(error);
+                        }
+                    },
+                    THREADS);
             outside.get(30, TimeUnit.SECONDS);
         } catch (Exception error) {
             throw new IllegalStateException(error);
@@ -183,7 +193,7 @@ abstract class PasswordResetTestBase extends LoginTestBase {
             lockAccount();
             var started = new ArrayList<CompletableFuture<Answer>>();
             for (var action : actions) {
-                started.add(CompletableFuture.supplyAsync(action));
+                started.add(CompletableFuture.supplyAsync(action, THREADS));
                 waitFor(started.size());
             }
             beforeCommit.run();
