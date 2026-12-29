@@ -9,11 +9,15 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -150,5 +154,43 @@ abstract class PasswordResetTestBase extends LoginTestBase {
                                 "SELECT count(*) FROM pg_stat_activity WHERE usename = 'cun_app' AND wait_event_type = 'Lock'",
                                 Integer.class)
                         == statements);
+    }
+
+    /** The same inside a transaction of this test. */
+    void waitFor(int statements) {
+        try {
+            // From another connection, because this one is inside the transaction.
+            var outside = CompletableFuture.runAsync(() -> {
+                try {
+                    awaitWaiting(statements);
+                } catch (InterruptedException error) {
+                    throw new IllegalStateException(error);
+                }
+            });
+            outside.get(30, TimeUnit.SECONDS);
+        } catch (Exception error) {
+            throw new IllegalStateException(error);
+        }
+    }
+
+    void lockAccount() {
+        sql.queryForList("SELECT id FROM user_account WHERE id = ? FOR NO KEY UPDATE", account);
+    }
+
+    /** Starts the actions one after another while the account is locked, so they get the lock in this order. */
+    List<Answer> whileLocked(List<Supplier<Answer>> actions, Runnable beforeCommit) {
+        var running = transaction.execute(status -> {
+            lockAccount();
+            var started = new ArrayList<CompletableFuture<Answer>>();
+            for (var action : actions) {
+                started.add(CompletableFuture.supplyAsync(action));
+                waitFor(started.size());
+            }
+            beforeCommit.run();
+            return started;
+        });
+        return running.stream()
+                .map(it -> it.orTimeout(20, TimeUnit.SECONDS).join())
+                .toList();
     }
 }

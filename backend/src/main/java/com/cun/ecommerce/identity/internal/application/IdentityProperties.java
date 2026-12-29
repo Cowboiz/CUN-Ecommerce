@@ -14,6 +14,7 @@ import org.springframework.util.StringUtils;
 public record IdentityProperties(
         Limit registrationsPerAddress,
         FailedLogins failedLogins,
+        Limit wrongCurrentPasswords,
         PasswordHashing passwordHashing,
         PasswordReset passwordReset,
         Email email,
@@ -76,6 +77,7 @@ public record IdentityProperties(
     public IdentityProperties {
         Assert.notNull(registrationsPerAddress, "registrations-per-address is missing");
         Assert.notNull(failedLogins, "failed-logins is missing");
+        Assert.notNull(wrongCurrentPasswords, "wrong-current-passwords is missing");
         Assert.notNull(passwordHashing, "password-hashing is missing");
         Assert.notNull(passwordReset, "password-reset is missing");
         Assert.notNull(email, "email is missing");

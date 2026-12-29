@@ -19,7 +19,7 @@ public final class OpenApiContract {
     public static Answer check(HttpMethod method, String path, Answer answer) {
         var document = JsonMapper.shared().readTree(FILE);
         var response = document.path("paths")
-                .path(path)
+                .path(path.replaceAll("/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "/{id}"))
                 .path(method.name().toLowerCase())
                 .path("responses")
                 .path(String.valueOf(answer.status()));
@@ -56,6 +56,7 @@ public final class OpenApiContract {
             case "array" -> value.isArray();
             case "string" -> value.isString();
             case "integer" -> value.isIntegralNumber();
+            case "boolean" -> value.isBoolean();
             default -> false;
         };
         assertThat(matches).as("%s has the type %s", place, type).isTrue();

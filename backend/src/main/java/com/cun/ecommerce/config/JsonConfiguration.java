@@ -11,15 +11,21 @@ import tools.jackson.databind.type.LogicalType;
 class JsonConfiguration {
 
     /**
-     * A text in the contract must be a text in the request. By default Jackson turns 12345 and true into "12345" and "true", so
-     * a client with a mistake would create a password that nobody typed. Unknown fields are still ignored.
+     * A text in the contract must be a text in the request, and true or false must be that. By default Jackson turns 12345 into
+     * "12345" and 1 or "true" into true, so a client with a mistake would create a password that nobody typed. Unknown fields
+     * are still ignored.
      */
     @Bean
-    JsonMapperBuilderCustomizer onlyTextIsText() {
+    JsonMapperBuilderCustomizer onlyTheTypesOfTheContract() {
         return mapper -> mapper.withCoercionConfig(
-                LogicalType.Textual,
-                text -> text.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
-                        .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
-                        .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail));
+                        LogicalType.Textual,
+                        text -> text.setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                                .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                                .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
+                .withCoercionConfig(
+                        LogicalType.Boolean,
+                        flag -> flag.setCoercion(CoercionInputShape.String, CoercionAction.Fail)
+                                .setCoercion(CoercionInputShape.EmptyString, CoercionAction.Fail)
+                                .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail));
     }
 }

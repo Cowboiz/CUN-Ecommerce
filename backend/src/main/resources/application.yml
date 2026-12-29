@@ -93,6 +93,10 @@ cun:
       per-address:
         attempts: 100
         window: 1h
+    # Per account, for somebody who is logged in and changes the password.
+    wrong-current-passwords:
+      attempts: 5
+      window: 15m
     password-reset:
       requests-per-address:
         attempts: 10

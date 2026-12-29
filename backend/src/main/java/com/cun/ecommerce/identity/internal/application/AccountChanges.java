@@ -55,6 +55,23 @@ class AccountChanges {
         return true;
     }
 
+    /**
+     * Returns the security version of exactly this change.
+     *
+     * @throws LoginEndedException if the account is locked, or another change has ended the login. Nothing has changed then.
+     */
+    @Transactional
+    public int changePassword(ActiveLogin login, String passwordHash) {
+        var accountId = login.accountId();
+        if (!security.lockIfUnchanged(accountId, login.securityVersion())) {
+            throw new LoginEndedException();
+        }
+        int version = security.setPassword(accountId, passwordHash);
+        tokens.endAll(accountId);
+        audit.append(new AuditActor.Account(accountId), new AuditEvent.PasswordChanged(accountId));
+        return version;
+    }
+
     enum Grant {
         GRANTED,
         ADMIN_EXISTS,
@@ -68,10 +85,7 @@ class AccountChanges {
         if (security.adminExists()) {
             return Grant.ADMIN_EXISTS;
         }
-        var unchanged = security.lock(accountId)
-                .filter(account -> account.status() == AccountStatus.ACTIVE)
-                .filter(account -> account.securityVersion() == checkedVersion);
-        if (unchanged.isEmpty()) {
+        if (!security.lockIfUnchanged(accountId, checkedVersion)) {
             return Grant.ACCOUNT_CHANGED;
         }
         security.addAdminRole(accountId);

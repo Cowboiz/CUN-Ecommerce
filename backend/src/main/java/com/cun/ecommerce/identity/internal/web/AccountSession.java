@@ -3,12 +3,14 @@ package com.cun.ecommerce.identity.internal.web;
 import com.cun.ecommerce.common.LoggableException;
 import com.cun.ecommerce.common.RequestIdFilter;
 import com.cun.ecommerce.identity.internal.application.AccountDetails;
+import com.cun.ecommerce.identity.internal.application.ActiveLogin;
 import com.cun.ecommerce.identity.internal.application.IdentityProperties;
 import com.cun.ecommerce.identity.internal.application.LoginService;
 import com.cun.ecommerce.identity.internal.application.LoginService.Login;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -24,6 +26,7 @@ import org.springframework.security.web.context.HttpRequestResponseHolder;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.session.SessionRepository;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.TransactionException;
 
 /**
  * Between the session and Spring Security. The session holds only four plain values, never an account, a role or an object
@@ -59,12 +62,63 @@ class AccountSession implements SecurityContextRepository {
      */
     void start(Login login, HttpServletRequest request, HttpServletResponse response) {
         end(request, response);
-        var session = request.getSession();
-        session.setAttribute(ACCOUNT_ID, login.account().id().toString());
-        session.setAttribute(SECURITY_VERSION, login.securityVersion());
-        session.setAttribute(LOGIN_TIME, Instant.now().toEpochMilli());
-        csrfTokens.start(session, request);
+        create(login.account().id(), login.securityVersion(), Instant.now().toEpochMilli(), request);
         RequestIdFilter.logAccount(login.account().id());
+    }
+
+    /**
+     * After a password change: a new session for the same login, which therefore still ends 12 hours after it. The password is
+     * changed already, so a failure here is no error for the client: it loses its cookies and logs in again.
+     *
+     * <p>Sends the answer. Otherwise the session would be stored after the controller, where nobody can catch a failure, and
+     * the client would get an error for a change that has happened.
+     *
+     * @param securityVersion the one returned by this very change, never one read later: it could belong to a lock or a reset
+     *     that has happened since, and the session would survive that
+     */
+    void renew(int securityVersion, HttpServletRequest request, HttpServletResponse response) throws IOException {
+        var old = request.getSession(false);
+        var login = loginOf(old);
+        var loginTime = (Long) old.getAttribute(LOGIN_TIME);
+        csrfTokens.saveToken(null, request, response);
+        try {
+            old.invalidate();
+            create(login.accountId(), securityVersion, loginTime, request);
+            response.flushBuffer();
+        } catch (DataAccessException | TransactionException error) {
+            log.warn("No new session after a password change", LoggableException.of(error));
+            abandon(request);
+        }
+    }
+
+    /** Spring Session forgets the session before it asks the database, and then removes the cookie. */
+    private static void abandon(HttpServletRequest request) {
+        try {
+            var session = request.getSession(false);
+            if (session != null) {
+                session.invalidate();
+            }
+        } catch (DataAccessException | TransactionException error) {
+            // The same failure again. A row that is left has an old version and is useless.
+        }
+    }
+
+    private void create(UUID accountId, int securityVersion, long loginTime, HttpServletRequest request) {
+        var session = request.getSession();
+        session.setAttribute(ACCOUNT_ID, accountId.toString());
+        session.setAttribute(SECURITY_VERSION, securityVersion);
+        session.setAttribute(LOGIN_TIME, loginTime);
+        csrfTokens.start(session, request);
+    }
+
+    /** Only for an endpoint that needs a login, so the values have been checked at the start of this request. */
+    ActiveLogin login(HttpServletRequest request) {
+        return loginOf(request.getSession(false));
+    }
+
+    private static ActiveLogin loginOf(HttpSession session) {
+        return new ActiveLogin(UUID.fromString((String) session.getAttribute(ACCOUNT_ID)), (Integer)
+                session.getAttribute(SECURITY_VERSION));
     }
 
     /** The CSRF token ends too. The next GET /auth/me gives a new one. */
@@ -120,7 +174,7 @@ class AccountSession implements SecurityContextRepository {
         return Optional.empty();
     }
 
-    /** Only {@link #start} creates a session. Saving a context here would store an object of Spring Security. */
+    /** Only {@link #start} and {@link #renew} create a session. Saving a context here would store an object of Spring Security. */
     @Override
     public void saveContext(SecurityContext context, HttpServletRequest request, HttpServletResponse response) {
         throw new UnsupportedOperationException();

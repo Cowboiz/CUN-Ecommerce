@@ -39,11 +39,25 @@ public class AccountSecurity {
                 .optional();
     }
 
-    public void setPassword(UUID accountId, String passwordHash) {
-        sql.sql("""
+    /** Locks the account. True if it is active and nothing has ended its sessions since the given version. */
+    public boolean lockIfUnchanged(UUID accountId, int securityVersion) {
+        return lock(accountId)
+                .filter(account -> account.status() == AccountStatus.ACTIVE)
+                .filter(account -> account.securityVersion() == securityVersion)
+                .isPresent();
+    }
+
+    /** Returns the new security version, which belongs to exactly this change. */
+    public int setPassword(UUID accountId, String passwordHash) {
+        return sql.sql("""
                         UPDATE user_account
                            SET password_hash = :hash, security_version = security_version + 1, updated_at = now()
-                         WHERE id = :id""").param("hash", passwordHash).param("id", accountId).update();
+                         WHERE id = :id
+                        RETURNING security_version""")
+                .param("hash", passwordHash)
+                .param("id", accountId)
+                .query(Integer.class)
+                .single();
     }
 
     public void addAdminRole(UUID accountId) {

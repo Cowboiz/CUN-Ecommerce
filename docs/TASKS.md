@@ -45,7 +45,7 @@ M1-09 as `23896a3` (pull request 15). **M1 is complete**; CI on `main` passed fo
 
 ## M2 — Identity (in progress)
 
-Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D1 to D3 are accepted (2026-12-26), also D5, D7, D8 and D9, and D4, D6 and D11 for registration, login and password reset only. The rest is Proposed.
+Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D1 to D3 are accepted (2026-12-26), also D5 to D11, except the form libraries in D4. The rest is Proposed.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
@@ -54,8 +54,8 @@ Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D
 | M2-02 | Registration, password rules, limits, OpenAPI document | DONE. Merged as `e191891` ([PR 18](https://github.com/Cowboiz/CUN-Ecommerce/pull/18)) | M2-01 |
 | M2-03 | Login and session | DONE. Merged as `e657802` ([PR 20](https://github.com/Cowboiz/CUN-Ecommerce/pull/20)) | M2-02 |
 | M2-04 | Roles, audit | DONE. Merged as `8aa34b7` ([PR 21](https://github.com/Cowboiz/CUN-Ecommerce/pull/21)) | M2-03 |
-| M2-05 | Password recovery, first admin | IN REVIEW | M2-04 |
-| M2-06 | Profile and addresses | TODO | M2-04 |
+| M2-05 | Password recovery, first admin | DONE. Merged as `cd4bd38` ([PR 24](https://github.com/Cowboiz/CUN-Ecommerce/pull/24)) | M2-04 |
+| M2-06 | Profile, password change, addresses | IN REVIEW | M2-04 |
 | M2-07 | Audit and privacy verification | TODO | M2-05, M2-06 |
 | M2-08 | Login screens | TODO | M2-03, M2-05, screens approved |
 | M2-09 | Account screens | TODO | M2-06, M2-08 |

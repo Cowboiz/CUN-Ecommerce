@@ -26,7 +26,7 @@ UQ = unique, FK = foreign key.
 | identity | `user_account` | email, password_hash, display_name, status, security_version. UQ (email), stored in normal form |
 | identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN |
 | identity | `auth_throttle` | PK (scope, key_hash); window_start, attempts. Counts for limits, see below |
-| identity | `address` | user_id FK, recipient, phone, address fields, is_default. Partial UQ (user_id) where is_default |
+| identity | `address` | user_id FK, recipient, phone, province, ward, street, is_default. Partial UQ (user_id) where is_default |
 | identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
 | identity | `spring_session`, `spring_session_attributes` | Defined by Spring Session, created through Flyway, see below |
 | seller | `shop` | owner_user_id FK UQ, name, slug UQ, description, status, decision_reason, decided_by, decided_at |
@@ -84,7 +84,7 @@ Implemented by [V3](../backend/src/main/resources/db/migration/V3__create_auth_t
 
 | Column | Rule in the database |
 |---|---|
-| `scope` | What is limited, 1 to 40 characters: `REGISTRATION_ADDRESS`, `LOGIN_ADDRESS`, `LOGIN_ACCOUNT`, `LOGIN_ACCOUNT_AND_ADDRESS`, `RESET_ADDRESS`, `RESET_ACCOUNT` |
+| `scope` | What is limited, 1 to 40 characters: `REGISTRATION_ADDRESS`, `LOGIN_ADDRESS`, `LOGIN_ACCOUNT`, `LOGIN_ACCOUNT_AND_ADDRESS`, `RESET_ADDRESS`, `RESET_ACCOUNT`, `PASSWORD_CHANGE_ACCOUNT` |
 | `key_hash` | SHA-256 of the network address, the normalised email, or both; exactly 32 bytes. A pseudonym: somebody with the table could try all IPv4 addresses |
 | `window_start` | Time of the first attempt |
 | `attempts` | Positive |
@@ -138,6 +138,25 @@ Implemented by [V6](../backend/src/main/resources/db/migration/V6__create_passwo
 - Rights of `cun_app`: SELECT, INSERT on three columns, UPDATE only on `used_at`, DELETE. So a stored token can never be exchanged or made longer.
 - An hourly job deletes expired rows, used or not.
 - Rollback: the application of M2-04 starts on this database and ignores the table ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping it only ends open links.
+
+### `address`
+
+Implemented by [V7](../backend/src/main/resources/db/migration/V7__create_address.sql). Only [Addresses](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/Addresses.java) uses it. Meaning of the fields: [M2_PLAN.md](M2_PLAN.md#8-delivery-address), accepted 2026-12-28.
+
+| Column | Rule in the database |
+|---|---|
+| `id`, `created_at` | Set by the database; version 7 |
+| `user_id` | The owner. Foreign key, never changes |
+| `recipient`, `province`, `ward` | 1 to 100 characters |
+| `street` | 1 to 200 characters |
+| `phone` | Only the stored form: `0` and 9 digits for a mobile, `02` and 9 digits for a fixed line |
+| `is_default` | At most one per owner: unique index only over the rows with `true` |
+
+- The index refuses a second default at once, not at the end of the transaction. So the old default is always taken away first, in the same transaction.
+- The limit of 20 is not in the database: a constraint cannot count rows. The lock of the account makes the count in Java safe.
+- Rights of `cun_app`: SELECT, DELETE, INSERT and UPDATE only on the columns it needs. It cannot give an address to somebody else.
+- Orders (M5) copy the address. They never point to this table, because here it can be changed and deleted.
+- Rollback: the application of M2-05 starts on this database and ignores the table ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping it loses the addresses of the users.
 
 ### Registration
 
@@ -262,7 +281,6 @@ Order and payment transactions T1–T7 are listed in
 
 | Decision | Current proposal | Decide by |
 |---|---|---|
-| Address format after Vietnam's 2025 administrative changes | Province, ward, street line, all as text, without a list of units ([proposal](M2_PLAN.md#8-delivery-address)) | M2-06 |
 | More than 2 options per product | Two is enough for fashion. A third can be added as another nullable column when a new category needs it | When such a category is approved |
 | Search relevance | Trigram matching; measure first | M3 |
 | Commission and shipping values | Set from configuration at first start, then by an admin; no default in code | Development examples in M5; real values in M9 |

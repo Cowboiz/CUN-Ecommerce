@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1, D2, D3, D5, D7, D8 and D9 Accepted; D4, D6 and D11 Accepted for registration, login and password reset; everything else Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit). In review: M2-05 (password reset, first admin). Everything else is a plan.
+Status: **D1 to D3 and D5 to D11 Accepted; D4 Accepted except the form libraries; D12 Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin). In review: M2-06 (display name, password change, addresses). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -12,12 +12,13 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 | Accepted for login (M2-03) | Spring Session JDBC (D4), RL-1, RL-2, RL-3a, RL-3b and the life of their counters (D6), session length (D7), locked account (D8), contract of login, logout and `/auth/me` with `INVALID_CREDENTIALS` and `ACCOUNT_LOCKED` (D11) |
 | Accepted for M2-04 | No IP address in the audit log; column `actor_type`; one explicit rule for each endpoint instead of `/admin/**` and `/seller/**`; a correlation ID made by the server in the audit log instead of the request ID (2026-12-28) |
 | Accepted for M2-05 | Spring Mail and Mailpit (D4), RL-5a, RL-5b, RL-5c, RL-6, RL-8 and the life of their counters (D6), first admin by an interactive command instead of environment variables (D9), contract of both reset endpoints with `RESET_LINK_INVALID` (D11) (2026-12-28) |
-| Proposed | The other parts of D4, D6 and D11; D10, D12 |
+| Accepted for M2-06 | Address model with two levels as text (D10); RL-7 and the life of its counter (D6); contract of the six endpoints below `/me` with `CURRENT_PASSWORD_WRONG` and `ADDRESS_LIMIT_REACHED` (D11); a **completely new session** after a password change instead of a new ID (2026-12-28) |
+| Proposed | Form libraries (D4), D12 |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
 
 ## 1. Decisions for the owner
 
-The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. With M2-02 the owner accepted **D4, D5, D6 and D11 only as far as registration needs them**; the table names the exact part. With M2-03, on 2026-12-27, they accepted D7, D8 and the parts of D4, D6 and D11 that login needs. With M2-05, on 2026-12-28, they accepted D9 and the parts of D4, D6 and D11 that the password reset needs. **Everything else is Proposed**; the opinion of the review about them is not an approval.
+The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that are now part of sections 4, 7 and 9. Accepted means approved, not implemented. With M2-02 the owner accepted **D4, D5, D6 and D11 only as far as registration needs them**; the table names the exact part. With M2-03, on 2026-12-27, they accepted D7, D8 and the parts of D4, D6 and D11 that login needs. With M2-05, on 2026-12-28, they accepted D9 and the parts of D4, D6 and D11 that the password reset needs. With M2-06, on the same day, they accepted D10, RL-7 and the rest of D11. **Everything else is Proposed**; the opinion of the review about them is not an approval.
 
 | # | Decision | Proposal | State after the review | Needed before | Owner |
 |---|---|---|---|---|---|
@@ -26,12 +27,12 @@ The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that
 | D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Confirmed, with rules on renewal and revalidation | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc**, owner, 2026-12-26, **Spring Session JDBC**, owner, 2026-12-27, **Spring Mail and Mailpit**, owner, 2026-12-28. Form libraries: Proposed |
 | D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | **Accepted**, owner, 2026-12-26. Its use at login, change and reset comes with those tasks |
-| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9**, owner, 2026-12-26, **RL-1, RL-2, RL-3a, RL-3b**, owner, 2026-12-27, **and RL-5a, RL-5b, RL-5c, RL-6, RL-8**, owner, 2026-12-28, with the life of their counters. RL-7: Proposed |
+| D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9**, owner, 2026-12-26, **RL-1, RL-2, RL-3a, RL-3b**, owner, 2026-12-27, **RL-5a, RL-5b, RL-5c, RL-6, RL-8 and RL-7**, owner, 2026-12-28, with the life of their counters |
 | D7 | Session length | 30 minutes idle, 12 hours in total | Recommended | M2-03 | **Accepted**, owner, 2026-12-27 |
 | D8 | Locked account at login | Say so, but only after the correct password | Recommended | M2-03 | **Accepted**, owner, 2026-12-27 |
 | D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | **Accepted**, owner, 2026-12-28 |
-| D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | |
-| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26, **for `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`**, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, owner, 2026-12-27, **and for `POST /auth/password-reset-requests`, `POST /auth/password-resets`**, `RESET_LINK_INVALID`, owner, 2026-12-28. Other endpoints and two codes: Proposed |
+| D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | **Accepted**, owner, 2026-12-28 |
+| D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26, **for `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`**, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, owner, 2026-12-27, **for `POST /auth/password-reset-requests`, `POST /auth/password-resets`**, `RESET_LINK_INVALID`, **and for the six endpoints below `/me`**, `CURRENT_PASSWORD_WRONG`, `ADDRESS_LIMIT_REACHED`, owner, 2026-12-28 |
 | D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | |
 
 ## 2. Technology
@@ -63,7 +64,7 @@ Module `identity` owns all tables here except `audit_log`. Final columns are fix
 | `spring_session`, `spring_session_attributes` | From Spring Session | INSERT, UPDATE, DELETE; for the attributes only INSERT | M2-03 |
 | `audit_log` (module `audit`) | As in [DATABASE_DESIGN.md](DATABASE_DESIGN.md#audit_log) | INSERT, without `id` and `created_at` | M2-04 |
 | `password_reset_token` | user_id FK; `token_hash` UNIQUE; `expires_at`; `used_at`; `created_at` | INSERT, UPDATE, DELETE | M2-05 |
-| `address` | user_id FK; `recipient`, `phone`, `province`, `ward`, `street`; `is_default`; partial UNIQUE (user_id) where default | INSERT, UPDATE, DELETE | M2-06 |
+| `address` | user_id FK; `recipient`, `phone`, `province`, `ward`, `street`; `is_default`; partial UNIQUE (user_id) where default | INSERT, UPDATE on the columns that may change, DELETE | M2-06 |
 
 Rules:
 
@@ -237,10 +238,12 @@ ADR-0006 stays: sessions remain in PostgreSQL through Spring Session. Two things
 **Renewal after a password change.** The session that changed the password continues, but only for its own change:
 
 1. The transaction runs `UPDATE ... SET security_version = security_version + 1 ... RETURNING security_version`. The returned number belongs to exactly this change.
-2. After the commit, the session gets a new ID and **that returned number**. The code never reads the version again for this purpose.
+2. After the commit, this browser gets a **completely new session** with **that returned number** and the old time of the login; the old row is deleted. The code never reads the version again for this purpose. A new ID alone is not enough: a request that is still running could write the old session back.
 3. If another security event commits between 1 and 2, such as a lock or a reset, the database is already one further. The renewed session carries the older number and gets 401 at its next request. That is correct.
 
-Reading the current version in step 2 would be the mistake: the session would receive the number of the other event and survive a lock or a reset. If step 2 fails, the password is changed and the user logs in again. The answer 204 says that the password was changed, not that the session lives on.
+Reading the current version in step 2 would be the mistake: the session would receive the number of the other event and survive a lock or a reset. If step 2 fails, the password is changed and the user logs in again. The answer 204 says that the password was changed, not that the session lives on. So the new session is stored **before** the answer is sent; if that fails, the answer is still 204, but it removes both cookies.
+
+**The client after 204:** `GET /auth/me`, as after a login. 200 gives the new CSRF token; 401 means "log in with the new password".
 
 ### Transactions and parallel requests
 
@@ -248,7 +251,8 @@ All changes begin by locking the account row (`FOR NO KEY UPDATE`), so they run 
 
 | Operation | Conditions in the transaction | Writes |
 |---|---|---|
-| Change password | Account ACTIVE; version equals that of this session | Hash, version + 1, open reset links ended, audit entry. Afterwards this session gets a new ID and the version returned by this update |
+| Change password | Account ACTIVE; version equals that of this session | Hash, version + 1, open reset links ended, audit entry. Afterwards this browser gets a new session with the version returned by this update |
+| Add, replace or delete an address | Account ACTIVE; version equals that of this session; for a new one, fewer than 20 | Address; the old default first, if another one takes its place |
 | Create reset link | Account ACTIVE | Older links ended, hash of the new token |
 | Use reset link | Token unused, not expired; account ACTIVE | Token used, hash, version + 1, other links ended, audit entry |
 | Lock (M7) | Not locked yet | Status, version + 1, open links ended, audit entry |
@@ -277,7 +281,7 @@ Where that matters, the operation checks again **inside its own transaction**: i
 | Changing addresses (M2) | Yes; they lock the row anyway |
 | Decisions of admins, locking users, settings, refunds (M3, M6, M7) | **Required** |
 | Checkout, order status by the seller, stock and price changes (M3 to M5) | The milestone decides for each operation and writes the reason into its plan |
-| Reading, display name | No |
+| Reading, display name | No. The statement for the name writes nothing else, so it cannot undo a security change |
 
 - Other modules call the public API of `identity` for this and never read its tables.
 - The account lock comes **before** all locks of the [lock order](DATABASE_DESIGN.md#lock-order). The first milestone that uses it outside `identity` adds it there and tests it for deadlocks.
@@ -293,7 +297,7 @@ An admin approves the shop in another session, so the change has to happen at th
 
 - The session holds four plain values: account ID, version, login time, CSRF token (the fourth accepted 2026-12-27). No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
 - The check costs one short query for each request with a login. M8 measures it. Public pages do not need it.
-- **New session** at login; new ID after a password change. A session exists only after login, so nobody can prepare one for a victim.
+- **New session** at login and after a password change; the second one keeps the time of the login. A session exists only after login, so nobody can prepare one for a victim.
 - **End:** logout; 30 minutes without a request; 12 hours after login; password change (other sessions); reset, lock, removed role or new ADMIN (all). Spring Session removes expired rows every minute.
 - **CSRF.** See [section 6](#csrf-for-the-client).
 - **Authorization.** Deny by default. One rule for each endpoint in [EndpointRules](../backend/src/main/java/com/cun/ecommerce/config/EndpointRules.java): public, login, or one role. No wildcards, by the brief of M2-04: `/admin/**` would open a new endpoint before anybody has thought about it. [EndpointCheck](../backend/src/main/java/com/cun/ecommerce/config/EndpointCheck.java) refuses an endpoint that only the rule of another one matches. Each module adds the owner to its query, from the session.
@@ -308,7 +312,7 @@ An admin approves the shop in another session, so the change has to happen at th
 
 ## 5. Limits
 
-RL-4a, RL-4b and RL-9 are **Accepted** and implemented for registration (M2-02), RL-1, RL-2, RL-3a and RL-3b for login (M2-03), RL-5a to RL-6 and RL-8 for password reset and first admin (M2-05). RL-7 is Proposed. The numbers are configurable. They are starting points, not measured values.
+RL-4a, RL-4b and RL-9 are **Accepted** and implemented for registration (M2-02), RL-1, RL-2, RL-3a and RL-3b for login (M2-03), RL-5a to RL-6 and RL-8 for password reset and first admin (M2-05), RL-7 for the password change (M2-06). The numbers are configurable. They are starting points, not measured values.
 
 | # | Protects | Key | Limit | Where | Counts | Over the limit |
 |---|---|---|---|---|---|---|
@@ -333,13 +337,14 @@ RL-6 needs no counter in the database: a token has 256 random bits, and bcrypt r
 | Moment | What happens |
 |---|---|
 | Before bcrypt | The try is counted first. Order: RL-3b, RL-1, RL-2. **It stops at the first refusal**, so somebody who is stopped by RL-1 cannot use up RL-2 of the victim |
-| Correct password | RL-1 of this pair is deleted; RL-2 and RL-3b go down by one, because this was no failure |
+| Correct password | RL-1 of this pair is deleted; RL-2 and RL-3b go down by one, because this was no failure. RL-7 also only goes down by one: four mistakes stay four |
 | Wrong password | Nothing more: it is already counted |
 | Crash in between | The try stays counted. That is the safe side |
 | Password reset | RL-2 and RL-7 of the account are deleted, and RL-1 for the IP that did the reset. RL-1 of other IPs cannot be found, because account and IP are hashed together; they end after 15 minutes |
 | End of the window | The next try starts again at 1. Windows are fixed and begin with the first try; a refused try does not extend them |
 | Cleaning | A job deletes ended windows every hour, so a row lives at most about 2 hours |
 
+- **RL-7** comes after the check of the new password, so a new password that is too short costs no try. A server that is busy (RL-9) keeps the try counted, as at the login.
 - **Parallel requests.** One statement checks the window, counts and answers: `INSERT ... ON CONFLICT DO UPDATE ... RETURNING attempts`. Tried five times with 50 parallel tries and a limit of 5: exactly 5 passed each time.
 - **Unknown accounts** are counted in the same way, with the same answer, and also cost one bcrypt calculation with a made-up hash. So neither 429 nor the time reveals an account.
 - **Keys** are SHA-256 values of the normalised email or the IP. That is a pseudonym, not anonymity: an IP can be found by trying all. It keeps readable addresses out of the table; the short life does the rest.
@@ -356,7 +361,7 @@ RL-6 needs no counter in the database: a token has 256 random bits, and bcrypt r
 
 ## 6. API
 
-Base `/api/v1`, JSON. This is the complete design for M2. Accepted and built: registration, login, logout, `GET /auth/me`, password reset; [API_CONTRACT.md](API_CONTRACT.md) keeps the general rules. Once built, the generated OpenAPI document is the authority.
+Base `/api/v1`, JSON. This is the complete design for M2. Accepted and built: all of it; [API_CONTRACT.md](API_CONTRACT.md) keeps the general rules. Once built, the generated OpenAPI document is the authority.
 
 | Endpoint | Access | Request | Success | Own errors |
 |---|---|---|---|---|
@@ -367,7 +372,7 @@ Base `/api/v1`, JSON. This is the complete design for M2. Accepted and built: re
 | `POST /auth/password-reset-requests` | Public | `{ email }` | 202 without body, always | 429 (per IP only) |
 | `POST /auth/password-resets` | Public | `{ token, newPassword }` | 204, no login | 400 `RESET_LINK_INVALID`, 429 |
 | `PATCH /me` | User | `{ displayName }` | 200 `User` | — |
-| `PUT /me/password` | User | `{ currentPassword, newPassword }` | 204; this session continues with a new ID | 400 `CURRENT_PASSWORD_WRONG`, 429 |
+| `PUT /me/password` | User | `{ currentPassword, newPassword }` | 204 and a new session cookie; `XSRF-TOKEN` removed | 400 `CURRENT_PASSWORD_WRONG`, 429 |
 | `GET /me/addresses` | User | — | 200 `{ "items": [Address] }`, default first, then newest; at most 20, so no pages | — |
 | `POST /me/addresses` | User | `AddressRequest` | 201 `Address`, `Location` | 409 `ADDRESS_LIMIT_REACHED` |
 | `PUT /me/addresses/{id}` | Owner | `AddressRequest` | 200 `Address` | 404 |
@@ -445,16 +450,17 @@ Every `POST`, `PUT`, `PATCH` and `DELETE` needs the header `X-XSRF-TOKEN` with t
 2. `POST /auth/login` with the header.
 3. **Always** `GET /auth/me` afterwards. It gives the user and the new token.
 4. `POST /auth/logout`, empty all cached data, then `GET /auth/me` again.
-5. On `CSRF_TOKEN_INVALID`: `GET /auth/me`, then repeat the request **once**. The first try had no effect, because the check comes before everything else.
-6. **One after the other:** login, logout and the `GET /auth/me` after them never overlap with each other, also not between tabs.
+5. The same after `PUT /me/password`.
+6. On `CSRF_TOKEN_INVALID`: `GET /auth/me`, then repeat the request **once**. The first try had no effect, because the check comes before everything else.
+7. **One after the other:** login, logout, password change and the `GET /auth/me` after them never overlap with each other, also not between tabs.
 
-Step 6 exists because a `Set-Cookie` names a cookie, not a session. Answers can arrive in the wrong order:
+Step 7 exists because a `Set-Cookie` names a cookie, not a session. Answers can arrive in the wrong order:
 
 | Late answer of the old session, after a new login | Effect on the browser |
 |---|---|
 | `GET /auth/me` 200, token cookie was right | None |
 | `GET /auth/me` 401, because the session was revoked | None: the server deletes only the row and sends no cookie |
-| `GET /auth/me` 200, token cookie was missing | Token of the old session. Refused with 403, then repaired by step 5 |
+| `GET /auth/me` 200, token cookie was missing | Token of the old session. Refused with 403, then repaired by step 6 |
 | Logout 204 | The new session cookie is gone. The new session stays in the database until its 30 minutes end, and the user must log in again |
 
 The server cannot prevent the last two. In no case does an old session work again.
@@ -623,7 +629,7 @@ flowchart LR
 | M2-07 | One search for synthetic secrets through every flow and every log; review of grants | Each protection removed on a copy is noticed | NFR-03, NFR-06 | `test/M2-07-privacy-verification` |
 | M2-08 | CSRF and error handling in the API client; login, logout and `GET /auth/me` one after the other, also between tabs; late answers of an ended session change neither the user nor cached data; route guard; SF-13 to SF-16; Content Security Policy in nginx | Keyboard check, axe, 360 / 768 / 1280 px | FR-ID-01, 02, 05, NFR-04, 05 | `feat/M2-08-auth-screens` |
 | M2-09 | Account layout; SF-11, SF-12 | Same | FR-ID-03, 04, NFR-04, 05 | `feat/M2-09-account-screens` |
-| M2-10 | Complete run from a fresh clone, report | Every criterion of FR-ID in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) has evidence | FR-ID-01 to 05 | `docs/M2-10-acceptance` |
+| M2-10 | Complete run from a fresh clone, report; a stop of the application while a worker for reset links waits for a lock in the database (left open by M2-05.1) | Every criterion of FR-ID in [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) has evidence | FR-ID-01 to 05 | `docs/M2-10-acceptance` |
 
 Changes to the sequence of the brief: each endpoint gets its limits with itself, not later; the audit table comes before the first action that needs it; the log settings come before the first entity; the first admin comes in M2-05, after audit (M2-04) and together with email, because the command writes an audit entry and sends a code. M2-08 needs D12.
 
@@ -832,9 +838,37 @@ Differences from the plan above. The owner accepted the first, the sixth and the
 | A failed deletion of a revoked session is only logged | Before, it turned the 401 into a 500. The session was refused either way |
 | Own image for Mailpit | See [section 2](#2-technology) |
 
-**M2-05.1, after the independent review of `891ebd3`.** On that commit, the line went on while the application stopped: Spring waited 5 seconds, closed the database, and 100 of 100 waiting requests then ran against it. Now nothing from the line starts after the stop has begun. A thread that still waits for a silent mail server after 5 seconds is left alone: Java cannot interrupt it, it has only the email left to do, and it ends at the latest with the process.
+**M2-05.1, after the independent review of `891ebd3`.** On that commit, the line went on while the application stopped: Spring waited 5 seconds, closed the database, and 100 of 100 waiting requests then ran against it. Now nothing from the line starts after the stop has begun. `shutdownNow()` only asks the threads to end; it does not guarantee that they do. The 5 seconds limit how long the application **waits** for them, not how long they run. A thread that waits for a silent mail server cannot be interrupted and is left alone; it ends at the latest with the process. The tests prove this case. A thread that waits for a lock in the database at the stop has more left to do than an email and is **not tested** (M2-10).
 
 Limits: an email that is lost is not sent again. Two workers and 5 seconds per step mean that a silent mail server stops all emails for a while, and requests beyond 100 waiting are lost; the user sees 202 all the same. The answer in the time of one request does not show whether an account exists, but somebody who can watch the load of the server or the mailbox can still learn it.
 Whoever can start a command on the server can also change the database directly: the two proofs prevent mistakes and a takeover with an unverified address, not an operator with bad intentions.
 
-M2-06 needs the merge of M2-05, D10, RL-7 and the owner's request.
+**M2-06 is in review.** What is proven, and what is not:
+
+| Scenario | Done | Open |
+|---|---|---|
+| ID-05, ID-07 | New session and new token after a change, the old ones useless, late answers; token of a guest and of another session at all six endpoints (`PasswordChangeTests`, `ProfileTests`) | Client (M2-08) |
+| ID-08 | RL-7: border, end of window, cleaning, restart, 50 at once, late success, reset (`PasswordChangeTests`) | — |
+| ID-13, ID-25 | Login with the old password against the change; change against the real reset, each order forced | Lock with the real code (M7) |
+| ID-15, ID-22, ID-28 | Two changes at once; refused audit entry; lock, reset or new version between commit and new session | — |
+| ID-16, ID-17 | Foreign address as customer, seller and admin; 10 at once for the last place and for the default; every order of delete and set default (`AddressTests`) | — |
+| ID-19 | One entry for each change, none for a change that is undone | — |
+| ID-29 | Address and password changes that wait while the session is revoked | Each later operation |
+| ID-30 | Made-up name, phone, address, passwords, hashes, session IDs and tokens in all logs and entries (`AccountPrivacyTests`, `test-stack.ps1`) | M2-07 |
+
+Decided while building, for the review:
+
+| Decision | Reason |
+|---|---|
+| The new password is checked before RL-7 | Correcting it must not use up tries |
+| A current password that is impossible (missing, over 72 bytes, invalid Unicode) is `VALIDATION_FAILED` and not counted | It cannot be a guess |
+| The new session is written before the answer. If that fails: 204 without cookies | An error would say that the password did not change |
+| If only the values of the new session violate a constraint, Spring Session 4.2.0 ignores it and issues an empty session. CUN accepts this | An empty session is refused with 401 at the next request; tested |
+| A session that ends during the request gives 401 and touches no cookie | The browser may have a new one already |
+| `true` and `false` must be JSON booleans; an address ID that is no UUID is 400 | Same strictness as for texts |
+| No audit entry for name and addresses | [SECURITY.md](SECURITY.md#5-security-logging) does not list them, and they would only add personal data |
+| nginx limits the body, but not the number of requests | RL-7 stops guesses, RL-9 the load |
+
+Limits: somebody who knows the password can change it as often as they like, limited only by RL-9. The current password protects an open session that somebody else sits at, not against a program that reads what is typed.
+
+M2-07 needs the merge of M2-06 and the owner's request.

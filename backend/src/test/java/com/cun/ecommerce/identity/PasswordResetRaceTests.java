@@ -13,8 +13,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * A reset at the same time as another change of the account: ID-13, ID-25 and ID-29. Locking an account (M7) and changing the
- * password (M2-06) do not exist yet, so their transactions are written here as designed in M2_PLAN.md, section 4.
+ * A reset at the same time as another change of the account: ID-13, ID-25 and ID-29. Locking an account (M7) does
+ * not exist yet, so its transaction is written here as designed in M2_PLAN.md, section 4. So is the password change, because here
+ * only its effect matters; PasswordChangeTests repeats both orders with the real one.
  */
 @Tag("database")
 class PasswordResetRaceTests extends PasswordResetTestBase {
@@ -37,10 +38,6 @@ class PasswordResetRaceTests extends PasswordResetTestBase {
             this.statement = statement;
             this.endsLinks = endsLinks;
         }
-    }
-
-    private void lockAccount() {
-        sql.queryForList("SELECT id FROM user_account WHERE id = ? FOR NO KEY UPDATE", account);
     }
 
     private void apply(Other other) {
@@ -137,21 +134,5 @@ class PasswordResetRaceTests extends PasswordResetTestBase {
         assertThat(answer).isIn(204, 400);
         assertThat(version()).isEqualTo(answer == 204 ? 1 : 0);
         assertThat(openLinks()).isLessThanOrEqualTo(1);
-    }
-
-    private void waitFor(int statements) {
-        try {
-            // From another connection, because this one is inside the transaction.
-            var outside = CompletableFuture.runAsync(() -> {
-                try {
-                    awaitWaiting(statements);
-                } catch (InterruptedException error) {
-                    throw new IllegalStateException(error);
-                }
-            });
-            outside.get(30, TimeUnit.SECONDS);
-        } catch (Exception error) {
-            throw new IllegalStateException(error);
-        }
     }
 }

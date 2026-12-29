@@ -23,6 +23,7 @@ public class PasswordResetService {
     private final PasswordHasher passwords;
     private final AccountChanges changes;
     private final LoginLimit loginLimit;
+    private final PasswordChangeLimit changeLimit;
 
     PasswordResetService(
             PasswordResetLimit resetLimit,
@@ -31,7 +32,8 @@ public class PasswordResetService {
             PasswordPolicy policy,
             PasswordHasher passwords,
             AccountChanges changes,
-            LoginLimit loginLimit) {
+            LoginLimit loginLimit,
+            PasswordChangeLimit changeLimit) {
         this.resetLimit = resetLimit;
         this.worker = worker;
         this.tokens = tokens;
@@ -39,6 +41,7 @@ public class PasswordResetService {
         this.passwords = passwords;
         this.changes = changes;
         this.loginLimit = loginLimit;
+        this.changeLimit = changeLimit;
     }
 
     /** Does the same for every address and says nothing about it. Expects the normal form. */
@@ -65,9 +68,10 @@ public class PasswordResetService {
                 .log("Password reset");
         try {
             loginLimit.forget(owner.email(), clientAddress);
+            changeLimit.forget(owner.email());
         } catch (DataAccessException error) {
             // The password is changed, so the answer must not be an error. The counters end by themselves.
-            log.warn("The failed logins before a password reset were not deleted", LoggableException.of(error));
+            log.warn("The wrong passwords before a password reset were not deleted", LoggableException.of(error));
         }
     }
 }

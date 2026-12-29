@@ -1,6 +1,87 @@
 {
   "components" : {
     "schemas" : {
+      "Address" : {
+        "properties" : {
+          "id" : {
+            "format" : "uuid",
+            "type" : "string"
+          },
+          "isDefault" : {
+            "type" : "boolean"
+          },
+          "phone" : {
+            "description" : "Only digits, beginning with 0.",
+            "type" : "string"
+          },
+          "province" : {
+            "type" : "string"
+          },
+          "recipient" : {
+            "type" : "string"
+          },
+          "street" : {
+            "type" : "string"
+          },
+          "ward" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "id", "isDefault", "phone", "province", "recipient", "street", "ward" ],
+        "type" : "object"
+      },
+      "AddressList" : {
+        "properties" : {
+          "items" : {
+            "description" : "The default first, then the newest. At most 20.",
+            "items" : {
+              "$ref" : "#/components/schemas/Address"
+            },
+            "type" : "array"
+          }
+        },
+        "required" : [ "items" ],
+        "type" : "object"
+      },
+      "AddressRequest" : {
+        "properties" : {
+          "isDefault" : {
+            "description" : "False if missing. The first address is the default in any case.",
+            "type" : "boolean"
+          },
+          "phone" : {
+            "description" : "A Vietnamese number. Spaces and dots are removed, and +84 becomes 0. Then 10 digits for a mobile (03, 05, 07, 08, 09) or 11 for a fixed line (02). The pattern is that of the result.",
+            "example" : "0912345678",
+            "pattern" : "^0([35789][0-9]{8}|2[0-9]{9})$",
+            "type" : "string"
+          },
+          "province" : {
+            "description" : "Tỉnh or Thành phố.",
+            "example" : "Thành phố Hồ Chí Minh",
+            "pattern" : "^[^\\p{Cc}\\p{Cs}]{1,100}$",
+            "type" : "string"
+          },
+          "recipient" : {
+            "example" : "Nguyễn Văn An",
+            "pattern" : "^[^\\p{Cc}\\p{Cs}]{1,100}$",
+            "type" : "string"
+          },
+          "street" : {
+            "description" : "House number, street, hamlet.",
+            "example" : "1 Lê Lợi",
+            "pattern" : "^[^\\p{Cc}\\p{Cs}]{1,200}$",
+            "type" : "string"
+          },
+          "ward" : {
+            "description" : "Xã, Phường or Đặc khu.",
+            "example" : "Phường Sài Gòn",
+            "pattern" : "^[^\\p{Cc}\\p{Cs}]{1,100}$",
+            "type" : "string"
+          }
+        },
+        "required" : [ "phone", "province", "recipient", "street", "ward" ],
+        "type" : "object"
+      },
       "FieldError" : {
         "properties" : {
           "field" : {
@@ -55,6 +136,28 @@
         "required" : [ "newPassword", "token" ],
         "type" : "object"
       },
+      "PasswordChangeRequest" : {
+        "properties" : {
+          "currentPassword" : {
+            "description" : "At most 72 bytes in UTF-8 after NFC. Never trimmed.",
+            "format" : "password",
+            "maxLength" : 72,
+            "minLength" : 1,
+            "type" : "string",
+            "writeOnly" : true
+          },
+          "newPassword" : {
+            "description" : "The same rules as at the registration.",
+            "format" : "password",
+            "maxLength" : 72,
+            "minLength" : 15,
+            "type" : "string",
+            "writeOnly" : true
+          }
+        },
+        "required" : [ "currentPassword", "newPassword" ],
+        "type" : "object"
+      },
       "PasswordResetRequest" : {
         "properties" : {
           "email" : {
@@ -104,6 +207,18 @@
           }
         },
         "required" : [ "code", "instance", "requestId", "status", "title", "type" ],
+        "type" : "object"
+      },
+      "ProfileRequest" : {
+        "properties" : {
+          "displayName" : {
+            "description" : "1 to 100 characters after spaces at the ends are removed.",
+            "example" : "An",
+            "pattern" : "^[^\\p{Cc}\\p{Cs}]{1,100}$",
+            "type" : "string"
+          }
+        },
+        "required" : [ "displayName" ],
         "type" : "object"
       },
       "RegisterRequest" : {
@@ -1104,6 +1219,998 @@
         },
         "summary" : "Create a customer account",
         "tags" : [ "Authentication" ]
+      }
+    },
+    "/api/v1/me" : {
+      "patch" : {
+        "description" : "Unknown fields, such as an email address or a role, are ignored.",
+        "operationId" : "changeProfile",
+        "parameters" : [ {
+          "description" : "The value of the cookie XSRF-TOKEN, which every answer to a GET request sets if it is missing.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ProfileRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            },
+            "description" : "The changed user.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST, or VALIDATION_FAILED with `errors`.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNAUTHENTICATED",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CSRF_TOKEN_INVALID: get a new token and repeat once.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_ACCEPTABLE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CONTENT_TOO_LARGE: the body has more than 64 KiB.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "415" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNSUPPORTED_MEDIA_TYPE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "session" : [ ]
+        } ],
+        "summary" : "Change the display name",
+        "tags" : [ "Account" ]
+      }
+    },
+    "/api/v1/me/addresses" : {
+      "get" : {
+        "operationId" : "listAddresses",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AddressList"
+                }
+              }
+            },
+            "description" : "The addresses, also if there are none.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNAUTHENTICATED: nobody is logged in, or the login has ended during this request.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_ACCEPTABLE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "session" : [ ]
+        } ],
+        "summary" : "All delivery addresses",
+        "tags" : [ "Account" ]
+      },
+      "post" : {
+        "description" : "The first one is always the default. A new default replaces the old one.",
+        "operationId" : "addAddress",
+        "parameters" : [ {
+          "description" : "The value of the cookie XSRF-TOKEN, which every answer to a GET request sets if it is missing.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Address"
+                }
+              }
+            },
+            "description" : "The stored address.",
+            "headers" : {
+              "Location" : {
+                "description" : "Where the address can be changed and deleted.",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST, or VALIDATION_FAILED with `errors`.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNAUTHENTICATED: nobody is logged in, or the login has ended during this request.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CSRF_TOKEN_INVALID: get a new token and repeat once.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_ACCEPTABLE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "409" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "ADDRESS_LIMIT_REACHED: the account has 20 addresses.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CONTENT_TOO_LARGE: the body has more than 64 KiB.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "415" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNSUPPORTED_MEDIA_TYPE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "session" : [ ]
+        } ],
+        "summary" : "Add a delivery address",
+        "tags" : [ "Account" ]
+      }
+    },
+    "/api/v1/me/addresses/{id}" : {
+      "delete" : {
+        "description" : "After the default is deleted, there is none until the user chooses one.",
+        "operationId" : "deleteAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "description" : "The value of the cookie XSRF-TOKEN, which every answer to a GET request sets if it is missing.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Deleted.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "VALIDATION_FAILED: the ID is no UUID.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNAUTHENTICATED: nobody is logged in, or the login has ended during this request.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CSRF_TOKEN_INVALID: get a new token and repeat once.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: missing, or the address of somebody else.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "session" : [ ]
+        } ],
+        "summary" : "Delete a delivery address",
+        "tags" : [ "Account" ]
+      },
+      "put" : {
+        "description" : "Every value, also `isDefault`: without it, the address is no longer the default.",
+        "operationId" : "replaceAddress",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "id",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        }, {
+          "description" : "The value of the cookie XSRF-TOKEN, which every answer to a GET request sets if it is missing.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/AddressRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Address"
+                }
+              }
+            },
+            "description" : "The stored address.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "MALFORMED_REQUEST, or VALIDATION_FAILED with `errors`.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNAUTHENTICATED: nobody is logged in, or the login has ended during this request.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CSRF_TOKEN_INVALID: get a new token and repeat once.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "404" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_FOUND: missing, or the address of somebody else.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_ACCEPTABLE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CONTENT_TOO_LARGE: the body has more than 64 KiB.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "415" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNSUPPORTED_MEDIA_TYPE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "session" : [ ]
+        } ],
+        "summary" : "Replace a delivery address",
+        "tags" : [ "Account" ]
+      }
+    },
+    "/api/v1/me/password" : {
+      "put" : {
+        "description" : "Ends every session of the account. This browser gets a completely new one, which ends when the old one would have ended, 12 hours after the login. The CSRF token ends too: call `GET /api/v1/auth/me` before the next change. If that answers 401, the password is changed, but the new session could not be created or has ended already: log in with the new password.",
+        "operationId" : "changePassword",
+        "parameters" : [ {
+          "description" : "The value of the cookie XSRF-TOKEN, which every answer to a GET request sets if it is missing.",
+          "in" : "header",
+          "name" : "X-XSRF-TOKEN",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PasswordChangeRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "The password is changed.",
+            "headers" : {
+              "Set-Cookie" : {
+                "description" : "The new session cookie, and the removal of XSRF-TOKEN.",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CURRENT_PASSWORD_WRONG: the session is still good. VALIDATION_FAILED with `errors`. MALFORMED_REQUEST.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNAUTHENTICATED: nobody is logged in, or the login has ended during this request. The password was not changed by it.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "403" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CSRF_TOKEN_INVALID: get a new token and repeat once.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "406" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "NOT_ACCEPTABLE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "413" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "CONTENT_TOO_LARGE: the body has more than 64 KiB.",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "415" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "UNSUPPORTED_MEDIA_TYPE",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "429" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "RATE_LIMITED: too many wrong current passwords, or the server is busy.",
+            "headers" : {
+              "Retry-After" : {
+                "description" : "Seconds to wait.",
+                "schema" : {
+                  "minimum" : 1,
+                  "type" : "integer"
+                },
+                "style" : "simple"
+              },
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "500" : {
+            "content" : {
+              "application/problem+json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description" : "INTERNAL_ERROR",
+            "headers" : {
+              "X-Request-ID" : {
+                "description" : "The same as `requestId` in an error.",
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "session" : [ ]
+        } ],
+        "summary" : "Change the password",
+        "tags" : [ "Account" ]
       }
     }
   },

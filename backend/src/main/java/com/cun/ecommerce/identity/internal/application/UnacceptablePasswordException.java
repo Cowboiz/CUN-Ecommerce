@@ -1,6 +1,6 @@
 package com.cun.ecommerce.identity.internal.application;
 
-/** The new password breaks a rule of {@link PasswordPolicy}. Nothing was changed, and the link still works. */
+/** The new password breaks a rule of {@link PasswordPolicy}. Nothing was changed. */
 public class UnacceptablePasswordException extends RuntimeException {
 
     private final String reason;

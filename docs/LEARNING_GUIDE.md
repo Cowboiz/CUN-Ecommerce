@@ -1860,7 +1860,7 @@ Gửi một giá trị giả, duy nhất vào hệ thống rồi tìm nó trong 
 ### 26.24 Câu SQL riêng cho trạng thái nhạy cảm
 
 - **Là gì:** một câu `UPDATE` chỉ chạm đúng cột cần đổi, kèm điều kiện.
-- **Ở CUN:** `UPDATE user_account SET password_hash = ?, security_version = security_version + 1 WHERE id = ? AND status = 'ACTIVE'`. Phép cộng chạy trong database, nên hai lần đổi song song vẫn ra hai số khác nhau. **Chưa có trong code chính**; các test dùng câu tương tự, còn chức năng thật nằm ở M2-05 và M2-06.
+- **Ở CUN:** `UPDATE user_account SET password_hash = ?, security_version = security_version + 1 WHERE id = ? AND status = 'ACTIVE'`. Phép cộng chạy trong database, nên hai lần đổi song song vẫn ra hai số khác nhau. Code thật có từ M2-05 (đặt lại) và M2-06 (đổi mật khẩu).
 - **Đánh đổi:** Hibernate không biết câu này đã chạy, nên object đã nạp bị cũ, và phải tự đặt `updated_at`.
 - **Hỏi:** "Sao không đọc lên, cộng một rồi lưu?" **Đáp:** "Hai request cùng đọc số 3 sẽ cùng ghi số 4. Một lần thu hồi biến mất."
 
@@ -2219,7 +2219,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 - **Là gì:** ứng dụng chỉ có đúng quyền nó cần.
 - **CUN áp dụng:** bảng phiên: thêm, sửa, xoá. Bảng giá trị: chỉ đọc và thêm. Khi phiên bị xoá, PostgreSQL xoá giá trị theo bằng quyền của chủ bảng.
-- **Đánh đổi:** M2-06 cần đổi version trong phiên đang dùng, nên có thể phải thêm quyền UPDATE. Khi đó là một migration mới, có lý do.
+- **Đánh đổi:** muốn đổi version trong phiên đang dùng thì phải thêm quyền UPDATE. M2-06 không cần: nó tạo hẳn phiên mới, nên quyền giữ nguyên.
 - **Hỏi:** "Đã bị chiếm ứng dụng thì quyền này còn ích gì?" **Đáp:** "Kẻ đó vẫn không đổi được cấu trúc bảng, và không sửa được phiên của người khác tại chỗ. Mỗi lớp chặn thêm một việc."
 
 ### 28.22 Dọn phiên và tải lên database
@@ -2304,7 +2304,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 ### 29.7 IDOR và chủ sở hữu
 
 - **Là gì:** IDOR: đổi mã trong địa chỉ để xem dữ liệu của người khác. Role đúng nhưng bản ghi không phải của họ.
-- **CUN áp dụng:** thiết kế: chủ sở hữu là một phần của câu truy vấn, lấy từ phiên; của người khác thì 404. **Chưa có code**, vì chưa có dữ liệu có chủ; bắt đầu ở M2-06.
+- **CUN áp dụng:** thiết kế: chủ sở hữu là một phần của câu truy vấn, lấy từ phiên; của người khác thì 404. Có từ M2-06 với địa chỉ giao hàng ([mục 31.1](#311-idor-và-phân-quyền-theo-đối-tượng)).
 - **Đánh đổi:** mỗi truy vấn phải nhớ điều kiện này, nên mỗi endpoint cần một test với hai người dùng.
 - **Hỏi:** "Dùng UUID thì hết IDOR chưa?" **Đáp:** "Chưa. UUID chỉ khó đoán. Mã vẫn lộ qua link, log, ảnh chụp màn hình."
 
@@ -2436,7 +2436,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 
 ## 30. Khôi phục mật khẩu và admin đầu tiên (M2-05)
 
-**Đã có:** hai endpoint đặt lại mật khẩu, luồng gửi email, Mailpit, lệnh cấp admin đầu tiên. **Chưa có:** trang giao diện (M2-08), đổi mật khẩu khi đã đăng nhập (M2-06), nhà cung cấp email thật (OQ-13).
+**Đã có:** hai endpoint đặt lại mật khẩu, luồng gửi email, Mailpit, lệnh cấp admin đầu tiên. **Chưa có:** trang giao diện (M2-08), nhà cung cấp email thật (OQ-13).
 
 Đọc theo thứ tự: [PasswordResetController](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/PasswordResetController.java) → [PasswordResetService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordResetService.java) → [ResetLinkWorker](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/ResetLinkWorker.java) → [AccountChanges](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/AccountChanges.java) → [FirstAdminCommand](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/FirstAdminCommand.java) → [PasswordResetTests](../backend/src/test/java/com/cun/ecommerce/identity/PasswordResetTests.java).
 
@@ -2543,7 +2543,7 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Là gì, vì sao:** `shutdown()` ngừng nhận việc mới nhưng **vẫn chạy hết hàng chờ**. `shutdownNow()` bỏ hàng chờ và gửi interrupt cho việc đang chạy. `awaitTermination()` chỉ chờ, hết giờ không huỷ gì cả.
 - **Ví dụ trong CUN:** bản đầu của `ResetLinkWorker` dùng `setWaitForTasksToCompleteOnShutdown(true)` với 5 giây, tức là `shutdown()` rồi chờ. Sau 5 giây Spring đóng database, còn 100 việc chờ vẫn lần lượt chạy trên database đã đóng. Nay `stop()` gọi `shutdownNow()` trước, rồi chờ email đang gửi tối đa 5 giây.
 - **Thứ tự đóng:** Spring huỷ bean theo chiều ngược với phụ thuộc: worker trước, repository và connection pool sau. Vì vậy `@PreDestroy` của worker là lúc cuối cùng còn chắc chắn có database.
-- **Giới hạn:** interrupt chỉ là lời đề nghị. Đọc từ socket không nghe thấy nó, nên email đang gửi thường vẫn xong, và một mail server im lặng giữ luồng tới khi hết timeout. Muốn cắt ngay phải đóng socket.
+- **Giới hạn:** interrupt chỉ là lời đề nghị. Đọc từ socket không nghe thấy nó, nên email đang gửi thường vẫn xong, và một mail server im lặng giữ luồng tới khi hết timeout. Muốn cắt ngay phải đóng socket. Vậy `shutdownNow()` **không bảo đảm** luồng dừng ngay, và 5 giây chỉ giới hạn thời gian *chờ*, không giới hạn thời gian *chạy*. Test hiện có chứng minh trường hợp kẹt ở SMTP; trường hợp luồng đang chờ khóa database lúc dừng thì chưa có test (để ở M2-10).
 - **Hỏi:** "`awaitTermination(5s)` trả về `false` nghĩa là gì?" **Đáp:** "Việc vẫn đang chạy. Người gọi phải tự quyết định: huỷ, bỏ mặc hay chờ tiếp."
 
 ### Bài học từ lần làm này
@@ -2553,3 +2553,107 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Test cũ biết điều mới.** Hai test từng dùng `/password-resets` làm ví dụ "địa chỉ chưa mở", và một test cấm chữ "password" trong log lúc khởi động. Cả hai đỏ ngay. Cái đầu sửa ở test, cái sau sửa ở câu log.
 - **Xanh chưa chắc đã kiểm tra.** Bỏ việc kết thúc các link khác sau khi đặt lại, mọi test vẫn xanh: chưa test nào dựng hai link đang mở. Chỉ khi cố ý làm hỏng code mới thấy lỗ hổng đó trong bộ test.
 - **Test cũng có race.** Một test tìm câu "Reset link not sent" trong log và đôi khi bắt nhầm dòng muộn của test trước. Nó phải lọc theo request ID của chính nó, giống như người vận hành tìm log.
+
+## 31. Hồ sơ, đổi mật khẩu và địa chỉ (M2-06)
+
+**Đã có:** sửa tên hiển thị, đổi mật khẩu khi đã đăng nhập, sổ địa chỉ giao hàng. **Chưa có:** màn hình (M2-09), email báo mật khẩu vừa đổi, chép địa chỉ vào đơn hàng (M5).
+
+Đọc theo thứ tự: [ProfileController](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/ProfileController.java) → [ProfileService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/ProfileService.java) → [AccountChanges](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/AccountChanges.java) → [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) → [AddressService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/AddressService.java) → [Addresses](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/Addresses.java) → [PasswordChangeTests](../backend/src/test/java/com/cun/ecommerce/identity/PasswordChangeTests.java) → [AddressTests](../backend/src/test/java/com/cun/ecommerce/identity/AddressTests.java).
+
+### 31.1 IDOR và phân quyền theo đối tượng
+
+- **Là gì, vì sao:** IDOR (Insecure Direct Object Reference): đổi ID trong đường dẫn là đọc được dữ liệu của người khác. Đăng nhập đúng và role đúng vẫn chưa đủ; phải hỏi "dòng này có phải của người này không".
+- **Ví dụ trong CUN:** mọi câu SQL trong [Addresses](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/Addresses.java) đều có `user_id = :owner`, và không có phương thức nào thiếu chủ sở hữu. Địa chỉ của người khác và địa chỉ không tồn tại đều là 404 giống hệt nhau.
+- **Đánh đổi:** 404 làm người vận hành khó phân biệt "nhầm ID" với "đang dò ID". Bù lại, người dò không biết ID nào có thật.
+- **Hỏi:** "UUID ngẫu nhiên thì cần gì kiểm tra chủ?" **Đáp:** "UUID v7 không phải bí mật: nó chứa thời gian và có thể lộ qua log hay ảnh chụp màn hình. ID khó đoán chỉ làm chậm, câu `WHERE` mới chặn."
+
+### 31.2 Mass assignment
+
+- **Là gì, vì sao:** client gửi thêm trường mà form không có, ví dụ `role`, và framework chép thẳng vào entity.
+- **Ví dụ trong CUN:** [ProfileRequest](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/ProfileRequest.java) chỉ có `displayName`. Trường lạ bị bỏ qua. Lớp thứ hai: câu `UPDATE` chỉ ghi tên, và `cun_app` không có quyền sửa `address.user_id`.
+- **Đánh đổi:** phải viết riêng một record cho mỗi request thay vì dùng lại entity. Vài dòng code đổi lấy một danh sách trường đọc là thấy.
+- **Hỏi:** "Sao không báo lỗi khi có trường lạ?" **Đáp:** "Báo lỗi cũng được, nhưng client mới gửi cho server cũ sẽ hỏng. Bỏ qua thì an toàn, miễn là trường lạ thật sự không có tác dụng, và có test chứng minh."
+
+### 31.3 Ownership khác RBAC
+
+- **Là gì, vì sao:** RBAC hỏi "loại người này được làm việc này không". Ownership hỏi "người này có phải chủ của dòng này không".
+- **Ví dụ trong CUN:** các endpoint dưới `/me` không đòi role nào, chỉ đòi đăng nhập. ADMIN gọi địa chỉ của khách cũng nhận 404 ([AddressTests](../backend/src/test/java/com/cun/ecommerce/identity/AddressTests.java)).
+- **Đánh đổi:** khi nhân viên hỗ trợ cần xem địa chỉ, phải làm một endpoint riêng có role và audit, không nới endpoint này.
+- **Hỏi:** "Admin sao lại không xem được?" **Đáp:** "`/me` nghĩa là của tôi. Quyền của admin phải là một đường khác, có tên và có dấu vết."
+
+### 31.4 Đổi mật khẩu khác đặt lại mật khẩu
+
+- **Là gì, vì sao:** đổi: đã đăng nhập, chứng minh bằng mật khẩu cũ. Đặt lại: chưa đăng nhập, chứng minh bằng hộp thư.
+- **Ví dụ trong CUN:** cả hai dùng chung [AccountSecurity](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AccountSecurity.java) để ghi hash và tăng version. Nhưng đổi mật khẩu thì trình duyệt này có phiên mới, còn đặt lại thì không ai được đăng nhập sẵn.
+- **Đánh đổi:** bắt nhập mật khẩu cũ gây phiền cho người dùng, nhưng chặn được người ngồi vào máy đang mở.
+- **Hỏi:** "Sai mật khẩu cũ sao không trả 401?" **Đáp:** "401 nghĩa là phiên không dùng được, client sẽ đăng xuất. Ở đây phiên vẫn tốt, chỉ một trường sai, nên là 400."
+
+### 31.5 Session rotation và session fixation
+
+- **Là gì, vì sao:** fixation: kẻ tấn công biết trước ID phiên rồi chờ nạn nhân đăng nhập vào đó. Rotation: thay phiên ở mỗi mốc quan trọng.
+- **Ví dụ trong CUN:** `renew()` trong [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java) xóa phiên cũ và tạo phiên hoàn toàn mới. Chỉ đổi ID thì chưa đủ: một request đang chạy có thể ghi phiên cũ trở lại.
+- **Đánh đổi:** phiên mới giữ giờ đăng nhập cũ. Nếu đặt lại giờ, cứ đổi mật khẩu là né được giới hạn 12 giờ.
+- **Hỏi:** "Tạo phiên mới thất bại thì trả gì?" **Đáp:** "Vẫn 204, vì mật khẩu đã đổi thật. Trả 500 là nói sai. Cookie bị gỡ và người dùng đăng nhập lại."
+
+### 31.6 Security version và phiên cũ
+
+- **Là gì, vì sao:** mỗi phiên mang số version của tài khoản lúc nó sinh ra. Số trong database khác đi thì phiên chết.
+- **Ví dụ trong CUN:** `UPDATE ... SET security_version = security_version + 1 ... RETURNING security_version`. Phiên mới nhận đúng số vừa trả về. [PasswordChangeTests](../backend/src/test/java/com/cun/ecommerce/identity/PasswordChangeTests.java) cho một lệnh khóa tài khoản chen vào giữa: phiên mới bị từ chối ngay.
+- **Đánh đổi:** mỗi request tốn một truy vấn để so version.
+- **Hỏi:** "Sao không đọc lại version mới nhất cho chắc?" **Đáp:** "Vì số mới nhất có thể là của lệnh khóa tài khoản. Lấy số đó thì phiên sống sót qua chính lệnh khóa."
+
+### 31.7 Audit trong transaction
+
+- **Là gì, vì sao:** bản ghi audit và hành động cùng thành công hoặc cùng bị hủy.
+- **Ví dụ trong CUN:** [AccountChanges](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/AccountChanges.java) ghi `PASSWORD_CHANGED` trong transaction đổi hash. Test làm hỏng bảng audit: hash và version giữ nguyên.
+- **Đánh đổi:** audit hỏng thì không ai đổi được mật khẩu. CUN chọn vậy: thay đổi bảo mật không có dấu vết thì tệ hơn là tạm thời không đổi được.
+- **Hỏi:** "Sao không ghi audit sau commit?" **Đáp:** "Tiến trình có thể chết ở giữa, và ta có một thay đổi không ai biết."
+
+### 31.8 Khóa dòng (row-level locking)
+
+- **Là gì, vì sao:** `SELECT ... FOR UPDATE` giữ một dòng tới hết transaction; người khác muốn khóa cùng dòng phải chờ.
+- **Ví dụ trong CUN:** [AddressService](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/AddressService.java) khóa dòng tài khoản trước mọi thay đổi địa chỉ. CUN dùng `FOR NO KEY UPDATE`, nhẹ hơn: không chặn việc thêm dòng có khóa ngoại trỏ tới tài khoản.
+- **Đánh đổi:** thay đổi của cùng một người chạy lần lượt; người khác không bị ảnh hưởng. Khóa luôn lấy theo một thứ tự, tài khoản trước, nên không có deadlock.
+- **Hỏi:** "Sao khóa tài khoản chứ không khóa địa chỉ?" **Đáp:** "Lúc thêm địa chỉ đầu tiên thì chưa có dòng địa chỉ nào để khóa."
+
+### 31.9 Race khi đếm rồi mới thêm
+
+- **Là gì, vì sao:** hai request cùng đếm được 19, cùng thêm, thành 21. Đếm và thêm phải là một bước.
+- **Ví dụ trong CUN:** đếm sau khi đã giữ khóa. [AddressTests](../backend/src/test/java/com/cun/ecommerce/identity/AddressTests.java) gửi 10 request cùng lúc khi đang có 19: đúng một request thành công.
+- **Đánh đổi:** giới hạn chỉ đúng nếu mọi nơi thêm địa chỉ đều lấy khóa. Database không tự giữ giùm con số 20.
+- **Hỏi:** "`@Transactional` không đủ sao?" **Đáp:** "Không. Ở mức READ COMMITTED, hai transaction không thấy dòng chưa commit của nhau, nên cả hai vẫn đếm ra 19."
+
+### 31.10 Partial unique index
+
+- **Là gì, vì sao:** unique index chỉ tính những dòng thỏa một điều kiện.
+- **Ví dụ trong CUN:** [V7](../backend/src/main/resources/db/migration/V7__create_address.sql): `UNIQUE (user_id) WHERE is_default`. Mỗi người nhiều nhất một mặc định, còn địa chỉ thường thì bao nhiêu cũng được.
+- **Đánh đổi:** index kiểm tra ngay từng câu lệnh, không chờ cuối transaction. Nên phải bỏ mặc định cũ trước rồi mới đặt cái mới.
+- **Hỏi:** "Đã có khóa rồi, cần index làm gì?" **Đáp:** "Khóa chỉ đúng khi mọi đoạn code đều nhớ dùng. Index giữ luật kể cả khi có người viết code quên."
+
+### 31.11 Chuẩn hóa dữ liệu
+
+- **Là gì, vì sao:** nhiều cách gõ, một cách lưu.
+- **Ví dụ trong CUN:** [AddressRequest](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AddressRequest.java) đổi `+84 912.345.678` thành `0912345678`. Database chỉ nhận dạng đã chuẩn hóa, nên quên chuẩn hóa là lỗi ngay, không phải dữ liệu bẩn.
+- **Đánh đổi:** không giữ lại cách người dùng gõ. Số nước ngoài bị từ chối, vì CUN chỉ giao trong nước.
+- **Hỏi:** "Kiểm tra trước hay chuẩn hóa trước?" **Đáp:** "Chuẩn hóa trước. Nếu không, số đúng nhưng có dấu cách sẽ bị từ chối."
+
+### 31.12 Rate limit cửa sổ cố định
+
+- **Là gì, vì sao:** đếm trong một khoảng thời gian bắt đầu từ lần đầu; hết khoảng thì đếm lại từ 1.
+- **Ví dụ trong CUN:** [PasswordChangeLimit](../backend/src/main/java/com/cun/ecommerce/identity/internal/application/PasswordChangeLimit.java): 5 lần sai trong 15 phút. Mỗi lần được đếm **trước** bcrypt, đúng thì trả lại một lần. Lần trả lại kèm `window_start`, nên kết quả đến muộn không làm giảm cửa sổ mới.
+- **Đánh đổi:** quanh ranh giới hai cửa sổ có thể thử tới 10 lần. Cửa sổ trượt chính xác hơn nhưng phải lưu từng lần thử.
+- **Hỏi:** "Sao không đếm sau khi biết là sai?" **Đáp:** "50 request cùng lúc sẽ đều qua cửa trước khi ai kịp đếm."
+
+### 31.13 Rollback của transaction
+
+- **Là gì, vì sao:** lỗi giữa chừng thì mọi thay đổi trước đó trong transaction biến mất.
+- **Ví dụ trong CUN:** sửa địa chỉ thành mặc định: bỏ mặc định cũ trước, rồi mới thấy địa chỉ không tồn tại. Exception hủy tất cả, mặc định cũ còn nguyên ([AddressTests](../backend/src/test/java/com/cun/ecommerce/identity/AddressTests.java)).
+- **Đánh đổi:** bộ đếm rate limit cố ý nằm **ngoài** transaction này. Nếu nằm trong, rollback xóa luôn lần thử và người đoán được thử mãi.
+- **Hỏi:** "Spring rollback với mọi exception?" **Đáp:** "Mặc định chỉ với `RuntimeException` và `Error`. Checked exception thì vẫn commit, trừ khi khai báo `rollbackFor`."
+
+### 31.14 PII và che dữ liệu trong log
+
+- **Là gì, vì sao:** PII là dữ liệu chỉ ra một người: tên, số điện thoại, địa chỉ. Log được chép đi nhiều nơi và sống lâu, nên tốt nhất là không ghi.
+- **Ví dụ trong CUN:** `toString()` của [Address](../backend/src/main/java/com/cun/ecommerce/identity/internal/domain/Address.java) không in giá trị nào. [AccountPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountPrivacyTests.java) gửi giá trị giả đi qua mọi kết quả rồi tìm chúng trong log của ứng dụng, log PostgreSQL, bảng audit và thông báo lỗi.
+- **Đánh đổi:** tìm lỗi khó hơn vì không thấy giá trị sai. Bù bằng request ID, account ID và tên constraint.
+- **Hỏi:** "Sao không ghi rồi che bằng regex?" **Đáp:** "Regex chỉ che mẫu mình đã nghĩ tới. Không ghi thì không có gì để sót."

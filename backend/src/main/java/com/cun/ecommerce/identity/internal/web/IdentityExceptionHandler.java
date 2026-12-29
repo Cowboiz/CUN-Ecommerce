@@ -3,8 +3,12 @@ package com.cun.ecommerce.identity.internal.web;
 import com.cun.ecommerce.common.ErrorCode;
 import com.cun.ecommerce.common.Problems;
 import com.cun.ecommerce.identity.internal.application.AccountLockedException;
+import com.cun.ecommerce.identity.internal.application.AddressLimitReachedException;
+import com.cun.ecommerce.identity.internal.application.AddressNotFoundException;
+import com.cun.ecommerce.identity.internal.application.CurrentPasswordWrongException;
 import com.cun.ecommerce.identity.internal.application.EmailTakenException;
 import com.cun.ecommerce.identity.internal.application.InvalidCredentialsException;
+import com.cun.ecommerce.identity.internal.application.LoginEndedException;
 import com.cun.ecommerce.identity.internal.application.RateLimitedException;
 import com.cun.ecommerce.identity.internal.application.ResetLinkInvalidException;
 import com.cun.ecommerce.identity.internal.application.UnacceptablePasswordException;
@@ -65,13 +69,44 @@ class IdentityExceptionHandler {
                 new HttpHeaders());
     }
 
-    /** Only the link says whose password it is, so this rule cannot be an annotation of the request. */
+    /** Only the link or the session says whose password it is, so this rule cannot be an annotation of the request. */
     @ExceptionHandler(UnacceptablePasswordException.class)
     ResponseEntity<ProblemDetail> unacceptablePassword(
             UnacceptablePasswordException error, HttpServletRequest request) {
         var problem = Problems.create(ErrorCode.VALIDATION_FAILED, request);
         problem.setProperty("errors", List.of(Map.of("field", "newPassword", "message", error.reason())));
         return problem(problem, new HttpHeaders());
+    }
+
+    /** Not 401: the session is good. */
+    @ExceptionHandler(CurrentPasswordWrongException.class)
+    ResponseEntity<ProblemDetail> currentPasswordWrong(HttpServletRequest request) {
+        return problem(
+                Problems.create(
+                        HttpStatus.BAD_REQUEST, "CURRENT_PASSWORD_WRONG", "The current password is wrong.", request),
+                new HttpHeaders());
+    }
+
+    /** The same as at the start of a request. Removes no cookie: the browser may have a new session meanwhile. */
+    @ExceptionHandler(LoginEndedException.class)
+    ResponseEntity<ProblemDetail> loginEnded(HttpServletRequest request) {
+        return problem(Problems.create(ErrorCode.UNAUTHENTICATED, request), new HttpHeaders());
+    }
+
+    @ExceptionHandler(AddressLimitReachedException.class)
+    ResponseEntity<ProblemDetail> addressLimitReached(HttpServletRequest request) {
+        return problem(
+                Problems.create(
+                        HttpStatus.CONFLICT,
+                        "ADDRESS_LIMIT_REACHED",
+                        "You have as many addresses as are allowed. Delete one first.",
+                        request),
+                new HttpHeaders());
+    }
+
+    @ExceptionHandler(AddressNotFoundException.class)
+    ResponseEntity<ProblemDetail> addressNotFound(HttpServletRequest request) {
+        return problem(Problems.create(ErrorCode.NOT_FOUND, request), new HttpHeaders());
     }
 
     @ExceptionHandler(RateLimitedException.class)

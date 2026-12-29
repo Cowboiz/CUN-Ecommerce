@@ -34,33 +34,13 @@ record RegisterRequest(
 
         @Schema(description = "1 to 100 characters after spaces at the ends are removed.", example = "An")
         @NotNull(message = "is required")
-        @Pattern(regexp = NAME, message = "must have 1 to 100 characters and no control characters")
+        @Pattern(regexp = PlainText.UP_TO_100, message = PlainText.UP_TO_100_MESSAGE)
         String displayName) {
-
-    /** Java and PostgreSQL both count code points here. A half surrogate cannot be stored. */
-    static final String NAME = "^[^\\p{Cc}\\p{Cs}]{1,100}$";
 
     RegisterRequest {
         email = email == null ? null : EmailAddress.normalize(email);
         password = password == null ? null : PasswordPolicy.normalize(password);
-        displayName = displayName == null ? null : withoutSpacesAtTheEnds(displayName);
-    }
-
-    /** strip() leaves some spaces of Unicode. No regular expression: it would need very long for many spaces in the middle. */
-    private static String withoutSpacesAtTheEnds(String text) {
-        int start = 0;
-        int end = text.length();
-        while (start < end && isSpace(text.charAt(start))) {
-            start++;
-        }
-        while (end > start && isSpace(text.charAt(end - 1))) {
-            end--;
-        }
-        return text.substring(start, end);
-    }
-
-    private static boolean isSpace(char character) {
-        return Character.isWhitespace(character) || Character.isSpaceChar(character);
+        displayName = PlainText.withoutSpacesAtTheEnds(displayName);
     }
 
     /** A record would print the password. */
