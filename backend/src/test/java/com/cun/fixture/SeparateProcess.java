@@ -49,7 +49,7 @@ public final class SeparateProcess {
             process.destroyForcibly();
         }
         var text = Files.readString(output);
-        assertThat(process.exitValue()).as(text).isEqualTo(exitCode);
+        assertThat(process.exitValue()).as(Canaries.mask(text)).isEqualTo(exitCode);
         return text;
     }
 }

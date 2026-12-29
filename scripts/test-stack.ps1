@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 69 : 8
+$expectedChecks = $Part -eq 'All' ? 70 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -196,7 +196,7 @@ try {
         $me = Get-Page '/api/v1/auth/me'
         $token = "$($me.Headers['Set-Cookie'])" -replace '^XSRF-TOKEN=([^;]+).*', '$1'
         $person = [guid]::NewGuid().ToString('N')
-        foreach ($value in "mail$person", "Name$person", "pass$person") { $secrets.Add($value) }
+        foreach ($value in "mail$person", "Name$person", "pass$person", $person) { $secrets.Add($value) }
         $form = @{ email = "mail$person@example.test"; password = "pass$person"; displayName = "Name$person"; role = 'ADMIN' } | ConvertTo-Json -Compress
         $json = @('-H', 'Content-Type: application/json', '--data-binary', "@$work/form.json")
         [IO.File]::WriteAllText("$work/form.json", $form)
@@ -374,6 +374,17 @@ services:
             $entry -eq 'ACCOUNT PASSWORD_CHANGED,ACCOUNT PASSWORD_RESET,COMMAND ROLE_GRANTED ADMIN' -and $after.Status -eq '401') "exit $exit, $roles, $entry, $($after.Status)`n$screen"
         Add-Check 'password and code are not on the screen' ($script:code -match '^\d{8}$' -and $screen -notmatch "$newPassword|$($script:code)")
         $adminLog = $refused + $screen
+
+        # The whole content of the database, with bytes as hexadecimal digits. What must be there shows that the search works.
+        $dump = 'PGPASSWORD=$(cat /run/secrets/db_admin_password) pg_dump --data-only -h 127.0.0.1 -U cun_admin -d cun "$@"'
+        $content = Invoke-Compose exec -T db bash -c $dump
+        $keys = Invoke-Compose exec -T db bash -c $dump _ -t cun.audit_log -t cun.auth_throttle
+        function Test-Stored([string] $Value) { $Value -and ($content.Contains($Value) -or $content.Contains([Convert]::ToHexString([Text.Encoding]::UTF8.GetBytes($Value)).ToLower())) }
+        $places = [ordered]@{ email = "mail$person"; name = "name$person"; street = "at$person"; phone = '0912345678'; session = $session; 'CSRF token' = $userToken
+            'first name' = "Name$person"; password = "pass$person"; 'changed password' = $changedPassword; 'reset password' = $newPassword; 'reset link' = $resetToken; 'ended session' = $oldSession; 'guest token' = $token }
+        $stored = @($places.Keys | Where-Object { Test-Stored $places[$_] }) -join ', '
+        Add-Check 'database holds each value only where it belongs, and no password, link or code' ($stored -ceq 'email, name, street, phone, session, CSRF token' -and $resetToken -and $oldSession -and
+            $content -notmatch "(?<!\d)$($script:code)(?!\d)" -and $keys -match 'PASSWORD_CHANGED' -and $keys -notmatch "$person|@example|0912345678") "Found: $stored"
         $null = Invoke-Docker rm "$project-refused" "$project-admin"
 
         $history = Invoke-Sql migration "SELECT string_agg(DISTINCT installed_by, ',') FROM flyway_schema_history"
@@ -493,6 +504,7 @@ services:
         $wrong = [ordered]@{
             'a secret' = (Hide-Secret $text) -cne $text
             'a hash' = $text -match '\$2a\$'
+            'the code of the command' = $text -match "(?<!\d)$($script:code)(?!\d)"
             'a query string' = $text -match 'probe-in-query'
             'no line of the denied request' = -not ($lines -match '"requestId":"stack-test-1".*"path":"/api/v1/unknown","status":"401"')
             'no line of the flood' = -not ($lines -match '"requestId":"flood-test-8".*"path":"/api/v1/auth/%72egister","status":"429"')

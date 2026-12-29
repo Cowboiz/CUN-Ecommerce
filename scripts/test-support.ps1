@@ -10,7 +10,8 @@ function Hide-Secret([string] $Text) {
 function Add-Check([string] $Name, [bool] $Passed, [string] $Detail) {
     $results.Add($Passed)
     Write-Host "$($Passed ? 'PASS' : 'FAIL')  $Name"
-    if (-not $Passed -and $Detail) { Write-Host "      $(Hide-Secret $Detail)" }
+    # Also values that the test does not know yet, because the failing step was the one that should tell it.
+    if (-not $Passed -and $Detail) { Write-Host "      $((Hide-Secret $Detail) -replace '\$2a\$\S+|(?<=(SESSION|XSRF-TOKEN|token)=)[\w-]{20,}', '***')" }
 }
 # Runs Docker and stops the test when the command fails, so that no later check can pass by accident.
 function Invoke-Docker {

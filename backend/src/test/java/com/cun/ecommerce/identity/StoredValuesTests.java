@@ -1,0 +1,165 @@
+package com.cun.ecommerce.identity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.cun.fixture.Browser;
+import com.cun.fixture.Canaries;
+import java.security.SecureRandom;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeSet;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * Which value is in which column after a person has used every flow (ID-18). The comparison is exact in both directions: a value
+ * in one more place is a leak, and one that is missing would mean that the search does not work.
+ */
+@Tag("database")
+class StoredValuesTests extends PasswordResetTestBase {
+
+    private final String canary = UUID.randomUUID().toString().replace("-", "");
+    private final Canaries values = new Canaries();
+
+    @AfterEach
+    void removeEntries() {
+        owner.execute("TRUNCATE audit_log");
+    }
+
+    @Test
+    void everyValueIsOnlyWhereItBelongs() throws Exception {
+        var email = values.add("email", "mail" + canary + "@example.test");
+        var password = values.add("password", "pass" + canary);
+        useEveryFlow(email, password);
+
+        assertThat(places(owner))
+                .containsExactly(
+                        "address.phone: phone",
+                        "address.province: province",
+                        "address.recipient: recipient",
+                        "address.street: street",
+                        "address.ward: ward",
+                        // Ended sessions are gone: the first with the change of the password, the second when it was
+                        // used again
+                        // after the reset. The token of a guest exists only in the browser.
+                        "spring_session.session_id: session",
+                        "spring_session_attributes.attribute_bytes: CSRF token",
+                        "user_account.display_name: new name",
+                        "user_account.email: email");
+        // The link itself is only in the email. The database has its hash, which nobody can turn back into the link.
+        assertThat(openLinks()).isEqualTo(1);
+        assertThat(sql.queryForList(
+                        "SELECT DISTINCT octet_length(token_hash) FROM password_reset_token", Integer.class))
+                .containsExactly(32);
+        // Both changes left an entry, the name and the address none.
+        assertThat(sql.queryForList("SELECT action FROM audit_log ORDER BY id", String.class))
+                .containsExactly("PASSWORD_CHANGED", "PASSWORD_RESET");
+        assertThat(sql.queryForObject("SELECT count(*) FROM auth_throttle", Integer.class))
+                .isPositive();
+    }
+
+    /** The search also finds a value inside a longer text and inside bytes. */
+    @Test
+    void searchFindsAPlantedValue() {
+        var password = values.add("password", "pass" + canary);
+        var asOwner = new TransactionTemplate(new JdbcTransactionManager(owner.getDataSource()));
+        asOwner.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            owner.execute("CREATE TABLE planted (note text, content bytea, details jsonb)");
+            owner.update(
+                    "INSERT INTO planted VALUES (?, convert_to(?, 'UTF8'), jsonb_build_object('a', ?::text))",
+                    "x" + password.toUpperCase() + "x",
+                    "x" + password + "x",
+                    password);
+
+            assertThat(places(owner))
+                    .containsExactly(
+                            "planted.content: password", "planted.details: password", "planted.note: password");
+        });
+    }
+
+    private void useEveryFlow(String email, String password) throws Exception {
+        var requestId = values.add("request ID", "request-" + UUID.randomUUID());
+        values.add("address of the client", "127.0.0.1");
+        browser = new Browser(port);
+        browser.me();
+        values.add("CSRF token of a guest", browser.token());
+        var name = values.add("first name", "First " + canary);
+        var registration = Map.of("email", email, "password", password, "displayName", name);
+        assertThat(send(browser, HttpMethod.POST, "/api/v1/auth/register", registration)
+                        .status())
+                .isEqualTo(201);
+        assertThat(browser.login(email, "x" + password, "X-Request-ID", requestId)
+                        .status())
+                .isEqualTo(401);
+        assertThat(browser.login(email, password).status()).isEqualTo(200);
+        browser.me();
+        values.add("first session", browser.session());
+        values.add("first CSRF token", browser.token());
+
+        var newName = Map.of("displayName", values.add("new name", "Second " + canary));
+        assertThat(send(browser, HttpMethod.PATCH, "/api/v1/me", newName).status())
+                .isEqualTo(200);
+        var address = AddressTests.address(values.add("recipient", "Recipient " + canary));
+        address.put("phone", values.add("phone", "09" + (10_000_000 + new SecureRandom().nextInt(90_000_000))));
+        address.put("province", values.add("province", "Province " + canary));
+        address.put("ward", values.add("ward", "Ward " + canary));
+        address.put("street", values.add("street", "Street " + canary));
+        assertThat(send(browser, HttpMethod.POST, "/api/v1/me/addresses", address)
+                        .status())
+                .isEqualTo(201);
+
+        var second = values.add("second password", "second" + canary);
+        var change = Map.of("currentPassword", password, "newPassword", second);
+        assertThat(send(browser, HttpMethod.PUT, "/api/v1/me/password", change).status())
+                .isEqualTo(204);
+        values.add("second session", browser.session());
+
+        var third = values.add("third password", "third" + canary);
+        var used = Map.of("token", link("used link", email, 1), "newPassword", third);
+        assertThat(send(new Browser(port), HttpMethod.POST, "/api/v1/auth/password-resets", used)
+                        .status())
+                .isEqualTo(204);
+        assertThat(browser.me().status()).as("session from before the reset").isEqualTo(401);
+        link("open link", email, 2);
+        browser = new Browser(port);
+        assertThat(browser.login(email, third).status()).isEqualTo(200);
+        browser.me();
+        values.add("session", browser.session());
+        values.add("CSRF token", browser.token());
+    }
+
+    private String link(String kind, String email, int numberOfEmails) throws Exception {
+        assertThat(send(
+                                new Browser(port),
+                                HttpMethod.POST,
+                                "/api/v1/auth/password-reset-requests",
+                                Map.of("email", email))
+                        .status())
+                .isEqualTo(202);
+        return values.add(kind, MAIL.await(numberOfEmails).text().replaceAll("(?s).*#token=(\\S+).*", "$1"));
+    }
+
+    /** In every column of every table, so a new table is searched without a change here. */
+    private List<String> places(JdbcTemplate connection) {
+        var places = new TreeSet<String>();
+        for (var table : connection.queryForList("""
+                SELECT relname FROM pg_class
+                 WHERE relnamespace = 'cun'::regnamespace AND relkind IN ('r', 'p', 'v', 'm')""", String.class)) {
+            // The quoted form of JSON is not used: ->> gives the text, and bytes as \\x with hexadecimal digits.
+            var cells = connection.queryForList("SELECT c.key AS name, c.value AS content FROM " + table
+                    + " t, jsonb_each_text(to_jsonb(t)) c WHERE c.value IS NOT NULL");
+            for (var cell : cells) {
+                values.in((String) cell.get("content"))
+                        .forEach(kind -> places.add(table + "." + cell.get("name") + ": " + kind));
+            }
+        }
+        return List.copyOf(places);
+    }
+}

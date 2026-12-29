@@ -53,3 +53,4 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 
 Non-functional requirements: NFR-01 M5–M6; NFR-02 M8; NFR-03 every milestone; NFR-04 and NFR-05 every
 UI milestone and M8; NFR-06 M1; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.
+For M2, NFR-03 and NFR-06 are checked together in [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md).

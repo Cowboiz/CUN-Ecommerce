@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -66,9 +67,9 @@ class PersonalDataInLogsTests {
         var logs = run("refused");
 
         assertErrorsAreStillExplained(logs);
-        assertThat(logs.answers()).doesNotContainIgnoringCase(canary);
-        assertThat(logs.application()).doesNotContainIgnoringCase(canary);
-        assertThat(logs.server()).doesNotContainIgnoringCase(canary);
+        assertHidden("answers", logs.answers());
+        assertHidden("application", logs.application());
+        assertHidden("server", logs.server());
     }
 
     @Test
@@ -77,10 +78,10 @@ class PersonalDataInLogsTests {
 
         assertErrorsAreStillExplained(logs);
         // Hibernate, and the text of the driver for a batch.
-        assertThat(logs.application())
-                .contains("(email)=(" + canary + "-1@example.test)", "Batch entry", canary + "-2@example.test");
-        assertThat(logs.answers()).doesNotContainIgnoringCase(canary);
-        assertThat(logs.server()).doesNotContainIgnoringCase(canary);
+        assertVisible(logs.application(), "(email)=(" + canary + "-1@example.test)", canary + "-2@example.test");
+        assertThat(logs.application().contains("Batch entry")).isTrue();
+        assertHidden("answers", logs.answers());
+        assertHidden("server", logs.server());
     }
 
     @Test
@@ -94,10 +95,10 @@ class PersonalDataInLogsTests {
         }
 
         assertErrorsAreStillExplained(logs);
-        assertThat(logs.server())
-                .contains("(email)=(" + canary + "-1@example.test)", "Failing row contains", "{bcrypt}" + canary);
-        assertThat(logs.answers()).doesNotContainIgnoringCase(canary);
-        assertThat(logs.application()).doesNotContainIgnoringCase(canary);
+        assertVisible(logs.server(), "(email)=(" + canary + "-1@example.test)", "{bcrypt}" + canary);
+        assertThat(logs.server().contains("Failing row contains")).isTrue();
+        assertHidden("answers", logs.answers());
+        assertHidden("application", logs.application());
     }
 
     /** A known limit, not a goal. If this fails, a new version is better than documented: update SECURITY.md. */
@@ -105,9 +106,11 @@ class PersonalDataInLogsTests {
     void valueOfAWrongTypeStillReachesTheServerLog() throws Exception {
         var logs = run("cast");
 
-        assertThat(logs.answers()).startsWith("500 ").doesNotContainIgnoringCase(canary);
-        assertThat(logs.application()).contains("SQLState 22P02").doesNotContainIgnoringCase(canary);
-        assertThat(logs.server()).contains("invalid input syntax for type uuid: \"" + canary + "-1@example.test\"");
+        assertHidden("answers", logs.answers());
+        assertThat(logs.answers()).startsWith("500 ");
+        assertHidden("application", logs.application());
+        assertThat(logs.application()).contains("SQLState 22P02");
+        assertVisible(logs.server(), "invalid input syntax for type uuid: \"" + canary + "-1@example.test\"");
     }
 
     /** Settings that would print whole statements or their parameters. The canaries alone would not notice all of them. */
@@ -126,18 +129,38 @@ class PersonalDataInLogsTests {
                 .containsExactly("terse", "none", "-1", "-1", "0", "-1", "0", "error", "off");
     }
 
+    /** Without printing the text or the value. */
+    private void assertHidden(String place, String text) {
+        assertThat(text.toLowerCase(Locale.ROOT).contains(canary))
+                .as("canary in: " + place)
+                .isFalse();
+    }
+
+    private static void assertVisible(String text, String... leaks) {
+        for (int i = 0; i < leaks.length; i++) {
+            assertThat(text.contains(leaks[i])).as("expected leak %d", i).isTrue();
+        }
+    }
+
     private static void assertErrorsAreStillExplained(Logs logs) {
-        assertThat(logs.answers().lines()).hasSize(6).first().asString().startsWith("200 ");
-        assertThat(logs.answers().lines().skip(1))
-                .allMatch(line -> line.startsWith("500 ") && line.contains("\"code\":\"INTERNAL_ERROR\""));
+        assertThat(logs.answers().lines().map(line -> line.substring(0, 3)))
+                .containsExactly("200", "500", "500", "500", "500", "500");
+        assertThat(logs.answers().lines().skip(1).allMatch(line -> line.contains("\"code\":\"INTERNAL_ERROR\"")))
+                .isTrue();
 
         var constraints = List.of(
                 "user_account_email_key",
                 "user_account_email_normalized",
                 "user_account_email_length",
                 "user_account_password_hash_encoded");
-        assertThat(logs.server()).contains(constraints);
-        assertThat(logs.application()).contains(constraints);
+        for (var constraint : constraints) {
+            assertThat(logs.server().contains(constraint))
+                    .as("server: " + constraint)
+                    .isTrue();
+            assertThat(logs.application().contains(constraint))
+                    .as("application: " + constraint)
+                    .isTrue();
+        }
 
         // Each error can be found by the request ID that the client has received.
         var entries = logs.application()
@@ -202,7 +225,7 @@ class PersonalDataInLogsTests {
             Files.write(Path.of("answers.txt"), answers);
         }
 
-        /** Below INFO, these print SQL parameters, results, headers or bodies. */
+        /** Below INFO, these print SQL parameters, results, headers, bodies, sessions or emails (M2_PLAN.md, section 7). */
         private static void requireQuietLoggers() {
             for (var name : List.of(
                     "org.hibernate.SQL",
@@ -211,7 +234,10 @@ class PersonalDataInLogsTests {
                     "org.postgresql",
                     "org.springframework.jdbc.core",
                     "org.springframework.web",
-                    "org.springframework.security")) {
+                    "org.springframework.security",
+                    "org.springframework.session",
+                    "org.eclipse.angus.mail",
+                    "jakarta.mail")) {
                 if (LoggerFactory.getLogger(name).isDebugEnabled()) {
                     throw new IllegalStateException(name + " logs at DEBUG");
                 }

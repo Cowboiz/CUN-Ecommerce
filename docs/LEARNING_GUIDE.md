@@ -2657,3 +2657,121 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Ví dụ trong CUN:** `toString()` của [Address](../backend/src/main/java/com/cun/ecommerce/identity/internal/domain/Address.java) không in giá trị nào. [AccountPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountPrivacyTests.java) gửi giá trị giả đi qua mọi kết quả rồi tìm chúng trong log của ứng dụng, log PostgreSQL, bảng audit và thông báo lỗi.
 - **Đánh đổi:** tìm lỗi khó hơn vì không thấy giá trị sai. Bù bằng request ID, account ID và tên constraint.
 - **Hỏi:** "Sao không ghi rồi che bằng regex?" **Đáp:** "Regex chỉ che mẫu mình đã nghĩ tới. Không ghi thì không có gì để sót."
+
+## 32. Kiểm chứng quyền riêng tư (M2-07)
+
+**Đã có:** ma trận "giá trị nào được nằm ở đâu", ma trận quyền database, và test đi qua mọi luồng của M2. **Chưa có:** thời hạn lưu dữ liệu (OQ-14), quy định ai được đọc log ở production (M9).
+
+Đọc theo thứ tự: [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md) → [Canaries](../backend/src/test/java/com/cun/fixture/Canaries.java) → [StoredValuesTests](../backend/src/test/java/com/cun/ecommerce/identity/StoredValuesTests.java) → [WrongInputTests](../backend/src/test/java/com/cun/ecommerce/identity/WrongInputTests.java) → [DatabaseRightsTests](../backend/src/test/java/com/cun/ecommerce/DatabaseRightsTests.java) → [PersonalDataInLogsTests](../backend/src/test/java/com/cun/ecommerce/identity/PersonalDataInLogsTests.java).
+
+### 32.1 Privacy by design
+
+- **Là gì, vì sao:** quyết định dữ liệu cá nhân được đi đâu ngay khi thiết kế, không phải dọn sau khi đã lộ. Dữ liệu đã vào log thì không gọi về được.
+- **Ví dụ trong CUN:** cấu hình log an toàn có từ M2-01, trước khi bảng tài khoản nhận người dùng đầu tiên.
+- **Đánh đổi:** chậm hơn lúc đầu. Bù lại, M2-07 không phải sửa dòng code production nào.
+- **Hỏi:** "Làm sao biết thiết kế được tuân theo?" **Đáp:** "Có một bảng ghi từng giá trị được nằm ở đâu, và test so bảng đó với toàn bộ database, đúng cả hai chiều."
+
+### 32.2 Data minimization
+
+- **Là gì, vì sao:** chỉ thu và giữ thứ thật sự cần. Thứ không lưu thì không lộ.
+- **Ví dụ trong CUN:** đổi tên và địa chỉ không ghi audit; audit không có IP; `auth_throttle` giữ hash của địa chỉ mạng thay vì địa chỉ.
+- **Đánh đổi:** khi điều tra sẽ thiếu vài thông tin. Phải nối qua correlation ID sang log kỹ thuật, và log đó hết hạn trước.
+- **Hỏi:** "Hash địa chỉ IP có phải ẩn danh không?" **Đáp:** "Không. IPv4 chỉ có khoảng 4 tỉ giá trị, thử hết được. Nó chỉ tránh việc đọc thấy ngay, nên vẫn phải xoá theo thời hạn."
+
+### 32.3 PII và secret
+
+- **Là gì, vì sao:** PII chỉ ra một người (email, số điện thoại). Secret cho phép làm một việc (mật khẩu, session ID, link đặt lại). Lộ secret thì đổi được, lộ PII thì không.
+- **Ví dụ trong CUN:** email được nằm trong `user_account`, còn link đặt lại chỉ được lưu dạng SHA-256. Session ID là secret nhưng Spring Session lưu nguyên văn: giới hạn này được ghi rõ.
+- **Đánh đổi:** hai loại cần hai cách bảo vệ. Hash dùng được cho secret, không dùng được cho địa chỉ giao hàng vì còn phải in ra.
+- **Hỏi:** "Email là PII hay secret?" **Đáp:** "PII. Hệ thống không được dựa vào việc không ai biết email của bạn."
+
+### 32.4 Synthetic canary
+
+- **Là gì, vì sao:** một giá trị bịa, mới ở mỗi lần chạy, cho đi qua hệ thống rồi đi tìm. Thấy nó ở đâu là biết dữ liệu thật cũng tới đó.
+- **Ví dụ trong CUN:** `StoredValuesTests` cho một người giả dùng mọi luồng, rồi tìm từng giá trị trong mọi cột của mọi bảng, kể cả trong cột byte.
+- **Đánh đổi:** chỉ tìm được dạng đã nghĩ tới. Giá trị bị mã hoá Base64 thì phép tìm này không thấy.
+- **Hỏi:** "Sao không dùng một email cố định?" **Đáp:** "Giá trị cố định có thể nằm sẵn trong code hay tài liệu, và kết quả của lần chạy trước trông như lần này."
+
+### 32.5 Negative testing và positive control
+
+- **Là gì, vì sao:** test "không tìm thấy gì" xanh cả khi log rỗng hoặc đọc nhầm container. Positive control chứng minh phép tìm có thể tìm thấy.
+- **Ví dụ trong CUN:** `WrongInputTests` tự gây một lỗi cast ở cuối. Nó phải thấy đúng lỗi đó trong log PostgreSQL, rồi mới được kết luận là trước đó không có lỗi nào.
+- **Đánh đổi:** mỗi khẳng định "không có" phải kèm một khẳng định "có", nên test dài gấp đôi.
+- **Hỏi:** "Test đỏ sau khi phá code là đủ chưa?" **Đáp:** "Chưa. Phải đỏ vì đúng lý do. Đỏ vì lỗi biên dịch hay hết RAM không chứng minh gì."
+
+### 32.6 Secure logging
+
+- **Là gì, vì sao:** log phải đủ để tìm lỗi mà không đủ để biết người dùng là ai.
+- **Ví dụ trong CUN:** nginx chỉ ghi đường dẫn, không ghi query. Lỗi SQL còn tên constraint và SQLState, không còn giá trị.
+- **Đánh đổi:** người vận hành phải tái hiện lỗi bằng dữ liệu giả thay vì đọc dữ liệu thật trong log.
+- **Hỏi:** "Đặt mức INFO là an toàn chưa?" **Đáp:** "Chưa. Hibernate ghi lỗi trùng email ở mức ERROR. Phải thử từng thư viện, không đoán theo mức log."
+
+### 32.7 Exception sanitization
+
+- **Là gì, vì sao:** thông điệp của exception thường chứa SQL, email hoặc input. Làm sạch là giữ phần do code sinh ra và bỏ phần do dữ liệu sinh ra.
+- **Ví dụ trong CUN:** [LoggableException](../backend/src/main/java/com/cun/ecommerce/common/LoggableException.java) chép class, stack frame, cause và suppressed, bỏ mọi thông điệp, giữ SQLState nếu đúng dạng mã.
+- **Đánh đổi:** mất cả những thông điệp vô hại. Không có gì trong exception cho biết thông điệp nào vô hại.
+- **Hỏi:** "Che bằng regex có được không?" **Đáp:** "Cho log thì không, vì regex chỉ che mẫu đã biết. CUN chỉ dùng regex ở một chỗ: output của chương trình test bị lỗi, nơi mọi dạng canary đều do mình đặt ra."
+
+### 32.8 Prepared statement
+
+- **Là gì, vì sao:** câu SQL và giá trị đi riêng. Tác dụng chính là chặn SQL injection; tác dụng phụ là câu SQL trong log chỉ có `$1`.
+- **Ví dụ trong CUN:** mọi truy vấn dùng tham số. Nhưng `$1::uuid` với giá trị sai kiểu vẫn in giá trị đó ra log, nên ID được đổi sang `UUID` trong Java trước.
+- **Đánh đổi:** không ghép được tên bảng hay tên cột bằng tham số. Khi cần, phải chọn từ một danh sách cố định.
+- **Hỏi:** "Đã dùng prepared statement thì log chắc chắn sạch?" **Đáp:** "Không. Phần chi tiết của lỗi trùng khoá vẫn có giá trị, và lỗi sai kiểu nằm ngay trong thông điệp chính."
+
+### 32.9 SQLState
+
+- **Là gì, vì sao:** mã năm ký tự của chuẩn SQL cho loại lỗi. Mã không chứa dữ liệu và không đổi theo ngôn ngữ, khác với thông điệp.
+- **Ví dụ trong CUN:** test quyền đòi đúng `42501` (thiếu quyền). Nếu chỉ đòi "có lỗi" thì gõ sai tên bảng (`42P01`) cũng làm test xanh.
+- **Đánh đổi:** mã chỉ nói loại lỗi. Muốn biết luật nào bị vi phạm phải đọc thêm tên constraint.
+- **Hỏi:** "23505 và 23514 khác gì?" **Đáp:** "23505 là trùng giá trị duy nhất, thường do người dùng hoặc do chạy song song. 23514 là vi phạm CHECK, thường nghĩa là code thiếu kiểm tra."
+
+### 32.10 Least privilege
+
+- **Là gì, vì sao:** mỗi thành phần chỉ có quyền nó cần, để một lỗi trong code không thành thảm hoạ.
+- **Ví dụ trong CUN:** ba role: `cun_admin` tạo database, `cun_migration` sở hữu bảng, `cun_app` chỉ đọc và ghi. Test so **toàn bộ** danh sách quyền, nên thừa một quyền cũng đỏ.
+- **Đánh đổi:** mỗi migration phải tự cấp quyền, quên là ứng dụng lỗi. Lỗi đó thấy ngay ở test, còn quyền thừa thì không ai thấy.
+- **Hỏi:** "Vì sao phải kiểm tra cả PUBLIC?" **Đáp:** "Quyền cấp cho PUBLIC thuộc về mọi role, kể cả role tạo sau này. Xem quyền của riêng `cun_app` sẽ không biết nó tới từ đâu."
+
+### 32.11 Quyền theo bảng và theo cột
+
+- **Là gì, vì sao:** `GRANT UPDATE ON bảng` cho mọi cột, kể cả cột thêm sau này. `GRANT UPDATE (cột)` chỉ cho cột được nêu tên.
+- **Ví dụ trong CUN:** `cun_app` sửa được `address.street` nhưng không sửa được `address.user_id`: không câu SQL nào của ứng dụng chuyển được địa chỉ sang người khác.
+- **Đánh đổi:** thêm cột thì phải thêm quyền. `user_account` (M2-01) vẫn dùng quyền theo bảng, nên rộng hơn mức cần: phát hiện này được ghi trong báo cáo.
+- **Hỏi:** "Thu quyền một cột khi đã cấp cả bảng được không?" **Đáp:** "`REVOKE UPDATE (cột)` không có tác dụng khi quyền nằm ở mức bảng. Phải thu quyền bảng rồi cấp lại từng cột."
+
+### 32.12 Transactional audit
+
+- **Là gì, vì sao:** bản ghi audit nằm cùng transaction với hành động, nên hoặc có cả hai hoặc không có gì.
+- **Ví dụ trong CUN:** `Propagation.MANDATORY` trong `AuditLog`: gọi ngoài transaction là lỗi ngay. Đổi thành `REQUIRES_NEW` thì `AuditTests` đỏ, vì hành động bị huỷ vẫn để lại dấu vết.
+- **Đánh đổi:** bảng audit hỏng thì đổi mật khẩu cũng hỏng.
+- **Hỏi:** "Sao không dùng `REQUIRED`?" **Đáp:** "`REQUIRED` tự mở transaction khi thiếu, nên che mất lỗi quên transaction."
+
+### 32.13 Append-only audit
+
+- **Là gì, vì sao:** chỉ thêm, không sửa, không xoá, để người chiếm được ứng dụng không xoá được dấu vết cũ.
+- **Ví dụ trong CUN:** `cun_app` không có UPDATE, DELETE, TRUNCATE trên `audit_log`, và không đặt được `id` hay `created_at`, nên không ghi lùi ngày được.
+- **Đánh đổi:** dữ liệu cá nhân lỡ ghi vào thì ứng dụng không xoá được. Vì vậy audit chỉ có ID và tên cố định.
+- **Hỏi:** "Vậy audit không thể bị sửa?" **Đáp:** "Ứng dụng không sửa được. Chủ bảng và quản trị database vẫn sửa được. Muốn hơn nữa phải gửi bản sao tới nơi họ không có quyền."
+
+### 32.14 Request ID và correlation ID
+
+- **Là gì, vì sao:** cả hai nối các dòng log của một request. Khác nhau ở người tạo: request ID có thể do client gửi, correlation ID luôn do server tạo.
+- **Ví dụ trong CUN:** client gửi số điện thoại làm request ID thì nó vào log kỹ thuật, nhưng audit chỉ nhận correlation ID, và kiểu cột `uuid` không chứa được chữ.
+- **Đánh đổi:** hai ID cho một request, phải giải thích cho người mới.
+- **Hỏi:** "Sao không bỏ hẳn ID của client?" **Đáp:** "Nó giúp client đối chiếu lỗi với log của họ. Chỉ cần không cho nó vào nơi không xoá được."
+
+### 32.15 Defense in depth
+
+- **Là gì, vì sao:** nhiều lớp độc lập, để một lớp hỏng thì lớp sau vẫn chặn.
+- **Ví dụ trong CUN:** email trùng: `ON CONFLICT` không gây lỗi; nếu có lỗi thì driver bỏ chi tiết; PostgreSQL cũng bỏ chi tiết; exception được làm sạch trước khi ghi.
+- **Đánh đổi:** các lớp che lỗi của nhau. Vì vậy phải gỡ từng lớp một trên bản sao để biết lớp đó còn sống.
+- **Hỏi:** "Có lớp trong rồi, bỏ lớp ngoài được không?" **Đáp:** "Mỗi lớp chặn một đường khác nhau. Cấu hình driver không bảo vệ log của PostgreSQL."
+
+### 32.16 Giới hạn của test bảo mật tự động
+
+- **Là gì, vì sao:** test chỉ trả lời câu hỏi đã được đặt ra. Xanh nghĩa là "không thấy những lỗi đã nghĩ tới", không phải "an toàn".
+- **Ví dụ trong CUN:** `WrongInputTests` lấy endpoint và trường từ `openapi.json`, nên endpoint mới tự được thử. Nhưng nó không tự nghĩ ra kiểu tấn công mới.
+- **Đánh đổi:** test rộng thì chậm. CUN chạy phép phá code trên bản sao một lần cho mỗi task, không chạy trong CI.
+- **Hỏi:** "Vậy cần thêm gì trước khi mở cho người dùng thật?" **Đáp:** "Người khác review, kiểm thử xâm nhập, giám sát, và quy định lưu trữ và truy cập log. Trong CUN đó là các cổng trước production ở M9."

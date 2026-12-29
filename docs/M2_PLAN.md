@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1 to D3 and D5 to D11 Accepted; D4 Accepted except the form libraries; D12 Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin). In review: M2-06 (display name, password change, addresses). Everything else is a plan.
+Status: **D1 to D3 and D5 to D11 Accepted; D4 Accepted except the form libraries; D12 Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin). M2-06 (display name, password change, addresses). In review: M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)). Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -465,6 +465,13 @@ Step 7 exists because a `Set-Cookie` names a cookie, not a session. Answers can 
 
 The server cannot prevent the last two. In no case does an old session work again.
 
+**Acceptance criteria for the client** (owner, 2026-12-29), for M2-08 and, with the password change, M2-09:
+
+- Login, logout, password change and the `GET /auth/me` that belongs to each run strictly one after the other, for all tabs of the browser together. A disabled button in one tab is not enough.
+- Tested with two tabs: login, logout and password change started at the same time; a password change that overlaps a logout, with the answers in both orders.
+- A late answer of an ended session brings back neither the user nor cached data that was removed.
+- After a password change the client always asks `GET /auth/me`. 204 does not promise a session: without one, or with an empty one, the answer is 401 and the user logs in again.
+
 After registration the page logs in with a second request, so only one place creates sessions.
 
 **FR-ID-03 means the display name.** The email address is shown but cannot be changed in M2: without verification a typing mistake would lock the user out.
@@ -843,7 +850,7 @@ Differences from the plan above. The owner accepted the first, the sixth and the
 Limits: an email that is lost is not sent again. Two workers and 5 seconds per step mean that a silent mail server stops all emails for a while, and requests beyond 100 waiting are lost; the user sees 202 all the same. The answer in the time of one request does not show whether an account exists, but somebody who can watch the load of the server or the mailbox can still learn it.
 Whoever can start a command on the server can also change the database directly: the two proofs prevent mistakes and a takeover with an unverified address, not an operator with bad intentions.
 
-**M2-06 is in review.** What is proven, and what is not:
+**M2-06 is done.** What is proven, and what is not:
 
 | Scenario | Done | Open |
 |---|---|---|
@@ -856,14 +863,14 @@ Whoever can start a command on the server can also change the database directly:
 | ID-29 | Address and password changes that wait while the session is revoked | Each later operation |
 | ID-30 | Made-up name, phone, address, passwords, hashes, session IDs and tokens in all logs and entries (`AccountPrivacyTests`, `test-stack.ps1`) | M2-07 |
 
-Decided while building, for the review:
+Decided while building, **Accepted** by the owner on 2026-12-29:
 
 | Decision | Reason |
 |---|---|
 | The new password is checked before RL-7 | Correcting it must not use up tries |
 | A current password that is impossible (missing, over 72 bytes, invalid Unicode) is `VALIDATION_FAILED` and not counted | It cannot be a guess |
-| The new session is written before the answer. If that fails: 204 without cookies | An error would say that the password did not change |
-| If only the values of the new session violate a constraint, Spring Session 4.2.0 ignores it and issues an empty session. CUN accepts this | An empty session is refused with 401 at the next request; tested |
+| The new session is written before the answer. If that fails and CUN notices it: 204, and the cookies are removed | An error would say that the password did not change |
+| If only the values of the new session violate a constraint, Spring Session 4.2.0 ignores it, so CUN does not notice: 204 **with** the cookie of an empty session. CUN accepts this | The next request gets 401, so the client needs no third case; tested |
 | A session that ends during the request gives 401 and touches no cookie | The browser may have a new one already |
 | `true` and `false` must be JSON booleans; an address ID that is no UUID is 400 | Same strictness as for texts |
 | No audit entry for name and addresses | [SECURITY.md](SECURITY.md#5-security-logging) does not list them, and they would only add personal data |
@@ -871,4 +878,4 @@ Decided while building, for the review:
 
 Limits: somebody who knows the password can change it as often as they like, limited only by RL-9. The current password protects an open session that somebody else sits at, not against a program that reads what is typed.
 
-M2-07 needs the merge of M2-06 and the owner's request.
+M2-07 is in review: [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md).

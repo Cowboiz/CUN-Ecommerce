@@ -208,10 +208,13 @@ Since M2-06, for profile, password change and addresses ([design](M2_PLAN.md#4-s
 - **Ownership is part of each statement.** [Addresses](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/Addresses.java) has no method without the owner, and the owner comes from the session. An address of somebody else and a missing one give the same 404, for admins too.
 - **Changing the password needs the current one**, counted by RL-7 before bcrypt. No database connection is held during the calculation. Then one transaction locks the account, compares status and version with the session, stores the hash, raises the version, ends open reset links and writes the audit entry.
 - **Afterwards every session has ended**, and this browser gets a completely new one, with a new CSRF token, the version of exactly this change and the old time of the login. So neither a later lock nor the limit of 12 hours can be avoided by changing the password.
+  If the new session cannot be stored, there are two cases. CUN notices the failure: 204, and the cookies are removed. A violated constraint on the values is ignored by Spring Session: 204 with the cookie of an empty session, which gets 401 at the next request. In both, the password has changed and nobody is logged in.
 - **Address changes check again under the lock** that the session is still valid. The same lock makes the limit of 20 exact. The database itself refuses a second default.
 - **The client can set only the fields of the contract.** The name is changed by a statement that names only this column; the database refuses a change of the owner of an address.
 - **Logs and audit** contain neither name, phone number nor address ([AccountPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountPrivacyTests.java)).
 - **Limits of this protection.** Whoever sits at an open session can read and change name and addresses without the password. There is no email about a changed password yet.
+
+Since M2-07, all of this together: which value may be where, who has which right in the database, and what the tests cannot see is in [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md).
 
 Since M1-04, for the database:
 
