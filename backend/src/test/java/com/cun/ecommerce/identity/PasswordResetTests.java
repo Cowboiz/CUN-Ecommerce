@@ -364,7 +364,7 @@ class PasswordResetTests extends PasswordResetTestBase {
         } finally {
             owner.execute("GRANT DELETE ON auth_throttle TO cun_app");
         }
-        assertThat(output).contains("The failed logins before a password reset were not deleted");
+        assertThat(output).contains("The wrong passwords before a password reset were not deleted");
         assertThat(version()).isEqualTo(1);
     }
 

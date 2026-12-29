@@ -133,9 +133,10 @@ class ResetLinkWorker {
     }
 
     /**
-     * Nothing from the line may start any more, because Spring closes the database next. A started email normally still
-     * finishes: reading from the mail server ignores the interrupt, and there are 5 seconds for it. After that the
-     * thread can live on for a while, but only an email is left to do, and the end of the process stops it.
+     * Nothing from the line may start any more, because Spring closes the database next. The interrupt is only a request:
+     * it does not guarantee that a running thread ends. Reading from the mail server ignores it, so a started email
+     * normally still finishes. The 5 seconds limit how long the application waits, not how long the thread runs: it can
+     * live on until the process ends. If it was not sending but still using the database, that work can fail.
      */
     @PreDestroy
     void stop() {

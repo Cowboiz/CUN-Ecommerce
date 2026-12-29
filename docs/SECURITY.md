@@ -1,7 +1,7 @@
 # Security Architecture
 
 Status: session-based approach **Accepted** on 2026-12-24. What exists is in
-[section 6](#6-implemented-baseline): registration, login, logout, sessions, rules for roles, audit, password reset and the command for the first admin. Password change is not implemented.
+[section 6](#6-implemented-baseline): registration, login, logout, sessions, rules for roles, audit, password reset, the command for the first admin, password change, display name and addresses.
 
 ## 1. Authentication
 
@@ -124,7 +124,7 @@ Since M1-03 the filter chain denies every request that is not listed in [Securit
 | Now | Later |
 |---|---|
 | Open to everybody: `GET /api/actuator/health` (only the status), `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/password-reset-requests`, `POST /api/v1/auth/password-resets` | Public pages of the shop (M3) |
-| With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me` | — |
+| With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, and below `/api/v1/me`: `PATCH` itself, `PUT /password`, `GET` and `POST /addresses`, `PUT` and `DELETE /addresses/{id}` | — |
 | Rules for customer, seller and admin exist and are tested (M2-04), but no endpoint needs one yet | With each endpoint, first in M3 |
 | Everything else is denied: 401 for a guest, 403 with a login | Stays |
 | 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Stays |
@@ -202,6 +202,16 @@ Since M2-05, for password reset and the first admin ([design](M2_PLAN.md#passwor
 - **First admin.** Refuses without a terminal, because a file or a pipe would keep the password. Password, code and email address are not in its output, its arguments or its log. The code is in memory only, 8 digits, 10 minutes, 3 mistakes together with the password. A lock in the database lets only one of two commands succeed. The new role ends all sessions and open links of the account.
 - **Mailpit shows every email to whoever opens its page.** It listens on this computer only, answers no foreign host name and no foreign page, and is not for a server.
 - **Limits of this protection.** Whoever reads the mailbox can take the account, also that of the admin (PG-2). The email travels without encryption between backend and Mailpit; for a real provider TLS and login must be decided with OQ-13. An attacker can cause three emails per hour to one address and so also use up its limit.
+
+Since M2-06, for profile, password change and addresses ([design](M2_PLAN.md#4-sessions-and-authorization)):
+
+- **Ownership is part of each statement.** [Addresses](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/Addresses.java) has no method without the owner, and the owner comes from the session. An address of somebody else and a missing one give the same 404, for admins too.
+- **Changing the password needs the current one**, counted by RL-7 before bcrypt. No database connection is held during the calculation. Then one transaction locks the account, compares status and version with the session, stores the hash, raises the version, ends open reset links and writes the audit entry.
+- **Afterwards every session has ended**, and this browser gets a completely new one, with a new CSRF token, the version of exactly this change and the old time of the login. So neither a later lock nor the limit of 12 hours can be avoided by changing the password.
+- **Address changes check again under the lock** that the session is still valid. The same lock makes the limit of 20 exact. The database itself refuses a second default.
+- **The client can set only the fields of the contract.** The name is changed by a statement that names only this column; the database refuses a change of the owner of an address.
+- **Logs and audit** contain neither name, phone number nor address ([AccountPrivacyTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountPrivacyTests.java)).
+- **Limits of this protection.** Whoever sits at an open session can read and change name and addresses without the password. There is no email about a changed password yet.
 
 Since M1-04, for the database:
 

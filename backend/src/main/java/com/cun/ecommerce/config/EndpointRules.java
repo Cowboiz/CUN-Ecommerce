@@ -20,7 +20,14 @@ final class EndpointRules {
             new EndpointRule(HttpMethod.POST, "/api/v1/auth/password-resets", Access.PUBLIC),
             new EndpointRule(HttpMethod.POST, "/api/v1/auth/logout", Access.LOGIN),
             // A guest gets 401 and, as with every GET, a CSRF token.
-            new EndpointRule(HttpMethod.GET, "/api/v1/auth/me", Access.LOGIN));
+            new EndpointRule(HttpMethod.GET, "/api/v1/auth/me", Access.LOGIN),
+            // Any role. "me" is the account of the session, and every query for an address names its owner.
+            new EndpointRule(HttpMethod.PATCH, "/api/v1/me", Access.LOGIN),
+            new EndpointRule(HttpMethod.PUT, "/api/v1/me/password", Access.LOGIN),
+            new EndpointRule(HttpMethod.GET, "/api/v1/me/addresses", Access.LOGIN),
+            new EndpointRule(HttpMethod.POST, "/api/v1/me/addresses", Access.LOGIN),
+            new EndpointRule(HttpMethod.PUT, "/api/v1/me/addresses/{id}", Access.LOGIN),
+            new EndpointRule(HttpMethod.DELETE, "/api/v1/me/addresses/{id}", Access.LOGIN));
 
     private EndpointRules() {}
 }

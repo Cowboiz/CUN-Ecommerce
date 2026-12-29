@@ -95,7 +95,7 @@ class StaleAccountTests {
 
     @AfterEach
     void removeAccounts() {
-        owner.execute("TRUNCATE user_account, user_role, password_reset_token");
+        owner.execute("TRUNCATE user_account, user_role, password_reset_token, address");
     }
 
     @AfterAll
@@ -125,6 +125,18 @@ class StaleAccountTests {
         rename(detached);
 
         transaction.executeWithoutResult(status -> entityManager.merge(detached));
+
+        assertOnlyTheNameChanged(expected);
+    }
+
+    /** What the application does. The statement names only the name, so an account that was read earlier does not matter. */
+    @ParameterizedTest
+    @EnumSource
+    void renamingKeepsTheChange(Change change) {
+        var detached = accounts.findById(id).orElseThrow();
+        var expected = commit(change);
+
+        accounts.rename(detached.getId(), "New name");
 
         assertOnlyTheNameChanged(expected);
     }

@@ -228,6 +228,9 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | First admin: no advisory lock, no password or email proof, code never expires or can be guessed without end, any confirmation, version not compared, bean in the web application, pipe accepted as a terminal (M2-05) | `FirstAdminCommandTests`, `CommandTests`, `CommandLineTests` |
 | Level of the mail library not fixed; exception of the mail server logged with its message; hash of a token in a log line (M2-05) | `PasswordResetPrivacyTests` |
 | nginx without the limits for the reset; Mailpit answers foreign host names; nginx can reach the emails (M2-05) | `test-stack.ps1` |
+| Password change: version not compared in the transaction or not raised; open links survive; audit entry outside the transaction; current version read for the new session; CSRF token or time of the login wrong in it; no RL-7 (M2-06) | `PasswordChangeTests` |
+| Addresses: no owner when reading, changing or deleting; no limit; no lock of the account; no unique index for the default (M2-06) | `AddressTests`, `AccountSchemaTests` |
+| Password or address in a log line (M2-06) | `AccountPrivacyTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

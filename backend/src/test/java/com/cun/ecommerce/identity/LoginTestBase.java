@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.cun.ecommerce.identity.internal.application.LoginService;
 import com.cun.ecommerce.identity.internal.application.PasswordHasher;
+import com.cun.ecommerce.identity.internal.application.ProfileService;
 import com.cun.ecommerce.identity.internal.persistence.AttemptCounter;
 import com.cun.fixture.ApiClient.Answer;
 import com.cun.fixture.Browser;
@@ -26,11 +27,13 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.serializer.support.DeserializingConverter;
 import org.springframework.core.serializer.support.SerializingConverter;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.json.JsonMapper;
 
 /** One application for all tests of login and sessions, with the settings of production: no profile, so secure cookies. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "cun.identity.password-hashing.max-wait=60s")
@@ -59,6 +62,10 @@ abstract class LoginTestBase {
     @MockitoSpyBean
     LoginService logins;
 
+    /** Runs normally, unless a test stops it between the commit and the new session. */
+    @MockitoSpyBean
+    ProfileService profile;
+
     JdbcTemplate owner;
     UUID account;
     Browser browser;
@@ -84,7 +91,7 @@ abstract class LoginTestBase {
 
     private static void empty(JdbcTemplate owner) {
         owner.execute(
-                "TRUNCATE user_account, user_role, password_reset_token, auth_throttle, spring_session, spring_session_attributes");
+                "TRUNCATE user_account, user_role, password_reset_token, address, auth_throttle, spring_session, spring_session_attributes");
     }
 
     static String hash(String password) {
@@ -108,6 +115,15 @@ abstract class LoginTestBase {
                         hash,
                         account))
                 .isEqualTo(1);
+    }
+
+    /** As the frontend: asks for a token first if there is none. */
+    static Answer send(Browser browser, HttpMethod method, String path, Object body) {
+        if (browser.token() == null) {
+            browser.me();
+        }
+        return browser.send(
+                method, path, body == null ? null : JsonMapper.shared().writeValueAsString(body));
     }
 
     void setStatus(String status) {

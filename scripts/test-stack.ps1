@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 65 : 8
+$expectedChecks = $Part -eq 'All' ? 69 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -274,6 +274,35 @@ try {
         Add-Check 'login has the same limit for the body' ($large.Status -eq '413' -and $large.Body -ceq (($expected -replace 'register', 'login') + 'size-test-2"}')) "$($large.Status) $($large.Body)"
         $large = $form -replace "mail$person", 'large'
 
+        # The account of the same person: name, address, password.
+        function Send-Mine([string] $Method, [string] $Path, [object] $Body, [string[]] $More = @()) {
+            [IO.File]::WriteAllText("$work/mine.json", $(if ($Body -is [string]) { $Body } else { $Body | ConvertTo-Json -Compress }))
+            Get-Page "/api/v1/me$Path" (@('-X', $Method, '-H', 'Expect:', '-H', 'Content-Type: application/json', '--data-binary', "@$work/mine.json", '-H', "Cookie: CUN_SESSION=$session", '-H', "X-XSRF-TOKEN: $userToken") + $More)
+        }
+        $named = Send-Mine PATCH '' @{ displayName = "name$person"; role = 'ADMIN' }
+        $home1 = Send-Mine POST '/addresses' @{ recipient = "to$person"; phone = '+84 912 345 678'; province = "in$person"; ward = "ward$person"; street = "at$person" } @('-H', 'Host: evil.example')
+        $addressId = ($home1.Body | ConvertFrom-Json).id
+        $listed = (Get-Page '/api/v1/me/addresses' @('-H', "Cookie: CUN_SESSION=$session")).Body | ConvertFrom-Json
+        Add-Check 'name and address are stored, and no answer contains the host that the client claims' ("$($named.Status) $($home1.Status)" -eq '200 201' -and ($named.Body | ConvertFrom-Json).displayName -ceq "name$person" -and
+            $home1.Headers['Location'] -ceq "/api/v1/me/addresses/$addressId" -and $listed.items.Count -eq 1 -and $listed.items[0].phone -eq '0912345678' -and $listed.items[0].isDefault) "$($named.Status) $($home1.Status) $($home1.Headers['Location'])"
+        $tooLarge = @(('PATCH', ''), ('PUT', '/password'), ('POST', '/addresses'), ('PUT', "/addresses/$addressId") | ForEach-Object { Send-Mine $_[0] $_[1] ('x' * ($limit + 1)) @('-H', 'X-Request-ID: size-test-3') })
+        Add-Check 'JSON endpoints below /me have the limit for the body' ("$($tooLarge.Status)" -eq '413 413 413 413' -and
+            $tooLarge[3].Body -ceq (($expected -replace 'auth/register', "me/addresses/$addressId") + 'size-test-3"}')) "$($tooLarge.Status) $($tooLarge[3].Body)"
+        # Neither a line break nor a quotation mark may get into the text that nginx writes. These go to the backend, which answers itself.
+        $strange = @('%0A', '/addresses/%22x%22', '/addresses/x' | ForEach-Object { Send-Mine PUT $_ ('x' * ($limit + 1)) })
+        Add-Check 'similar addresses do not reach the answer of nginx' (@($strange | Where-Object { $_.Headers['X-Request-ID'] -match '^[0-9a-f-]{36}$' -and ($_.Body | ConvertFrom-Json).requestId -eq $_.Headers['X-Request-ID'] }).Count -eq 3) "$($strange.Status) $($strange.Body)"
+        $changedPassword = "changed$person"
+        foreach ($value in $changedPassword, "to$person", "in$person", "ward$person", "at$person", '0912345678', '912 345 678') { $secrets.Add($value) }
+        $changed = Send-Mine PUT '/password' @{ currentPassword = "pass$person"; newPassword = $changedPassword }
+        $oldSession = $session
+        $session = Get-Cookie $changed 'CUN_SESSION'
+        $me = Get-Page '/api/v1/auth/me' @('-H', "Cookie: CUN_SESSION=$session")
+        $userToken = Get-Cookie $me 'XSRF-TOKEN'
+        foreach ($value in $session, $userToken) { if ($value) { $secrets.Add($value) } }
+        $ended = Get-Page '/api/v1/auth/me' @('-H', "Cookie: CUN_SESSION=$oldSession")
+        Add-Check 'password change gives a new session and ends the old one' ("$($changed.Status) $($me.Status) $($ended.Status)" -eq '204 200 401' -and $session -and $session -cne $oldSession -and $userToken -and
+            "$($changed.Headers['Set-Cookie'])" -match 'XSRF-TOKEN=;') "$($changed.Status) $($me.Status) $($ended.Status)"
+
         # Password reset of the second person. Nobody else has a session at the end of this part.
         $newPassword = "new$person"
         $secrets.Add($newPassword)
@@ -342,7 +371,7 @@ services:
         $after = Get-Page '/api/v1/auth/me' @('-H', "Cookie: CUN_SESSION=$session2")
         if ($session2) { $secrets.Add($session2) }
         Add-Check 'command makes the first admin with both proofs, and ends the sessions of the account' ($exit -eq '0' -and $roles -eq 'second ADMIN,second CUSTOMER' -and
-            $entry -eq 'ACCOUNT PASSWORD_RESET,COMMAND ROLE_GRANTED ADMIN' -and $after.Status -eq '401') "exit $exit, $roles, $entry, $($after.Status)`n$screen"
+            $entry -eq 'ACCOUNT PASSWORD_CHANGED,ACCOUNT PASSWORD_RESET,COMMAND ROLE_GRANTED ADMIN' -and $after.Status -eq '401') "exit $exit, $roles, $entry, $($after.Status)`n$screen"
         Add-Check 'password and code are not on the screen' ($script:code -match '^\d{8}$' -and $screen -notmatch "$newPassword|$($script:code)")
         $adminLog = $refused + $screen
         $null = Invoke-Docker rm "$project-refused" "$project-admin"

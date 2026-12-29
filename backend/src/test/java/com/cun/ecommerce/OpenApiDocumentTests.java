@@ -187,7 +187,11 @@ class OpenApiDocumentTests {
                         "/api/v1/auth/logout",
                         "/api/v1/auth/me",
                         "/api/v1/auth/password-reset-requests",
-                        "/api/v1/auth/password-resets");
+                        "/api/v1/auth/password-resets",
+                        "/api/v1/me",
+                        "/api/v1/me/password",
+                        "/api/v1/me/addresses",
+                        "/api/v1/me/addresses/{id}");
 
         var register = document.at("/paths/~1api~1v1~1auth~1register/post");
         assertThat(register.path("responses").propertyNames())
@@ -255,6 +259,56 @@ class OpenApiDocumentTests {
         assertThat(body.path("properties").propertyNames()).containsExactlyInAnyOrder("token", "newPassword");
         assertThat(body.at("/properties/token/writeOnly").asBoolean()).isTrue();
         assertThat(body.at("/properties/newPassword/writeOnly").asBoolean()).isTrue();
+    }
+
+    @Test
+    void documentDescribesTheAccountOfTheUser() throws Exception {
+        var document = JsonMapper.shared().readTree(generate());
+        var paths = document.path("paths");
+        var statuses = Map.of(
+                "/~1api~1v1~1me/patch", List.of("200", "400", "401", "403", "406", "413", "415", "500"),
+                "/~1api~1v1~1me~1password/put", List.of("204", "400", "401", "403", "406", "413", "415", "429", "500"),
+                "/~1api~1v1~1me~1addresses/get", List.of("200", "401", "406", "500"),
+                "/~1api~1v1~1me~1addresses/post",
+                        List.of("201", "400", "401", "403", "406", "409", "413", "415", "500"),
+                "/~1api~1v1~1me~1addresses~1{id}/put",
+                        List.of("200", "400", "401", "403", "404", "406", "413", "415", "500"),
+                "/~1api~1v1~1me~1addresses~1{id}/delete", List.of("204", "400", "401", "403", "404", "500"));
+        statuses.forEach((endpoint, expected) -> {
+            var operation = paths.at(endpoint);
+            assertThat(operation.path("responses").propertyNames())
+                    .as(endpoint)
+                    .containsExactlyInAnyOrderElementsOf(expected);
+            assertThat(operation.at("/security/0/session").isArray())
+                    .as(endpoint)
+                    .isTrue();
+        });
+        assertThat(paths.at("/~1api~1v1~1me~1password/put/responses/400/description")
+                        .asString())
+                .contains("CURRENT_PASSWORD_WRONG");
+        assertThat(paths.at("/~1api~1v1~1me~1addresses/post/responses/409/description")
+                        .asString())
+                .contains("ADDRESS_LIMIT_REACHED");
+
+        // No request has a field for the owner or for a value that the server decides.
+        var schemas = document.at("/components/schemas");
+        assertThat(schemas.at("/ProfileRequest/properties").propertyNames()).containsExactly("displayName");
+        assertThat(schemas.at("/PasswordChangeRequest/properties").propertyNames())
+                .containsExactlyInAnyOrder("currentPassword", "newPassword");
+        assertThat(schemas.at("/PasswordChangeRequest/properties/currentPassword/minLength")
+                        .asInt())
+                .isEqualTo(1);
+        for (var password : schemas.at("/PasswordChangeRequest/properties")) {
+            assertThat(password.path("writeOnly").asBoolean()).isTrue();
+        }
+        assertThat(schemas.at("/AddressRequest/properties").propertyNames())
+                .containsExactlyInAnyOrder("recipient", "phone", "province", "ward", "street", "isDefault");
+        assertThat(schemas.at("/AddressRequest/required"))
+                .extracting(JsonNode::asString)
+                .doesNotContain("isDefault")
+                .hasSize(5);
+        assertThat(schemas.at("/Address/properties").propertyNames())
+                .containsExactlyInAnyOrder("id", "recipient", "phone", "province", "ward", "street", "isDefault");
     }
 
     private String generate() throws Exception {

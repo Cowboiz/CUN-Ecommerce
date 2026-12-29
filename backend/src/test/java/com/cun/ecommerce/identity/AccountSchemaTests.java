@@ -45,6 +45,23 @@ class AccountSchemaTests {
 
     /** All rights of cun_app on tables that belong to CUN. A new table must be added here on purpose. */
     static final List<String> RIGHTS = List.of(
+            "address DELETE",
+            "address SELECT",
+            // An address never changes its ID, owner or creation.
+            "address.is_default INSERT",
+            "address.is_default UPDATE",
+            "address.phone INSERT",
+            "address.phone UPDATE",
+            "address.province INSERT",
+            "address.province UPDATE",
+            "address.recipient INSERT",
+            "address.recipient UPDATE",
+            "address.street INSERT",
+            "address.street UPDATE",
+            "address.updated_at UPDATE",
+            "address.user_id INSERT",
+            "address.ward INSERT",
+            "address.ward UPDATE",
             "audit_log SELECT",
             // Not id and created_at: the application cannot write an entry for another time.
             "audit_log.action INSERT",
@@ -106,7 +123,7 @@ class AccountSchemaTests {
 
     @AfterEach
     void removeAccounts() {
-        owner.execute("TRUNCATE user_account, user_role, password_reset_token");
+        owner.execute("TRUNCATE user_account, user_role, password_reset_token, address");
     }
 
     @AfterAll
@@ -239,6 +256,50 @@ class AccountSchemaTests {
         assertThat(app.update("DELETE FROM password_reset_token")).isEqualTo(1);
     }
 
+    private static final String ADDRESS =
+            "INSERT INTO address (user_id, recipient, phone, province, ward, street, is_default) VALUES (" + AN + ", ";
+
+    static Stream<Arguments> brokenAddresses() {
+        return Stream.of(
+                Arguments.of("address_one_default_per_user_idx", "'An', '0912345678', 'A', 'B', 'C', true)"),
+                Arguments.of("address_recipient_length", "'', '0912345678', 'A', 'B', 'C', false)"),
+                Arguments.of("address_recipient_length", "repeat('ế', 101), '0912345678', 'A', 'B', 'C', false)"),
+                Arguments.of("address_province_length", "'An', '0912345678', '', 'B', 'C', false)"),
+                Arguments.of("address_ward_length", "'An', '0912345678', 'A', repeat('ế', 101), 'C', false)"),
+                Arguments.of("address_street_length", "'An', '0912345678', 'A', 'B', repeat('ế', 201), false)"),
+                Arguments.of("address_phone_normalized", "'An', '+84912345678', 'A', 'B', 'C', false)"),
+                Arguments.of("address_phone_normalized", "'An', '091234567', 'A', 'B', 'C', false)"),
+                Arguments.of("address_phone_normalized", "'An', '0212345678', 'A', 'B', 'C', false)"),
+                Arguments.of("address_phone_normalized", "'An', E'0912345678\\n', 'A', 'B', 'C', false)"));
+    }
+
+    /** Each value is refused only by the named rule: without it, the same statement works. */
+    @ParameterizedTest
+    @MethodSource
+    void brokenAddresses(String rule, String values) {
+        app.update(ADDRESS + "repeat('ế', 100), '02838291234', 'A', 'B', repeat('ế', 200), true)");
+        app.update(ADDRESS + "'Same', '0912345678', 'A', 'B', 'C', false)");
+
+        assertThat(catchThrowableOfType(DataAccessException.class, () -> app.update(ADDRESS + values)))
+                .hasMessageContaining("\"" + rule + "\"");
+        asOwner.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            owner.execute(rule.endsWith("_idx") ? "DROP INDEX " + rule : "ALTER TABLE address DROP CONSTRAINT " + rule);
+            assertThat(owner.update(ADDRESS + values)).isEqualTo(1);
+        });
+        assertThat(app.queryForList("SELECT uuid_extract_version(id) FROM address", Integer.class))
+                .containsExactly(7, 7);
+    }
+
+    @Test
+    void addressNeedsAnAccount() {
+        assertThat(catchThrowableOfType(
+                        DataAccessException.class,
+                        () -> app.update((ADDRESS + "'An', '0912345678', 'A', 'B', 'C', true)")
+                                .replace(AN, "'0193f0a1-0000-7000-8000-000000000404'"))))
+                .hasMessageContaining("\"address_user_id_fkey\"");
+    }
+
     @Test
     void longestAllowedValuesAreAccepted() {
         var insert = (String) account("", "email", "repeat('a', 254)").get()[2];
@@ -293,6 +354,15 @@ class AccountSchemaTests {
                 "TRUNCATE password_reset_token",
                 "ALTER TABLE password_reset_token DROP CONSTRAINT password_reset_token_user_id_fkey",
                 "DROP TABLE password_reset_token",
+                "UPDATE address SET user_id = uuidv7()",
+                "UPDATE address SET id = uuidv7()",
+                "UPDATE address SET created_at = now()",
+                "INSERT INTO address (id, user_id, recipient, phone, province, ward, street, is_default)"
+                        + " VALUES (uuidv7(), uuidv7(), 'An', '0912345678', 'A', 'B', 'C', true)",
+                "TRUNCATE address",
+                "ALTER TABLE address DROP CONSTRAINT address_user_id_fkey",
+                "DROP INDEX address_one_default_per_user_idx",
+                "DROP TABLE address",
                 // ID-19
                 "UPDATE audit_log SET actor_id = NULL",
                 "UPDATE audit_log SET created_at = now()",
@@ -355,12 +425,12 @@ class AccountSchemaTests {
     /** From the state of M2-02, with data. Then the application of M2-02 again, which does not know V4. */
     @Test
     void databaseOfRegistrationCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) throws Exception {
-        owner.execute("DROP TABLE spring_session, spring_session_attributes, audit_log, password_reset_token");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5', '6')");
+        owner.execute("DROP TABLE spring_session, spring_session_attributes, audit_log, password_reset_token, address");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5', '6', '7')");
         app.update("INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)");
         var before = owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id");
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
 
         assertThat(owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id"))
                 .isEqualTo(before);
@@ -368,46 +438,68 @@ class AccountSchemaTests {
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
-        assertThatCode(() -> startOlder(older, "[123]", 6)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[123]", 7)).doesNotThrowAnyException();
     }
 
     /** From the state of M2-03, with somebody logged in. Then the migrations of M2-03 again, which do not know V5. */
     @Test
     void databaseOfLoginCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
-        owner.execute("DROP TABLE audit_log, password_reset_token");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('5', '6')");
+        owner.execute("DROP TABLE audit_log, password_reset_token, address");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('5', '6', '7')");
         app.update("INSERT INTO spring_session VALUES (uuidv7(), uuidv7(), 1, 1, 1, 1, NULL)");
         var before = List.of(content("user_account"), content("user_role"), content("spring_session"));
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
 
         assertThat(List.of(content("user_account"), content("user_role"), content("spring_session")))
                 .isEqualTo(before);
         assertThat(app.update("DELETE FROM spring_session")).isEqualTo(1);
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
-        assertThatCode(() -> startOlder(older, "[1234]", 6)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[1234]", 7)).doesNotThrowAnyException();
     }
 
     /** From the state of M2-04, with an entry in the audit log. Then the migrations of M2-04 again, which do not know V6. */
     @Test
     void databaseOfAuditCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
-        owner.execute("DROP TABLE password_reset_token");
-        owner.update("DELETE FROM flyway_schema_history WHERE version = '6'");
+        owner.execute("DROP TABLE password_reset_token, address");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('6', '7')");
         app.update("INSERT INTO audit_log (actor_type, action, target_type, target_id, details)"
                 + " VALUES ('COMMAND', 'PASSWORD_RESET', 'ACCOUNT', " + AN + ", '{}')");
         try {
             var before = List.of(content("user_account"), content("user_role"), content("audit_log"));
 
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
 
             assertThat(List.of(content("user_account"), content("user_role"), content("audit_log")))
                     .isEqualTo(before);
             assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
-            assertThatCode(() -> startOlder(older, "[12345]", 6)).doesNotThrowAnyException();
+            assertThatCode(() -> startOlder(older, "[12345]", 7)).doesNotThrowAnyException();
         } finally {
             owner.execute("TRUNCATE audit_log");
         }
+    }
+
+    /** From the state of M2-05, with a link. Then the migrations of M2-05 again, which do not know V7 and its content. */
+    @Test
+    void databaseOfPasswordResetCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
+        owner.execute("DROP TABLE address");
+        owner.update("DELETE FROM flyway_schema_history WHERE version = '7'");
+        app.update("INSERT INTO password_reset_token (user_id, token_hash, expires_at) VALUES (" + AN
+                + ", sha256('a'), now() + interval '1 hour')");
+        // As text, because two equal arrays of bytes are not equal in Java.
+        var links = "SELECT t::text FROM password_reset_token t";
+        var before = List.of(content("user_account"), content("user_role"), owner.queryForList(links));
+
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+
+        assertThat(List.of(content("user_account"), content("user_role"), owner.queryForList(links)))
+                .isEqualTo(before);
+        assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
+        assertThat(flyway.migrate().migrationsExecuted).isZero();
+        app.update(ADDRESS + "'An', '0912345678', 'A', 'B', 'C', true)");
+        assertThatCode(() -> startOlder(older, "[123456]", 7)).doesNotThrowAnyException();
+        assertThat(content("address")).hasSize(1);
     }
 
     private List<Map<String, Object>> content(String table) {

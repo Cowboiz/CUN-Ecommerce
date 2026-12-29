@@ -59,13 +59,15 @@ class RegistrationLimitTests {
         var hashing = new PasswordHashing(1, hour);
         var reset = new PasswordReset(limit, limit);
         var email = new Email("", "");
-        assertThatThrownBy(() -> new IdentityProperties(null, logins, hashing, reset, email, hour))
+        assertThatThrownBy(() -> new IdentityProperties(null, logins, limit, hashing, reset, email, hour))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IdentityProperties(limit, null, hashing, reset, email, hour))
+        assertThatThrownBy(() -> new IdentityProperties(limit, null, limit, hashing, reset, email, hour))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IdentityProperties(limit, logins, hashing, null, email, hour))
+        assertThatThrownBy(() -> new IdentityProperties(limit, logins, null, hashing, reset, email, hour))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IdentityProperties(limit, logins, hashing, reset, null, hour))
+        assertThatThrownBy(() -> new IdentityProperties(limit, logins, limit, hashing, null, email, hour))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IdentityProperties(limit, logins, limit, hashing, reset, null, hour))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new PasswordReset(null, limit)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new PasswordReset(limit, null)).isInstanceOf(IllegalArgumentException.class);
@@ -96,6 +98,7 @@ class RegistrationLimitTests {
         return new IdentityProperties(
                 limit,
                 new FailedLogins(limit, limit, limit),
+                limit,
                 hashing,
                 new PasswordReset(limit, limit),
                 new Email("", ""),

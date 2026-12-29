@@ -90,8 +90,8 @@ test, review the difference, and copy `backend/target/openapi.json` over the fil
 
 - **JSON bodies have at most 64 KiB (65,536 bytes)**, accepted by the owner on 2026-12-26. Counted is everything that is sent, also spaces after the JSON.
 - The backend applies this to every parameter with `@RequestBody`. It does **not** cover uploads (multipart), forms, or a controller that reads the stream itself. Such an endpoint gets its own limit when it is designed, in nginx and in the backend.
-- nginx applies it to registration only. Other addresses have nginx's own limit of 1 MiB, whose answer does not have the error format; an endpoint with a body gets its rule together with its limits.
-- A text in the contract must be a JSON string. Numbers and `true` or `false` are not converted. Unknown fields of any type are ignored.
+- nginx applies it to every endpoint with a JSON body, by exact address. Other addresses have nginx's own limit of 1 MiB, whose answer does not have the error format; an endpoint with a body gets its rule together with its limits.
+- A text in the contract must be a JSON string. Numbers and `true` or `false` are not converted. A boolean must be `true` or `false`, not a text or a number. Unknown fields of any type are ignored.
 
 ### Lists
 
@@ -114,12 +114,14 @@ body returns the existing order with 200; the same key with another body returns
 Access: Public, User (any logged-in account), Seller (own shop, which must be active: otherwise 403 `SHOP_SUSPENDED`), Admin.
 
 ### M2 — Identity
-The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented: registration, login, logout, `/auth/me` and password reset, with `EMAIL_TAKEN` (409), `RATE_LIMITED` (429), `INVALID_CREDENTIALS` (401) `ACCOUNT_LOCKED` (403) and `RESET_LINK_INVALID` (400). The rest is Proposed. Exact types: [openapi.json](openapi.json).
+The complete contract with types, seven error codes and the CSRF flow is in [M2_PLAN.md](M2_PLAN.md#6-api). Accepted and implemented: all of it, with `EMAIL_TAKEN` (409), `RATE_LIMITED` (429), `INVALID_CREDENTIALS` (401), `ACCOUNT_LOCKED` (403), `RESET_LINK_INVALID` (400), `CURRENT_PASSWORD_WRONG` (400) and `ADDRESS_LIMIT_REACHED` (409). Exact types: [openapi.json](openapi.json).
 
 Registration answers with 201 and the `User`, **without `Location`** (revised by the owner on 2026-12-26): `/auth/me` belongs to whoever is logged in and does not name the new account, and there is no public address for one account. It creates no session.
 
 Login answers with 200 and the `User`, logout with 204. Both remove the cookie `XSRF-TOKEN`, so the client calls `GET /auth/me` afterwards, every time. Its 401 is normal for a guest and gives a token too, except the first 401 for a session that has just been revoked: it changes no cookie. With a session only the token of this session is valid ([rules](M2_PLAN.md#csrf-for-the-client)). Logout without a session is 401 `UNAUTHENTICATED`; the client treats it as logged out.
 At login the password has no minimum length; it must only be present and have at most 72 bytes after NFC.
+
+Password change answers with 204, a new session cookie and without `XSRF-TOKEN`, so the client calls `GET /auth/me` afterwards here too. A 401 then means: the password is changed, log in with it. `PUT` of an address replaces all of it: a missing `isDefault` is `false`.
 
 | Endpoint | Access | Requirement |
 |---|---|---|
