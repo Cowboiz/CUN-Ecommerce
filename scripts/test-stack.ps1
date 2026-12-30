@@ -414,7 +414,13 @@ services:
         try {
             foreach ($name in $browser.Keys) { [Environment]::SetEnvironmentVariable($name, $browser[$name]) }
             $journey = npm --prefix "$root/frontend" run --silent test:system 2>&1 | Out-String
-            Add-Check 'a person registers, logs out in two tabs, resets the password and logs in with a browser' ($LASTEXITCODE -eq 0 -and $journey -match '1 passed') $journey
+            $passed = $LASTEXITCODE -eq 0 -and $journey -match '1 passed'
+            if (-not $passed) {
+                # What the page showed, and what nginx answered. Otherwise a failure on another computer cannot be explained.
+                $pages = Get-ChildItem "$root/frontend/node_modules/.cache/browser-system" -Recurse -Filter error-context.md -ErrorAction Ignore | Get-Content -Raw
+                $journey += [regex]::Matches("$pages", '(?s)```yaml.*?```').Value + (Invoke-Compose logs --no-log-prefix --tail 40 web) -join [Environment]::NewLine
+            }
+            Add-Check 'a person registers, logs out in two tabs, resets the password and logs in with a browser' $passed $journey
         }
         finally { foreach ($name in $browser.Keys) { [Environment]::SetEnvironmentVariable($name, $null) } }
 
