@@ -1,7 +1,7 @@
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { answer, REQUEST_ID, server, type Answer } from '../../../test/server';
-import { ApiError, getJson, isRecord } from './client';
+import { ApiError, getJson, isRecord, sendJson } from './client';
 
 const SECRET = 'sensitive-value';
 const PROBLEM = 'application/problem+json';
@@ -214,4 +214,109 @@ it('writes nothing to the console', async () => {
   await failure();
 
   for (const level of written) expect(level).not.toHaveBeenCalled();
+});
+
+describe('a change', () => {
+  const PATH = '/api/v1/example';
+
+  function send(sent: Answer) {
+    const requests: Request[] = [];
+    server.use(
+      http.all('*/api/v1/example', ({ request }) => {
+        requests.push(request.clone());
+        return sent.body === undefined
+          ? new HttpResponse(null, { status: sent.status, headers: { 'X-Request-ID': REQUEST_ID } })
+          : answer(sent);
+      }),
+    );
+    return requests;
+  }
+
+  it('sends the token only in its header', async () => {
+    const requests = send({ status: 201, body: { name: 'CUN' } });
+
+    const data = await sendJson('POST', PATH, 201, {
+      csrfToken: 'token-value',
+      body: { name: 'x' },
+      parse: parseName,
+    });
+
+    expect(data).toBe('CUN');
+    const [request] = requests;
+    expect(request?.headers.get('X-XSRF-TOKEN')).toBe('token-value');
+    expect(request?.headers.get('Content-Type')).toBe('application/json');
+    expect(request?.url).toMatch(/\/api\/v1\/example$/);
+    await expect(request?.text()).resolves.toBe('{"name":"x"}');
+  });
+
+  it.each([202, 204])('accepts an empty %i', async (status) => {
+    send({ status, body: undefined });
+
+    await expect(
+      sendJson('POST', PATH, status, { csrfToken: 'token-value' }),
+    ).resolves.toBeUndefined();
+  });
+
+  it.each([
+    ['another good status', 204, { status: 200, body: { name: 'CUN' } }],
+    ['a body where none belongs', 202, { status: 202, body: { name: 'CUN' } }],
+    ['no body where one belongs', 201, { status: 201, body: '' }],
+    ['a page of a proxy', 201, { status: 201, body: '<html>', contentType: 'text/html' }],
+  ])('does not take %s for success', async (_, expected, sent) => {
+    send(sent);
+
+    await expect(
+      sendJson('POST', PATH, expected, {
+        csrfToken: 'token-value',
+        ...(expected === 201 && { parse: parseName }),
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  it('reads the names of refused fields, but not the texts', async () => {
+    const errors = [
+      { field: 'email', message: SECRET },
+      { field: 'pass word<', message: SECRET },
+      { message: SECRET },
+      null,
+    ];
+    send({
+      status: 400,
+      contentType: PROBLEM,
+      body: { ...problem, status: 400, code: 'VALIDATION_FAILED', errors },
+    });
+
+    const error: unknown = await sendJson('POST', PATH, 201, { csrfToken: 'token-value' }).catch(
+      (reason: unknown) => reason,
+    );
+
+    expect(error).toMatchObject({ code: 'VALIDATION_FAILED', fields: ['email'] });
+    expect(JSON.stringify(error) + visible(error as ApiError)).not.toContain(SECRET);
+  });
+
+  it.each([
+    ['90', 90],
+    ['0', 0],
+    ['-5', undefined],
+    ['1e9', undefined],
+    ['99999999', undefined],
+    ['Wed, 21 Oct 2026 07:28:00 GMT', undefined],
+  ])('reads the waiting time "%s" as %s', async (header, expected) => {
+    server.use(
+      http.post('*/api/v1/example', () => {
+        const response = answer({
+          status: 429,
+          contentType: PROBLEM,
+          body: { ...problem, status: 429, code: 'RATE_LIMITED' },
+        });
+        response.headers.set('Retry-After', header);
+        return response;
+      }),
+    );
+
+    await expect(sendJson('POST', PATH, 202, { csrfToken: 'token-value' })).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+      retryAfter: expected,
+    });
+  });
 });

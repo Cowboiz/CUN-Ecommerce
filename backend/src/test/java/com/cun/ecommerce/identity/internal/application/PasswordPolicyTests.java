@@ -5,10 +5,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
+import tools.jackson.databind.json.JsonMapper;
 
 class PasswordPolicyTests {
 
@@ -91,6 +96,25 @@ class PasswordPolicyTests {
             })
     void easyPasswordsAreRefused(String password) {
         assertThat(problem(password)).isEqualTo(TOO_EASY);
+    }
+
+    /** frontend/src/shared/lib/newPassword.test.ts reads the same file, so the form and the backend cannot drift apart. */
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("sharedWithTheFrontend")
+    void sharedCasesHaveTheSameResult(String name, String password, String expected) {
+        assertThat(problem(password)).isEqualTo(expected);
+    }
+
+    static Stream<Arguments> sharedWithTheFrontend() throws IOException {
+        var texts = Map.of("short", TOO_SHORT, "long", TOO_LONG, "malformed", "contains invalid characters");
+        var file = new ClassPathResource("password-vectors.json");
+        return JsonMapper.shared().readTree(file.getInputStream()).valueStream().map(entry -> {
+            var problem = entry.get("problem");
+            return Arguments.of(
+                    entry.get("name").asString(),
+                    entry.get("password").asString(),
+                    problem.isNull() ? null : texts.get(problem.asString()));
+        });
     }
 
     /** Only the whole password is compared. No kind of character is demanded. */

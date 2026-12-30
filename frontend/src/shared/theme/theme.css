@@ -98,6 +98,7 @@
   --breakpoint-sm: 40rem;
   --breakpoint-lg: 64rem;
   --container-storefront: 80rem;
+  --container-form: 25rem;
 
   --duration-hover: 150ms;
   --duration-panel: 200ms;

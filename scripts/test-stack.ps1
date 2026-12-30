@@ -5,7 +5,7 @@
 .DESCRIPTION
     Builds the images from the current files and starts them as their own Compose project with a random name, new passwords, free
     ports and a new volume. At the end it deletes only that project and its images. The development database and its settings
-    files are not used. Needs Docker and Git. It does not replace the tests of the code: run "mvnw clean verify" and "npm run test:run" first.
+    files are not used. Needs Docker, Git, the Node.js of the project, frontend/node_modules ("npm ci") and Edge or Chrome. It does not replace the tests of the code: run "mvnw clean verify" and "npm run test:run" first.
 .PARAMETER Part
     Images checks only what reaches the builds and images, and who can write where, without starting the system. It is used by
     scripts/test-stack-failures.ps1 and does not replace the complete test.
@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 71 : 8
+$expectedChecks = $Part -eq 'All' ? 72 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -407,6 +407,17 @@ services:
         $networks = $containers[3].NetworkSettings.Networks.PSObject.Properties.Name
         Add-Check 'only the backend can reach the emails, and Mailpit nothing else' ("$reach" -eq 'no yes' -and "$networks" -eq "$($project)_mail") "$reach $networks"
 
+        # The same system as a person uses it. The values are only for this run, and the logs are searched for them at the end.
+        $browser = [ordered]@{ CUN_URL = "http://localhost:$webPort"; CUN_MAIL_URL = "http://localhost:$mailPort"
+            CUN_TEST_PASSWORD = "browser-$([guid]::NewGuid().ToString('N'))"; CUN_TEST_NEW_PASSWORD = "browser-$([guid]::NewGuid().ToString('N'))" }
+        foreach ($name in 'CUN_TEST_PASSWORD', 'CUN_TEST_NEW_PASSWORD') { $secrets.Add($browser[$name]) }
+        try {
+            foreach ($name in $browser.Keys) { [Environment]::SetEnvironmentVariable($name, $browser[$name]) }
+            $journey = npm --prefix "$root/frontend" run --silent test:system 2>&1 | Out-String
+            Add-Check 'a person registers, logs out in two tabs, resets the password and logs in with a browser' ($LASTEXITCODE -eq 0 -and $journey -match '1 passed') $journey
+        }
+        finally { foreach ($name in $browser.Keys) { [Environment]::SetEnvironmentVariable($name, $null) } }
+
         # The files of the images themselves, not of the running containers.
         $content = Invoke-Compose exec -T backend sh -c 'find /app -type f; find / -xdev \( -name "*.java" -o -name ".env*" -o -name ".m2" -o -name "mvnw" \) 2>/dev/null; true'
         $content += Invoke-Compose exec -T web sh -c 'find /srv/cun -type f; find / -xdev \( -name node_modules -o -name ".env*" -o -name "*.tsx" \) 2>/dev/null; grep -rlE "mockServiceWorker|vitest|msw" /srv/cun || true'
@@ -455,9 +466,10 @@ services:
 
         # nginx has forgotten its counts at its restart above; the database has not. Without a CSRF token the requests end before
         # the counter of the backend.
+        # Five registrations above, one in the browser, and this one.
         $again = Get-Page '/api/v1/auth/register' $valid
         $counters = @(Get-Counter)
-        Add-Check 'counter of the backend survives a new container' ($again.Status -eq '409' -and "$($counters[0])" -match '^6 ') "$($again.Status) $counters"
+        Add-Check 'counter of the backend survives a new container' ($again.Status -eq '409' -and "$($counters[0])" -match '^7 ') "$($again.Status) $counters"
         $flood = 1..8 | ForEach-Object { Get-Page '/api/v1/auth/%72egister?token=probe-in-query' ($json + @('-H', "X-Request-ID: flood-test-$_")) }
         $limited = $flood[-1]
         $problem = $limited.Body | ConvertFrom-Json

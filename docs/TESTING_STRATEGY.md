@@ -15,7 +15,8 @@ The table in section 3 shows when each gate starts.
 | API contract | Generated OpenAPI compared with the committed file; frontend client regenerated without differences | springdoc, CI diff |
 | Security | Roles, ownership, CSRF, session change on login | Spring Security Test |
 | Frontend component | User-visible behaviour, errors, form validation | Vitest, Testing Library, MSW |
-| End to end | A few critical journeys only | Playwright |
+| Real browser | Tabs, pages, accessibility, storage and Content Security Policy, against a model of the backend | Playwright, axe |
+| End to end | A few critical journeys only | Playwright, in `scripts/test-stack.ps1` |
 
 Never use H2 instead of PostgreSQL: locking, partial indexes and SQL behaviour differ, and those are exactly what CUN
 relies on. Every fixed bug gets a test that failed before the fix; that is the regression suite.
@@ -151,7 +152,8 @@ the result was checked, or whether the forbidden case was tried. For that, CUN l
 | Test of that script | `scripts/test-stack-failures.ps1` | The script notices each of 12 weakened build inputs and file rights, and only that one | Yes |
 | Test of the database script | `scripts/test-database-failures.ps1` | The script notices failing and silent Docker commands | Yes |
 | Copies of the repository | `scripts/test-workspaces.ps1` | Two copies have their own containers and data; missing or foreign identity and wrong resets are refused; an old copy keeps its database. 21 checks with disposable projects, never `cun` | Yes |
-| Frontend | `npm run test:run` | Contract of the API client, components, routes; broken connections with a real local server | No |
+| Frontend | `npm run test:run` | Contract of the API client, session between tabs, screens, routes; broken connections with a real local server | No |
+| Frontend in a browser | `npm run test:browser` | Real tabs, accessibility, storage, policy | No; Edge or Chrome |
 
 Run these scripts after a change in `infrastructure/`, a Dockerfile, a migration, a role or the scripts.
 
@@ -237,9 +239,19 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.
 
+### Tests in a real browser
+
+`npm run test:browser` in `frontend` builds the application and serves it with the policy from `nginx.conf` and a [model of the backend](../frontend/test/fakeBackend.ts). The model follows the rules for sessions and CSRF tokens, and a test can
+stop it at any point, so the order of answers is chosen and not a matter of luck. That the real backend follows the same rules is proven by its own tests and by the journey in `scripts/test-stack.ps1` (`browser/system.spec.ts`).
+
+- Edge on Windows, Chrome elsewhere, or the one named in `CUN_BROWSER`. Without a browser the tests fail; they are never skipped.
+- Each page in each state is checked at 1280, 768, 360 and 320 px (320 px is 640 px with 200 % zoom): axe, no horizontal scrolling, targets of 44 px. `CUN_PICTURES=<folder>` also saves pictures.
+- Every test fails on an error in the console, a blocked resource or a request to another host.
+- axe finds only a part of the problems. A screen reader has not been tried.
+
 ### Browser checklist
 
-jsdom has no layout, no real network stack and no screen reader. Until the end-to-end tests of M8, check these by hand or with a temporary script after a change of client, proxy, theme or page.
+jsdom has no layout, no real network stack and no screen reader. What `npm run test:browser` does not cover, check by hand after a change of client, proxy, theme or page.
 Start the database, `mvnw spring-boot:run` and `npm run dev`; repeat the first two with the complete system on <http://localhost:8088>.
 
 1. `/status` shows "Backend đang hoạt động" and a request ID, and the same ID is in the log of the backend.

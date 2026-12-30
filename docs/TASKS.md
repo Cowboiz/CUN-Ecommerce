@@ -45,7 +45,7 @@ M1-09 as `23896a3` (pull request 15). **M1 is complete**; CI on `main` passed fo
 
 ## M2 — Identity (in progress)
 
-Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D1 to D3 are accepted (2026-12-26), also D5 to D11, except the form libraries in D4. The rest is Proposed.
+Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D1 to D3 are accepted (2026-12-26), also D4 to D11, and D12 for SF-13 to SF-16. SF-11 and SF-12 are Proposed.
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
@@ -57,7 +57,7 @@ Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D
 | M2-05 | Password recovery, first admin | DONE. Merged as `cd4bd38` ([PR 24](https://github.com/Cowboiz/CUN-Ecommerce/pull/24)) | M2-04 |
 | M2-06 | Profile, password change, addresses | DONE. Merged as `7e8131a` ([PR 25](https://github.com/Cowboiz/CUN-Ecommerce/pull/25)) | M2-04 |
 | M2-07 | Audit and privacy verification, [report](M2_PRIVACY_VERIFICATION.md) | DONE | M2-05, M2-06 |
-| M2-07.2 | V8: narrower UPDATE on `user_account`, [finding 3](M2_PRIVACY_VERIFICATION.md#8-findings) | IN REVIEW | M2-07 |
-| M2-08 | Login screens | TODO | M2-03, M2-05, screens approved |
+| M2-07.2 | V8: narrower UPDATE on `user_account`, [finding 3](M2_PRIVACY_VERIFICATION.md#8-findings) | DONE | M2-07 |
+| M2-08 | Login screens | IN REVIEW | M2-03, M2-05, screens approved |
 | M2-09 | Account screens | TODO | M2-06, M2-08 |
 | M2-10 | Acceptance | TODO | M2-07, M2-09 |

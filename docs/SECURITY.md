@@ -77,7 +77,7 @@ The first admin is made by an interactive command with two proofs of ownership, 
 | CSRF | Token stored in the session, sent back in the header `X-XSRF-TOKEN`; for guests, header and cookie are compared. Only the IPN is outside the browser model; it is a GET verified by signature |
 | CORS misuse | One origin, so CORS stays disabled. The Vite dev server proxies `/api` |
 | SQL injection | Bound parameters only; sort fields from an allowlist |
-| XSS | React escaping; no `dangerouslySetInnerHTML`; descriptions are plain text; Content Security Policy from nginx |
+| XSS | React escaping; no `dangerouslySetInnerHTML`; descriptions are plain text; [Content Security Policy](../infrastructure/nginx/nginx.conf) from nginx: only files of CUN itself, no inline script or style, no `eval` |
 | Accessing others' data | Ownership in queries, 404 responses, cross-user and cross-shop tests |
 | Mass assignment | Request DTOs contain only fields the user may set |
 | Forged payment result | HMAC-SHA512 with constant-time comparison, amount and reference check; the browser return is ignored |
@@ -254,7 +254,16 @@ Since M1-11, for the containers:
   other places. Secret scanning ([workflow](DEVELOPMENT_WORKFLOW.md#secret-scanning)) finds known patterns in files, not every secret. Not writing secrets into sources remains the duty of the developer.
 - Logs of nginx contain no query string, header, cookie or body. Its error log is limited to the level `alert`, because its messages quote the request line. The price: the reason of a
   502 is not logged, only the status.
-- Static files have `nosniff` and may not be framed. The API keeps the headers of Spring Security and is never cached by nginx.
+- Everything that nginx answers itself, also its errors, has `nosniff`, may not be framed and has the Content Security Policy. `'self'` allows files of CUN, so a file that users upload must never be served as a script from this origin (M3). The policy does not replace escaping. The API keeps the headers of Spring Security and is never cached by nginx.
 - **Not yet:** HTTPS, `Secure` cookies, Content Security Policy, rate limits except for registration. Do not open this setup to a network.
 
 Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.
+
+**Login in the browser (M2-08):**
+
+- Passwords and the token of a reset link exist only in the memory of one tab, never in storage, history, address or query cache. The CSRF token is in its cookie. Session cookies cannot be read by JavaScript.
+- The token of a reset link leaves the address before the router starts. Until then it is in the memory of the browser, and in the email. Extensions with access to all pages can read everything on a page.
+- `next` is used only if it is certainly a page of CUN ([returnPath.ts](../frontend/src/features/auth/lib/returnPath.ts)). Everything doubtful leads to the account page.
+- The page shows its own text for each error code. Texts of the backend are never shown.
+- Tabs are coordinated as described in [ARCHITECTURE.md](ARCHITECTURE.md#session-in-the-browser), with its limits. Without Web Locks nobody can log in; this includes plain HTTP under any name other than `localhost`.
+- A route guard is for convenience. The backend decides about every request.

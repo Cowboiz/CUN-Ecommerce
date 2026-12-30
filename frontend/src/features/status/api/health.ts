@@ -18,6 +18,8 @@ export const healthQuery = queryOptions({
     getJson('/api/actuator/health', { parse: parseHealth, alsoAccept: [503], signal }),
   // Show the first result at once. The page has its own button to try again.
   retry: false,
+  // Belongs to nobody, so it stays when the session changes.
+  meta: { public: true },
   // Without this, the check would wait silently while the browser believes it is offline.
   networkMode: 'always',
 });

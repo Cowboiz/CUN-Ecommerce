@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1 to D3 and D5 to D11 Accepted; D4 Accepted except the form libraries; D12 Proposed** (2026-12-28, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin), M2-06 (display name, password change, addresses), M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)). In review: M2-07.2 (narrower rights on `user_account`). Everything else is a plan.
+Status: **D1 to D11 Accepted; D12 Accepted for SF-13 to SF-16, Proposed for SF-11 and SF-12** (2026-12-30, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin), M2-06 (display name, password change, addresses), M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)), M2-07.2 (narrower rights on `user_account`). In progress: M2-08. Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -13,7 +13,8 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 | Accepted for M2-04 | No IP address in the audit log; column `actor_type`; one explicit rule for each endpoint instead of `/admin/**` and `/seller/**`; a correlation ID made by the server in the audit log instead of the request ID (2026-12-28) |
 | Accepted for M2-05 | Spring Mail and Mailpit (D4), RL-5a, RL-5b, RL-5c, RL-6, RL-8 and the life of their counters (D6), first admin by an interactive command instead of environment variables (D9), contract of both reset endpoints with `RESET_LINK_INVALID` (D11) (2026-12-28) |
 | Accepted for M2-06 | Address model with two levels as text (D10); RL-7 and the life of its counter (D6); contract of the six endpoints below `/me` with `CURRENT_PASSWORD_WRONG` and `ADDRESS_LIMIT_REACHED` (D11); a **completely new session** after a password change instead of a new ID (2026-12-28) |
-| Proposed | Form libraries (D4), D12 |
+| Accepted for M2-08 | Form libraries (D4), screens SF-13 to SF-16 (D12) |
+| Proposed | Screens SF-11 and SF-12 (D12), until M2-09 |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
 
 ## 1. Decisions for the owner
@@ -25,7 +26,7 @@ The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that
 | D1 | Tasks | [Section 9](#9-tasks). The command for the first admin is in M2-05, because it needs email and audit | Confirmed, with the move | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D2 | Personal data in database errors | Two exact settings ([section 7](#7-audit-and-privacy)) | Confirmed, with canary tests and the limits named | M2-01 | **Accepted**, owner, 2026-12-26 |
 | D3 | How sessions end | `security_version` with rules V1 to V8 ([section 4](#4-sessions-and-authorization)) | Confirmed, with rules on renewal and revalidation | M2-01 | **Accepted**, owner, 2026-12-26 |
-| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc**, owner, 2026-12-26, **Spring Session JDBC**, owner, 2026-12-27, **Spring Mail and Mailpit**, owner, 2026-12-28. Form libraries: Proposed |
+| D4 | Dependencies | [Section 2](#2-technology) | Recommended; compatibility is proven at first use | First use | **Accepted for springdoc**, owner, 2026-12-26, **Spring Session JDBC**, owner, 2026-12-27, **Spring Mail and Mailpit**, owner, 2026-12-28, **form libraries**, owner, with the brief of M2-08 |
 | D5 | Password policy | 15 characters, 72 bytes, blocklist, bcrypt cost 12 ([section 3](#password-policy)) | Changed as asked | M2-02 | **Accepted**, owner, 2026-12-26. Its use at login, change and reset comes with those tasks |
 | D6 | Limits | Matrix RL-1 to RL-9 ([section 5](#5-limits)) | Completed as asked | M2-02 | **Accepted for RL-4a, RL-4b, RL-9**, owner, 2026-12-26, **RL-1, RL-2, RL-3a, RL-3b**, owner, 2026-12-27, **RL-5a, RL-5b, RL-5c, RL-6, RL-8 and RL-7**, owner, 2026-12-28, with the life of their counters |
 | D7 | Session length | 30 minutes idle, 12 hours in total | Recommended | M2-03 | **Accepted**, owner, 2026-12-27 |
@@ -33,7 +34,7 @@ The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that
 | D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | **Accepted**, owner, 2026-12-28 |
 | D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | **Accepted**, owner, 2026-12-28 |
 | D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26, **for `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`**, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, owner, 2026-12-27, **for `POST /auth/password-reset-requests`, `POST /auth/password-resets`**, `RESET_LINK_INVALID`, **and for the six endpoints below `/me`**, `CURRENT_PASSWORD_WRONG`, `ADDRESS_LIMIT_REACHED`, owner, 2026-12-28 |
-| D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | |
+| D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | **Accepted for SF-13 to SF-16**, owner, with the brief of M2-08. SF-11 and SF-12: Proposed |
 
 ## 2. Technology
 
@@ -881,4 +882,25 @@ Limits: somebody who knows the password can change it as often as they like, lim
 
 M2-07 is done: [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md). The owner closed its three P2 findings about the evidence (hashes in the database, code in reports, reason of a refusal) and accepted the limits of the canary tests.
 
-**M2-07.2** is in review. V8 changes only rights, no data and no Java code, because every statement of the application already names only the five columns. Checked with the JAR of M2-07 on one database: it creates V1 to V7, the new JAR adds V8, then the old one runs on V8 with registration, login, name, address and password change. So going back needs no change of the database. If a right is missing after all, the answer is a new migration that grants it, never a change of V8.
+**M2-07.2** is done ([PR 27](https://github.com/Cowboiz/CUN-Ecommerce/pull/27)). The owner accepted what remains: V8 limits only `cun_app`, all modules share this role, and the application holds the password of `cun_migration`, the owner of the tables, to run Flyway. V8 changes only rights, no data and no Java code, because every statement of the application already names only the five columns. Checked with the JAR of M2-07 on one database: it creates V1 to V7, the new JAR adds V8, then the old one runs on V8 with registration, login, name, address and password change. So going back needs no change of the database. If a right is missing after all, the answer is a new migration that grants it, never a change of V8.
+
+**M2-08 is in review.** The journey from the registration to a new password also runs in a real browser against nginx, the backend, PostgreSQL and Mailpit (`system.spec.ts` in `scripts/test-stack.ps1`). How it works: [ARCHITECTURE.md](ARCHITECTURE.md#session-in-the-browser).
+
+| Acceptance criterion for the client | Evidence | Open |
+|---|---|---|
+| One after the other, for all tabs | Two real tabs log in at the same time; a slow check during a logout; a tab closed during its login. The model reports every overlap (`tabs.spec.ts`, `coordinator.test.ts`) | The same with the form for the password change (M2-09) |
+| Late answers bring nothing back | Late 200 and late 401 of an ended session, held back by the test | — |
+| `GET /auth/me` after a password change | The coordinator with a model of the change | Real form and backend, overlap with a logout in both orders (M2-09) |
+| ID-03: the same count in JavaScript | `password-vectors.json`, read by the tests of both sides | — |
+| ID-07: repeat once | Refused once and refused always | — |
+
+The owner approved the `overrides` for three dependencies of the type generator on 2026-12-30: its pinned versions have 1 critical and 5 high vulnerabilities, and the CI gate allows none without an exception.
+
+Decided while building, **Proposed**:
+
+| Decision | Reason |
+|---|---|
+| No `data:` in the policy. `/favicon.ico` is an empty 204 until there is a logo | The empty icon was the only use |
+| Security headers also on errors of nginx itself for `/api` | They were missing when nginx found no backend (502) |
+| Account data is removed from the cache unless a query is marked as public | Forgetting the mark is harmless |
+| New token `max-w-form`, 400 px | Width of the approved drawings |

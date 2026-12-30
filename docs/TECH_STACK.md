@@ -38,9 +38,9 @@ for learning), MapStruct (hand-written mapping is enough at this size).
 | Vite | 8.4 | Accepted | Dev server and build |
 | React Router | 8.5 | Accepted 2026-12-25 | Routing |
 | TanStack Query | 5.108 | Accepted 2026-12-25 | Server state: caching, refetching, mutations |
-| React Hook Form + Zod | 7 / 4 | Proposed | Complex forms, such as variant editing |
+| React Hook Form, Zod, `@hookform/resolvers` | 7.94, 4.6, 7.1, exact pins | Accepted | Forms. `zod/mini` in the mode `jitless`: smaller, and it does not try `new Function`, which the Content Security Policy forbids |
 | Tailwind CSS | 4.3 | Accepted 2026-12-25 | Styling, limited to the design tokens |
-| `@hey-api/openapi-ts` | 0.99, exact pin | Proposed | API types and client from OpenAPI. Still pre-1.0. `openapi-typescript` declares TypeScript 5 only |
+| `@hey-api/openapi-ts` | 0.99, exact pin | Accepted, development only | Only types from OpenAPI. Still pre-1.0. `overrides` in `package.json` raise three of its own dependencies (`cross-spawn`, `js-yaml`, `semver`), whose pinned versions have known vulnerabilities; the output stays the same. Remove them when a new version no longer pins the old ones. `openapi-typescript` declares TypeScript 5 only |
 | Lucide (`lucide-react`) | 1.96 | Accepted 2026-12-25 | Icons, imported one by one |
 | Inter (`@fontsource-variable/inter`) | 5.3 | Accepted 2026-12-25 | Self-hosted font with Vietnamese subset |
 
@@ -53,7 +53,7 @@ No global state library: server data belongs to TanStack Query, and little else 
 |---|---|
 | Backend | JUnit 6 and Mockito 5 (both managed by Boot), Spring Boot Test, Testcontainers 2.0 (managed by Boot; only the general module, no PostgreSQL module) |
 | Frontend | Vitest 5.1, Testing Library (React 16, user-event 14, jest-dom 8), jsdom 31, MSW 3 |
-| End to end | Playwright |
+| Real browser | Playwright 1.66 with the installed Edge or Chrome, axe-core 4.14; no browser is downloaded |
 | Static checks | Spotless 3.12 with Palantir Java Format (4 spaces, as in `.editorconfig`), ESLint 10 with `typescript-eslint` and the React Hooks rules, Prettier 3, `tsc` |
 | Supply chain | Dependabot, Trivy 0.77.0, Gitleaks 8.30.1. Versions and checksums: `.github/scripts/install-tool.sh` |
 
@@ -98,7 +98,7 @@ Decided by the owner on 2026-12-27, as the review recommended. The versions abov
 | Spring Session JDBC | Version managed by Boot 4.2.1 | **Verified** in M2-03: 4.2.0 with PostgreSQL 18.7, tables from Flyway |
 | Flyway 12.11 and PostgreSQL 18 | Not confirmed from documentation | **Verified** in M1-04: migration on PostgreSQL 18.7, no version warning. The fallback to 17 is not needed |
 | React 19.3, Vite 8.4, React Router 8.5, TanStack Query 5.108, Tailwind 4.3 | Peer dependency ranges match | **Verified** in M1-07: `npm ci` without peer conflicts, build, and run in Chrome with the real backend |
-| React Hook Form 7, Zod 4 | Peer dependency ranges match | Their first use, in M2 |
+| React Hook Form 7.94, Zod 4.6, resolvers 7.1, openapi-ts 0.99, Playwright 1.66 | Peer dependency ranges match | **Verified** in M2-08: `npm ci` without peer conflicts, types, build, tests in jsdom and Edge |
 | TypeScript 6.0 and `typescript-eslint` 8.77 | Range is below 6.1 | **Verified** in M1-07: lint with type information, type check |
 | Vitest 5.1, jsdom 31, MSW 3.0, Testing Library with Vite 8 and React 19 | Peer and Node.js ranges match | **Verified** in M1-10: `npm ci` without peer conflicts, all tests run |
 

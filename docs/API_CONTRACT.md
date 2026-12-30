@@ -84,7 +84,7 @@ test, review the difference, and copy `backend/target/openapi.json` over the fil
 
 - The running application publishes no document and no Swagger UI. The library is not in the JAR.
 - The document contains only what exists. Common parts (error type, CSRF header, request ID) are added in the test, not repeated at each endpoint.
-- **Later (M2-08):** the frontend generates its types from this file with a pinned generator, commits them, and CI checks that generating again gives no difference. Not implemented.
+- The frontend generates its types from this file (`npm run api:types`) and commits them. CI generates again and fails on a difference. Only types: no client, and no check while the application runs.
 
 ### Request body
 
