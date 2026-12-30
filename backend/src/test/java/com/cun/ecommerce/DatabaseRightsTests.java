@@ -162,7 +162,9 @@ class DatabaseRightsTests {
             for (var sql : List.of(
                     "INSERT INTO user_account (id, email, password_hash, display_name) VALUES (" + account
                             + ", 'an@example.test', '{bcrypt}invented', 'An')",
-                    "UPDATE user_account SET display_name = 'Bình' WHERE id = " + account,
+                    "UPDATE user_account SET display_name = 'Bình', updated_at = now() WHERE id = " + account,
+                    "UPDATE user_account SET password_hash = '{bcrypt}new', status = 'LOCKED',"
+                            + " security_version = security_version + 1 WHERE id = " + account,
                     "INSERT INTO user_role (user_id, role) VALUES (" + account + ", 'CUSTOMER')",
                     "INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)",
                     "UPDATE auth_throttle SET attempts = 2 WHERE scope = 'A'",
@@ -190,19 +192,13 @@ class DatabaseRightsTests {
     }
 
     /**
-     * Known limits, not goals (M2_PRIVACY_VERIFICATION.md). If this fails, the rights are better than documented: update the
+     * A known limit, not a goal (M2_PRIVACY_VERIFICATION.md). If this fails, the rights are better than documented: update the
      * document.
      */
     @Test
     void whatTheApplicationCouldDoWithoutNeedingIt() {
-        undone(() -> {
-            app.update("INSERT INTO user_account (id, email, password_hash, display_name)"
-                    + " VALUES (uuidv7(), 'an@example.test', '{bcrypt}invented', 'An')");
-            assertThat(app.update("UPDATE user_account SET created_at = now() - interval '1 year', id = uuidv7()"))
-                    .isEqualTo(1);
-            // PostgreSQL lets every role change its own password. Undone here.
-            app.execute("ALTER ROLE cun_app PASSWORD 'invented'");
-        });
+        // PostgreSQL lets every role change its own password. Undone here.
+        undone(() -> app.execute("ALTER ROLE cun_app PASSWORD 'invented'"));
     }
 
     private void undone(Runnable action) {
