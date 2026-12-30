@@ -220,7 +220,7 @@ sends changes. It uses two standard functions of browsers: Web Locks (one lock f
 | `GET /auth/me` | `refresh` | Alone |
 | Login, registration with login, logout, password reset; password change in M2-09 | `change` | Alone, until the `GET /auth/me` afterwards has ended |
 | Every other change | `send` | Shared with other `send` |
-| Data of the user | `read` | None; checks before and after |
+| Data of the user | `read` | None; `refresh` before and after if the token is not the known one |
 
 ```mermaid
 stateDiagram-v2
@@ -231,7 +231,7 @@ stateDiagram-v2
     Initializing --> Unsupported: no Web Locks or BroadcastChannel
     Anonymous --> Authenticated: login
     Authenticated --> Anonymous: logout, ended session
-    Authenticated --> Unavailable: result of a change is unknown
+    Authenticated --> Unavailable: result of a change is unknown,<br/>or the token has changed and nobody can say whose it is
     Unavailable --> Anonymous: asked again
     Unavailable --> Authenticated: asked again
 ```
@@ -241,9 +241,20 @@ stateDiagram-v2
   another one when the lock is free, the action ends with "session changed" and nothing is sent.
 - **The token closes the remaining gap.** The tab sends only the CSRF token with which it has read the user. The backend accepts only the token of the session in the cookie. So a request of A cannot act
   on B, even if the cookies change after the check. A different token only means "ask again"; it says nothing about the person.
-- **One repetition at most,** and only after `CSRF_TOKEN_INVALID`, which means that nothing has happened. After a missing answer or a 5xx CUN does not repeat; it asks `GET /auth/me` and tells the user what is unknown.
+- **One repetition at most,** and only after 403 `CSRF_TOKEN_INVALID`, which means that nothing has happened. After a missing answer or a 5xx CUN does not repeat; it asks `GET /auth/me` and tells the user what is unknown.
 - **The message between tabs is empty.** The receiver asks the backend, so a late message cannot bring an old state back.
 - **When the session changes, all cached data goes,** except queries with `meta: { public: true }`. Forgetting this mark costs a request and never shows data of somebody else.
+- **A failed check is not a check.** `refresh` never fails and may return the state of before, so it only serves pages. `read` and `send` need a check that has succeeded.
+- **A reset link belongs to one page.** Each opened link is one unchangeable object ([resetLink.ts](../frontend/src/features/auth/lib/resetLink.ts)). A result counts only while its link is still the present one, so a late
+  answer neither removes a newer link nor leads away from another page. The change of the password itself stays: it happened in the backend.
+
+**Rules for a query with data of the user** (first used in M2-09):
+
+1. Its `queryFn` calls the backend only inside `coordinator.read(...)`. Without a session that is proven before **and** after the request, it fails and no data reaches the cache.
+2. It never has `meta: { public: true }`. The mark is forbidden for everything that depends on the account, the role or a right, also when only one field does. It is for answers that are the same for a guest.
+3. It is used only below `RequireLogin`, which draws the pages of another account anew.
+4. It repeats by itself only after `unreachable`. After a `SessionError` a repetition would only wait again; the person decides.
+5. A failed reading is shown as a failure, never as "nothing here".
 
 What this does not solve: a request that is already on its way continues when its tab closes or gives up after 10 seconds. The next tab then gets the lock while the backend may still work on it. The state is repaired by the next
 `GET /auth/me`, but the old login or logout may take effect in between. Other browsers and devices do not take part. If a connection is cut before any answer, Chromium itself sends a `POST` a second time (measured in Edge 159: one `fetch`, two requests;

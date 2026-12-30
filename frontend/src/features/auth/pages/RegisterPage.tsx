@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate, useSearchParams } from 'react-router';
-import { ApiError } from '../../../shared/api/client';
+import { ApiError, hasCode } from '../../../shared/api/client';
 import { useCoordinator } from '../../../shared/session/SessionProvider';
 import { Button } from '../../../shared/ui/Button';
 import { PageHeading } from '../../../shared/ui/PageHeading';
@@ -53,7 +53,7 @@ export function RegisterPage() {
           void navigate(loginAddress);
           return true;
         }
-        if (error instanceof ApiError && error.code === 'EMAIL_TAKEN') {
+        if (hasCode(error, 'EMAIL_TAKEN')) {
           form.setError(
             'email',
             { type: 'taken', message: 'Email này đã có tài khoản.' },

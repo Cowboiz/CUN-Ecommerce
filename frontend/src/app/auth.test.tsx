@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { startBrowser } from '../../test/browser';
@@ -7,6 +7,7 @@ import {
   gate,
   LostAnswer,
   NEW_PASSWORD,
+  OTHER_RESET_TOKEN,
   PASSWORD,
   problem,
   RESET_TOKEN,
@@ -267,6 +268,27 @@ describe('registration', () => {
     expect(posts()).toHaveLength(2);
   });
 
+  it('does not lead away from a page that was opened meanwhile', async () => {
+    const { user, router, coordinator } = renderApp('/register');
+    await heading('Tạo tài khoản');
+    const slow = gate();
+    backend.beforeNext(`${API}/login`, async () => {
+      await slow.step();
+      return problem(500, 'INTERNAL_ERROR');
+    });
+    await fill(user, 'chi@example.test');
+    await slow.arrived;
+    await act(() => router.navigate('/forgot-password'));
+
+    slow.open();
+    await act(async () => {
+      await coordinator.refresh();
+      await new Promise((done) => setTimeout(done, 20));
+    });
+
+    expect(router.state.location.pathname).toBe('/forgot-password');
+  });
+
   it('does not repeat a registration without an answer, and says that it is unclear', async () => {
     const { user } = renderApp('/register');
     await heading('Tạo tài khoản');
@@ -397,6 +419,105 @@ describe('reset', () => {
     const { router } = await import('./router');
     await router.navigate('/login');
 
+    expect(resetToken()).toBeUndefined();
+  });
+
+  /** As in the same tab: only the address changes, and the page is not loaded again. */
+  function openOtherLink() {
+    act(() => {
+      window.history.pushState(null, '', `/reset-password#token=${OTHER_RESET_TOKEN}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+  }
+
+  /** The request with the first link waits in the backend. */
+  async function firstLinkIsPending(answer?: ReturnType<typeof problem>) {
+    const app = openLink();
+    const slow = gate();
+    backend.beforeNext(`${API}/password-resets`, async () => {
+      await slow.step();
+      return answer;
+    });
+    await heading('Đặt mật khẩu mới');
+    await submit(app.user);
+    await slow.arrived;
+    const finish = async () => {
+      slow.open();
+      // It has ended when the lock is free again and what follows has run.
+      await act(async () => {
+        await app.coordinator.refresh();
+        await new Promise((done) => setTimeout(done, 20));
+      });
+    };
+    return { ...app, finish };
+  }
+
+  it.each([
+    ['succeeds', undefined],
+    ['is refused as invalid', problem(400, 'RESET_LINK_INVALID')],
+    ['fails', problem(500, 'INTERNAL_ERROR')],
+  ])('a second link is not disturbed when the request of the first one %s', async (_, answer) => {
+    const { user, router, finish } = await firstLinkIsPending(answer);
+    openOtherLink();
+    await waitFor(() => {
+      expect(password('Mật khẩu mới')).toHaveValue('');
+    });
+    await user.type(password('Mật khẩu mới'), 'typed for the second');
+
+    await finish();
+
+    expect(router.state.location.pathname).toBe('/reset-password');
+    expect(password('Mật khẩu mới')).toHaveValue('typed for the second');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(resetToken()).toBe(OTHER_RESET_TOKEN);
+    await user.clear(password('Mật khẩu mới'));
+    await submit(user);
+    await heading('Đăng nhập');
+    expect(backend.accounts.get(EMAIL)?.password).toBe(NEW_PASSWORD);
+  });
+
+  it('an old form never sends the token of a newer link', async () => {
+    const tokens: unknown[] = [];
+    const note = (request: { body: unknown }) => {
+      tokens.push((request.body as { token: unknown }).token);
+      return undefined;
+    };
+    const { user, coordinator } = openLink();
+    await heading('Đặt mật khẩu mới');
+    backend.beforeNext(`${API}/password-resets`, note);
+    // The form is sent, but its request waits until this check of the session has ended.
+    const slow = gate();
+    backend.beforeNext(`${API}/me`, async () => {
+      await slow.step();
+      return undefined;
+    });
+    const check = coordinator.refresh();
+    await slow.arrived;
+    await user.type(password('Mật khẩu mới'), NEW_PASSWORD);
+    // Validation is asynchronous, so the link changes between the click and the callback of the form.
+    fireEvent.submit(screen.getByRole('button', { name: 'Đặt mật khẩu' }));
+    openOtherLink();
+    slow.open();
+    await act(() => check);
+
+    await waitFor(() => {
+      expect(tokens).toEqual([RESET_TOKEN]);
+    });
+    expect(resetToken()).toBe(OTHER_RESET_TOKEN);
+  });
+
+  it('a result that arrives after the page was left changes nothing there', async () => {
+    const { router, finish } = await firstLinkIsPending();
+    const { router: real } = await import('./router');
+    await act(async () => {
+      await real.navigate('/forgot-password');
+      await router.navigate('/forgot-password');
+    });
+    await heading('Quên mật khẩu');
+
+    await finish();
+
+    expect(router.state.location.pathname).toBe('/forgot-password');
     expect(resetToken()).toBeUndefined();
   });
 

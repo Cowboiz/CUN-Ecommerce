@@ -265,5 +265,9 @@ Other Actuator endpoints are blocked twice: they are not exposed, and the filter
 - The token of a reset link leaves the address before the router starts. Until then it is in the memory of the browser, and in the email. Extensions with access to all pages can read everything on a page.
 - `next` is used only if it is certainly a page of CUN ([returnPath.ts](../frontend/src/features/auth/lib/returnPath.ts)). Everything doubtful leads to the account page.
 - The page shows its own text for each error code. Texts of the backend are never shown.
+- Each reset link is bound to the page that it opened. A late result of an older link cannot remove a newer one or lead away from it.
+- Data of the user is read only with a session that the backend has just confirmed or whose token is unchanged. If that cannot be found out, nothing is sent or shown (fail closed). `meta: { public: true }` is **forbidden** for data that depends on
+  account, role or right: such a query would survive the logout.
+- An error code counts only with its status, a matching `status` in the body and a matching request ID. Only 403 `CSRF_TOKEN_INVALID` allows one repetition, and only 401 `UNAUTHENTICATED` means that nobody is logged in.
 - Tabs are coordinated as described in [ARCHITECTURE.md](ARCHITECTURE.md#session-in-the-browser), with its limits. Without Web Locks nobody can log in; this includes plain HTTP under any name other than `localhost`.
 - A route guard is for convenience. The backend decides about every request.

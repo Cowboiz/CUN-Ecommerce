@@ -4,9 +4,15 @@ export const RESET_PAGE = '/reset-password';
 
 const FORM = /^#token=([A-Za-z0-9_-]{43})$/;
 
+/** One opened link. It never changes, so work that was started with it cannot reach the link of somebody else. */
+export interface ResetLink {
+  /** Changes with each opened link. Says nothing about the token. */
+  readonly number: number;
+  readonly token: string | undefined;
+}
+
 /** Only here, never in storage, the history or the state of the router. Gone with the page. */
-let token: string | undefined;
-let links = 0;
+let present: ResetLink = { number: 0, token: undefined };
 const listeners = new Set<() => void>();
 
 /**
@@ -23,8 +29,7 @@ export function watchResetLink() {
 function take() {
   const { pathname, search, hash } = window.location;
   if (!isResetPage(pathname) || hash === '') return;
-  token = FORM.exec(hash)?.[1];
-  links++;
+  present = { number: present.number + 1, token: FORM.exec(hash)?.[1] };
   window.history.replaceState(window.history.state, '', pathname + search);
   listeners.forEach((listener) => {
     listener();
@@ -37,12 +42,17 @@ export function isResetPage(pathname: string): boolean {
 }
 
 export function resetToken(): string | undefined {
-  return token;
+  return present.token;
 }
 
-/** Changes with each opened link, so the page knows that it has to start again. Says nothing about the token. */
-export function useResetLinkNumber(): number {
-  return useSyncExternalStore(subscribe, () => links);
+/** The link that was opened last. The page keeps the one with which it was started. */
+export function useResetLink(): ResetLink {
+  return useSyncExternalStore(subscribe, () => present);
+}
+
+/** False after another link was opened or the page was left. Results of this link then belong to nobody. */
+export function isPresentLink(link: ResetLink): boolean {
+  return link === present;
 }
 
 function subscribe(listener: () => void) {
@@ -50,6 +60,7 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
+/** Not announced to the page: it still needs its own link to show the end. */
 export function forgetResetToken() {
-  token = undefined;
+  present = { number: present.number, token: undefined };
 }

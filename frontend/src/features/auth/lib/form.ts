@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FieldValues, Path, UseFormReturn } from 'react-hook-form';
-import { ApiError } from '../../../shared/api/client';
+import { hasCode } from '../../../shared/api/client';
 
 /**
  * Connects a field: checked when it is left with a value, then while typing for as long as it is wrong, and at the submit.
@@ -26,7 +26,7 @@ export function showFieldErrors<T extends FieldValues>(
   error: unknown,
   texts: Partial<Record<Path<T>, string>>,
 ): boolean {
-  if (!(error instanceof ApiError) || error.code !== 'VALIDATION_FAILED') return false;
+  if (!hasCode(error, 'VALIDATION_FAILED')) return false;
   const known = (Object.entries(texts) as [Path<T>, string][]).filter(([name]) =>
     error.fields?.includes(name),
   );
@@ -47,8 +47,17 @@ export function useAction() {
   const running = useRef(false);
   const count = useRef(0);
   const [failure, setFailure] = useState<Failure>();
+  const isShown = useRef(false);
 
-  /** `handled` says whether the page itself has shown the error, for example at a field. */
+  useEffect(() => {
+    // Set here and not above, because React runs this twice in development.
+    isShown.current = true;
+    return () => {
+      isShown.current = false;
+    };
+  }, []);
+
+  /** A failure that arrives after the page was left is dropped, so it cannot lead away from the next one. `handled` says whether the page itself has shown the error, for example at a field. */
   async function run(work: () => Promise<void>, handled?: (error: unknown) => boolean) {
     if (running.current) return;
     running.current = true;
@@ -56,7 +65,7 @@ export function useAction() {
     try {
       await work();
     } catch (error) {
-      if (!handled?.(error)) setFailure({ error, number: ++count.current });
+      if (isShown.current && !handled?.(error)) setFailure({ error, number: ++count.current });
     } finally {
       running.current = false;
     }

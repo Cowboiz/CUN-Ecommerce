@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useNavigate } from 'react-router';
-import { ApiError } from '../../../shared/api/client';
+import { ApiError, hasCode } from '../../../shared/api/client';
 import { useCoordinator, useSession } from '../../../shared/session/SessionProvider';
 import { Alert } from '../../../shared/ui/Alert';
 import { Button } from '../../../shared/ui/Button';
@@ -13,21 +13,24 @@ import { resetPassword } from '../api/auth';
 import { useAuthContext } from '../lib/arrival';
 import { FailureAlert } from '../components/FailureAlert';
 import { field, showFieldErrors, useAction } from '../lib/form';
-import { forgetResetToken, resetToken, useResetLinkNumber } from '../lib/resetLink';
+import { forgetResetToken, isPresentLink, type ResetLink, useResetLink } from '../lib/resetLink';
 import { newPasswordSchema } from '../schemas/schemas';
 import { PASSWORD_HINT, PASSWORD_REFUSED } from '../lib/texts';
 
 /** SF-16. The token is already out of the address when this page is drawn (resetLink.ts). */
 export function ResetPasswordPage() {
   // Another link that is opened in this tab starts the page anew.
-  return <ResetPassword key={useResetLinkNumber()} />;
+  const link = useResetLink();
+  return <ResetPassword key={link.number} opened={link} />;
 }
 
 type Step = 'form' | 'invalid' | 'done';
 
-function ResetPassword() {
-  // Only reads it. React calls this twice in development, so taking it away here would lose it.
-  const [step, setStep] = useState<Step>(() => (resetToken() === undefined ? 'invalid' : 'form'));
+function ResetPassword({ opened }: { opened: ResetLink }) {
+  // The link of this page from its first to its last moment, also after the token was forgotten elsewhere. Only reads it: React
+  // calls this twice in development, so taking the token away here would lose it.
+  const [link] = useState(opened);
+  const [step, setStep] = useState<Step>(link.token === undefined ? 'invalid' : 'form');
   const [hasTried, setHasTried] = useState(false);
   const { setArrival } = useAuthContext();
   const navigate = useNavigate();
@@ -40,6 +43,7 @@ function ResetPassword() {
   if (step === 'form') {
     return (
       <NewPasswordForm
+        link={link}
         onInvalid={() => {
           setHasTried(true);
           setStep('invalid');
@@ -58,7 +62,13 @@ function ResetPassword() {
   return step === 'invalid' ? <InvalidLink takeFocus={hasTried} /> : <Done />;
 }
 
-function NewPasswordForm({ onInvalid, onDone }: { onInvalid: () => void; onDone: () => void }) {
+interface NewPasswordFormProps {
+  link: ResetLink;
+  onInvalid: () => void;
+  onDone: () => void;
+}
+
+function NewPasswordForm({ link, onInvalid, onDone }: NewPasswordFormProps) {
   const coordinator = useCoordinator();
   const { run, failure } = useAction();
   const form = useForm({
@@ -71,14 +81,17 @@ function NewPasswordForm({ onInvalid, onDone }: { onInvalid: () => void; onDone:
   const submit = form.handleSubmit(({ newPassword }) =>
     run(
       async () => {
-        const token = resetToken() ?? '';
+        const token = link.token ?? '';
         await coordinator.change((send) => send(resetPassword({ token, newPassword })));
+        // The password of this account is changed, but the person is already somewhere else.
+        if (!isPresentLink(link)) return;
         forgetResetToken();
         form.reset();
         onDone();
       },
       (error) => {
-        if (error instanceof ApiError && error.code === 'RESET_LINK_INVALID') {
+        if (!isPresentLink(link)) return true;
+        if (hasCode(error, 'RESET_LINK_INVALID')) {
           forgetResetToken();
           onInvalid();
           return true;

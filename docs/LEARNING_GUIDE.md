@@ -2854,3 +2854,34 @@ Code: [coordinator.ts](../frontend/src/shared/session/coordinator.ts), [features
 
 - MSW nhanh và chọn được thứ tự trả lời, nhưng jsdom không có Web Locks, bố cục hay CSP. Test bằng khoá giả chỉ chứng minh code đúng **nếu** khoá thật giống vậy.
 - **Trong CUN:** cùng một backend giả chạy sau MSW và sau server thật cho Edge. Lỗi "mở liên kết đặt lại thứ hai trong cùng tab thì trang không đổi" chỉ trình duyệt thật tìm ra.
+
+### 33.13 Callback bất đồng bộ và vòng đời component
+
+- **Vấn đề:** `await` xong thì thế giới có thể đã khác. Component bị gỡ không làm dừng hàm đang chờ; `navigate()` và biến toàn cục vẫn có tác dụng.
+- **Trong CUN:** gửi form của liên kết A, mở liên kết B, rồi A mới trả lời. Bản cũ xoá token của B và đưa người dùng đi chỗ khác. Đăng ký cũng có lỗi cùng loại.
+- **Cách nghĩ:** sau mỗi `await`, hỏi "kết quả này còn thuộc về màn hình đang hiện không?".
+- **StrictMode** chạy effect hai lần khi phát triển, nên cờ "đang hiện" phải đặt lại trong effect, không chỉ lúc khởi tạo.
+
+### 33.14 Cô lập luồng nhạy cảm bằng danh tính
+
+- **Ý tưởng:** mỗi liên kết là một object không đổi. So `link === present` là biết luồng cũ hay mới; không cần so token.
+- **Vì sao không dùng biến `token` chung:** form của A đọc biến lúc gửi, mà validation là bất đồng bộ, nên có thể gửi token của B với mật khẩu gõ cho A.
+- **Giới hạn:** không hoàn tác việc backend đã làm. Mật khẩu của A vẫn đổi; chỉ giao diện của B không bị đụng.
+
+### 33.15 Fail-open và fail-closed
+
+- **Fail-open:** kiểm tra hỏng thì cho qua. **Fail-closed:** kiểm tra hỏng thì từ chối.
+- **Lỗi thật:** `refresh()` nuốt lỗi và trả về trạng thái cũ, `read()` thấy hàm chạy xong nên tưởng đã kiểm tra. Trang của An nhận dữ liệu của Bình.
+- **Bẫy nhỏ:** `undefined === undefined` là đúng. "Hai bên đều không có token" không phải "hai bên giống nhau".
+- **Đánh đổi:** fail-closed có lúc báo "Không kết nối được" dù phiên vẫn tốt. Với dữ liệu cá nhân thì đáng.
+
+### 33.16 Xác nhận lại phiên khi đọc dữ liệu riêng
+
+- Kiểm tra **trước** để không gửi nhầm, kiểm tra **sau** vì cookie có thể đổi trong lúc chờ. Thiếu một trong hai đều có test đỏ.
+- Lỗi thì ném ra, không trả về dữ liệu; React Query vì vậy không có gì để cất vào cache.
+- **Hỏi:** "Sao không khoá luôn như khi ghi?" **Đáp:** "Đọc nhiều và chậm; giữ khoá thì đăng xuất phải chờ mọi lần tải. Đọc nhầm thì bỏ kết quả được, ghi nhầm thì không."
+
+### 33.17 HTTP status và mã lỗi là một cặp
+
+- Mã `CSRF_TOKEN_INVALID` với 403 nghĩa là "chưa làm gì, gửi lại được". Cùng mã đó với 500 thì không chứng minh điều gì, và gửi lại có thể làm việc hai lần.
+- **Trong CUN:** bảng `STATUS_OF` ghi status duy nhất của từng mã mà frontend dựa vào. Sai cặp thì coi như trả lời hỏng. `hasCode()` chỉ nhận mã có trong bảng, nên quên khai báo là TypeScript báo lỗi.

@@ -92,7 +92,11 @@ await coordinator.read(() => getAddresses()); // data of the user
 ```
 
 Never call `change`, `send` or `refresh` inside the work that you pass to `change`: it would wait for itself. A query for data that belongs to nobody gets `meta: { public: true }`; all
-others are removed when the session changes. Do not use `useMutation` for passwords, because its cache keeps them.
+others are removed when the session changes. The mark is forbidden for data that depends on the account, the role or a right.
+
+`refresh` never fails, so it proves nothing. `read` does: it fails when nobody can confirm the session. Follow the
+[rules for a query with data of the user](../docs/ARCHITECTURE.md#session-in-the-browser). Decide by an error code only with `hasCode`, and add a new code to `STATUS_OF` in
+[client.ts](src/shared/api/client.ts). Do not use `useMutation` for passwords, because its cache keeps them.
 
 Use it through TanStack Query, as in [health.ts](src/features/status/api/health.ts).
 

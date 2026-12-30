@@ -1,7 +1,22 @@
 const TIMEOUT_MS = 10_000;
 
-// Formats of docs/API_CONTRACT.md. New business codes need no change here.
+// Formats of docs/API_CONTRACT.md.
 const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+/**
+ * The codes by which this application decides something, each with its only status. With another one the answer breaks the
+ * contract and counts for nothing: a 500 that says CSRF_TOKEN_INVALID does not prove that the change was not made.
+ */
+const STATUS_OF = {
+  VALIDATION_FAILED: 400,
+  RESET_LINK_INVALID: 400,
+  UNAUTHENTICATED: 401,
+  INVALID_CREDENTIALS: 401,
+  CSRF_TOKEN_INVALID: 403,
+  ACCOUNT_LOCKED: 403,
+  EMAIL_TAKEN: 409,
+  RATE_LIMITED: 429,
+} as const;
+const STATUSES = new Map<string, number>(Object.entries(STATUS_OF));
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const FIELD = /^[A-Za-z][A-Za-z0-9.[\]]{0,63}$/;
 const SECONDS = /^[0-9]{1,6}$/;
@@ -15,7 +30,7 @@ type ApiErrorKind = 'unreachable' | 'problem' | 'invalid';
 
 interface ApiErrorDetails {
   status?: number | undefined;
-  /** Stable code of the error format. Decide by this, never by text. */
+  /** Stable code of the error format. Decide by this with hasCode(), never by text. */
   code?: string | undefined;
   requestId?: string | undefined;
   /** Names of the fields that the backend refused. Its texts about them are left out. */
@@ -49,6 +64,11 @@ export class ApiError extends Error {
     this.fields = fields;
     this.retryAfter = retryAfter;
   }
+}
+
+/** The way to decide by a code. It accepts only codes whose status was checked. */
+export function hasCode(error: unknown, code: keyof typeof STATUS_OF): error is ApiError {
+  return error instanceof ApiError && error.code === code;
 }
 
 export interface ApiResponse<T> {
@@ -214,8 +234,9 @@ function readProblemCode(
     typeof body.instance === 'string' &&
     // Absent for a status without its own code.
     (body.detail === undefined || body.detail === null || typeof body.detail === 'string');
-  if (!valid) return undefined;
-  return typeof body.code === 'string' && ERROR_CODE.test(body.code) ? body.code : undefined;
+  if (!valid || typeof body.code !== 'string' || !ERROR_CODE.test(body.code)) return undefined;
+  // A code that is not in the list is only shown as "unexpected", so its status decides nothing.
+  return (STATUSES.get(body.code) ?? status) === status ? body.code : undefined;
 }
 
 function parseJson(text: string): unknown {

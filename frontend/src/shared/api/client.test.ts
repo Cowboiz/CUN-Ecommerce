@@ -27,6 +27,12 @@ const problemAnswer = (change: Partial<Answer>): Answer => ({
   ...change,
 });
 
+/** Complete and consistent, but the contract has this code only with another status. */
+const forged = (status: number, code: string): Partial<Answer> => ({
+  status,
+  body: { ...problem, status, code },
+});
+
 const parseName = (body: unknown) =>
   isRecord(body) && typeof body.name === 'string' ? body.name : undefined;
 
@@ -131,6 +137,15 @@ describe('an answer that breaks the contract', () => {
     ['code is a number', { body: { ...problem, code: 5 } }],
     ['code missing', { body: without('code') }],
     ['status differs', { body: { ...problem, status: 403 } }],
+    ['CSRF_TOKEN_INVALID with 400', forged(400, 'CSRF_TOKEN_INVALID')],
+    ['CSRF_TOKEN_INVALID with 500', forged(500, 'CSRF_TOKEN_INVALID')],
+    ['UNAUTHENTICATED with 403', forged(403, 'UNAUTHENTICATED')],
+    ['VALIDATION_FAILED with 500', forged(500, 'VALIDATION_FAILED')],
+    ['RATE_LIMITED with 503', forged(503, 'RATE_LIMITED')],
+    ['INVALID_CREDENTIALS with 403', forged(403, 'INVALID_CREDENTIALS')],
+    ['ACCOUNT_LOCKED with 401', forged(401, 'ACCOUNT_LOCKED')],
+    ['EMAIL_TAKEN with 400', forged(400, 'EMAIL_TAKEN')],
+    ['RESET_LINK_INVALID with 404', forged(404, 'RESET_LINK_INVALID')],
     ['status is text', { body: { ...problem, status: '401' } }],
     ['status missing', { body: without('status') }],
     ['type missing', { body: without('type') }],

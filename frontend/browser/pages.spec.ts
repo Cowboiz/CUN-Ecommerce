@@ -1,7 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
-import { gate, NEW_PASSWORD, PASSWORD, problem, RESET_TOKEN } from '../test/fakeBackend';
+import {
+  gate,
+  NEW_PASSWORD,
+  OTHER_RESET_TOKEN,
+  PASSWORD,
+  problem,
+  RESET_TOKEN,
+} from '../test/fakeBackend';
 import { expect, logIn, test } from './site';
 
 const EMAIL = 'an@example.test';
@@ -214,6 +221,80 @@ test('a reset link leaves no trace, and does not come back', async ({ openTab, c
   expect(await traces()).not.toContain(RESET_TOKEN);
   await page.goBack();
   expect(await traces()).not.toContain(RESET_TOKEN);
+});
+
+const RESETS = '/api/v1/auth/password-resets';
+
+for (const [result, answer] of [
+  ['succeeds', undefined],
+  ['is refused', problem(400, 'RESET_LINK_INVALID')],
+] as const) {
+  test(`a second reset link in the same tab stays when the first one ${result} late`, async ({
+    site,
+    openTab,
+  }) => {
+    const page = await openTab(`/reset-password#token=${RESET_TOKEN}`);
+    const slow = gate();
+    site.backend.beforeNext(RESETS, async () => {
+      await slow.step();
+      return answer;
+    });
+    const field = page.getByLabel('Mật khẩu mới', { exact: true });
+    await field.fill(NEW_PASSWORD);
+    await page.getByRole('button', { name: 'Đặt mật khẩu' }).click();
+    await slow.arrived;
+
+    await page.evaluate((token) => (location.hash = `token=${token}`), OTHER_RESET_TOKEN);
+    await expect(field).toHaveValue('');
+    await field.fill('typed for the second');
+    // Every change of the session ends with this request, a refusal does not.
+    const late = page.waitForResponse((response) => response.url().endsWith(RESETS));
+    slow.open();
+    await late;
+    // The lock is free only after everything that belongs to the first link.
+    await page.evaluate(() => navigator.locks.request('cun-session', () => undefined));
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+
+    await expect(field).toHaveValue('typed for the second');
+    await field.fill('a third horse battery');
+    await page.getByRole('button', { name: 'Đặt mật khẩu' }).click();
+    await expect(page.getByRole('status')).toContainText('Đã đổi mật khẩu');
+    expect(site.backend.accounts.get(EMAIL)?.password).toBe('a third horse battery');
+
+    // Used: neither the history nor a reload brings a form with a token back.
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Đặt mật khẩu mới' })).toBeHidden();
+    await page.reload();
+    await expect(page.getByRole('heading', { name: 'Đặt mật khẩu mới' })).toBeHidden();
+  });
+}
+
+test('a reset that ends after its page was left does not lead away, and its link does not come back', async ({
+  site,
+  openTab,
+}) => {
+  const page = await openTab('/forgot-password');
+  await page.evaluate((token) => {
+    location.href = `/reset-password#token=${token}`;
+  }, RESET_TOKEN);
+  await expect(page.getByRole('heading', { name: 'Đặt mật khẩu mới' })).toBeVisible();
+  const slow = gate();
+  site.backend.afterNext(RESETS, slow.step);
+  await page.getByLabel('Mật khẩu mới', { exact: true }).fill(NEW_PASSWORD);
+  await page.getByRole('button', { name: 'Đặt mật khẩu' }).click();
+  await slow.arrived;
+
+  await page.getByRole('link', { name: 'CUN, trang chủ' }).click();
+  const shown = page.getByRole('heading', { level: 1 });
+  await expect(shown).not.toHaveText('Đặt mật khẩu mới');
+  const title = (await shown.textContent()) ?? '';
+  slow.open();
+  await page.evaluate(() => navigator.locks.request('cun-session', () => undefined));
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+  await expect(shown).toHaveText(title);
+
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Liên kết không còn dùng được' })).toBeVisible();
 });
 
 test('nothing personal stays in the storage of the browser', async ({ openTab }) => {

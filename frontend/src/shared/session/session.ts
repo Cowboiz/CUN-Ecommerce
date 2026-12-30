@@ -13,9 +13,11 @@ export type Session =
   | { status: 'unsupported' };
 
 /**
- * - `changed`: this work belongs to a session that is no longer the present one. It was not sent.
- * - `busy`: another tab did not finish in time. It was not sent.
- * - `no-token`: the browser keeps no cookies. It was not sent.
+ * A change that fails with one of these was not sent. A reading may have been sent, but its answer was thrown away.
+ *
+ * - `changed`: this work belongs to a session that is no longer the present one
+ * - `busy`: another tab did not finish in time
+ * - `no-token`: the browser keeps no cookies
  * - `unsupported`: see Session
  */
 export type SessionProblem = 'changed' | 'busy' | 'no-token' | 'unsupported';

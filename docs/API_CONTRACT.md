@@ -47,7 +47,7 @@ RFC 9457 `application/problem+json`, natively supported by Spring (`ProblemDetai
 
 Validation errors use `VALIDATION_FAILED` and `errors: [{ "field": "quantity", "message": "..." }]`. All errors of a request come together.
 An entry without `field` concerns the whole object. The rejected value is never returned.
-The frontend decides by `code`, never by text. All texts are English, whatever the browser asks for; the frontend shows its own.
+The frontend decides by `code` together with its status, never by text. A code that it knows with another status breaks the contract: it repeats nothing and changes no login state (`STATUS_OF` in [client.ts](../frontend/src/shared/api/client.ts), to be extended for each new code by which the frontend decides). All texts are English, whatever the browser asks for; the frontend shows its own.
 
 `instance` is the path only, without query string and path parameters, because they can contain secrets. Unusual characters are replaced by `_`
 and long paths are cut. Errors keep this format even if `Accept` asks for another one.

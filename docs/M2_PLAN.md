@@ -896,11 +896,21 @@ M2-07 is done: [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md). The own
 
 The owner approved the `overrides` for three dependencies of the type generator on 2026-12-30: its pinned versions have 1 critical and 5 high vulnerabilities, and the CI gate allows none without an exception.
 
-Decided while building, **Proposed**:
+Decided while building, **Accepted** by the owner on 2026-12-30:
 
 | Decision | Reason |
 |---|---|
 | No `data:` in the policy. `/favicon.ico` is an empty 204 until there is a logo | The empty icon was the only use |
 | Security headers also on errors of nginx itself for `/api` | They were missing when nginx found no backend (502) |
-| Account data is removed from the cache unless a query is marked as public | Forgetting the mark is harmless |
+| Account data is removed from the cache unless a query is marked as public | Forgetting the mark is harmless. The mark is forbidden for data that depends on account, role or right |
 | New token `max-w-form`, 400 px | Width of the approved drawings |
+
+**M2-08.1** (review of PR 28) found three faults. All were reproduced on `adc9ee8` before the correction, and the tests for them fail with the old code:
+
+| Finding | Reproduced | Cause | Correction |
+|---|---|---|---|
+| P2-A: a late result of reset link A removes link B, or leads away from it or from another page; the form of A can send the token of B | Yes, in jsdom and in Edge | One token for the whole tab, and callbacks that did not ask whether their page still exists | Each link is one unchangeable object; a result counts only while its link is the present one |
+| P2-B: private data is read although nobody could confirm the session | Yes, when the lock is not free, at the second try after a failed `GET /auth/me`, and when neither cookie nor memory has a token | `refresh` hides failures, and `read` took its end for a confirmation | `read` needs a check that has succeeded, otherwise it fails |
+| P2-C: a known code with a wrong status, such as 500 `CSRF_TOKEN_INVALID`, repeats a change or asks for the session | Yes. A difference between body and HTTP, or a wrong request ID, was already refused | The code alone decided | The client knows the only status of each code by which it decides |
+
+The registration had the fault of P2-A too: a failed login after it led away from a page that was opened meanwhile. Corrected with it.

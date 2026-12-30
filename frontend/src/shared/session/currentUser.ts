@@ -1,5 +1,5 @@
 import type { User } from '../api/generated/types.gen';
-import { ApiError, getJson, isRecord } from '../api/client';
+import { getJson, hasCode, isRecord } from '../api/client';
 
 const ROLES = ['CUSTOMER', 'SELLER', 'ADMIN'] as const;
 
@@ -20,9 +20,7 @@ export async function getCurrentUser(): Promise<User | null> {
   try {
     return (await getJson('/api/v1/auth/me', { parse: parseUser })).data;
   } catch (error) {
-    if (error instanceof ApiError && error.status === 401 && error.code === 'UNAUTHENTICATED') {
-      return null;
-    }
+    if (hasCode(error, 'UNAUTHENTICATED')) return null;
     throw error;
   }
 }

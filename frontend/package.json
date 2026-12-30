@@ -11,7 +11,7 @@
     "typecheck": "tsc && tsc -p test/transport",
     "typecheck:browser": "tsc -p browser",
     "api:types": "openapi-ts",
-    "api:check": "openapi-ts && git diff --exit-code -- src/shared/api/generated",
+    "api:check": "openapi-ts && git diff --exit-code -- src/shared/api/generated && node openapi-ts.check.js",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

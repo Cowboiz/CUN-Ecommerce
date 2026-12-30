@@ -248,6 +248,7 @@ stop it at any point, so the order of answers is chosen and not a matter of luck
 - Each page in each state is checked at 1280, 768, 360 and 320 px (320 px is 640 px with 200 % zoom): axe, no horizontal scrolling, targets of 44 px. `CUN_PICTURES=<folder>` also saves pictures.
 - Every test fails on an error in the console, a blocked resource or a request to another host.
 - After a click on a link, wait for the heading of the new page before typing. The old page stays for some milliseconds, and its fields can have the same names: this made the journey fail in CI and not on Windows (M2-08).
+- `coordinator.read` has no page yet, so its tests run in jsdom with a model of Web Locks. A test in the browser follows with the first private query (M2-09).
 - axe finds only a part of the problems. A screen reader has not been tried.
 
 ### Browser checklist

@@ -33,6 +33,8 @@ type Step = (request: FakeRequest) => FakeAnswer | undefined | Promise<FakeAnswe
 const LINK_LENGTH = 43;
 export const REQUEST_ID = 'test-request-1';
 export const RESET_TOKEN = 'R'.repeat(LINK_LENGTH);
+/** A second link, of another account. */
+export const OTHER_RESET_TOKEN = 'S'.repeat(LINK_LENGTH);
 export const PASSWORD = 'correct horse battery';
 export const NEW_PASSWORD = 'another horse battery';
 
@@ -48,7 +50,10 @@ export class FakeBackend {
   /** Accounts that a change of data has reached. */
   readonly changed: string[] = [];
   private readonly sessions = new Map<string, { email: string; csrf: string }>();
-  private readonly links = new Map([[RESET_TOKEN, 'binh@example.test']]);
+  private readonly links = new Map([
+    [RESET_TOKEN, 'binh@example.test'],
+    [OTHER_RESET_TOKEN, 'an@example.test'],
+  ]);
   private readonly before: { path: string; step: Step }[] = [];
   private readonly after: { path: string; step: () => unknown }[] = [];
   private readonly running = new Set<string>();

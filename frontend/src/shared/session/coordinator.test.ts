@@ -2,8 +2,9 @@ import { QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setCsrfCookie, startBrowser } from '../../../test/browser';
 import { type FakeBackend, gate, LostAnswer, PASSWORD, problem } from '../../../test/fakeBackend';
-import { sendJson } from '../api/client';
+import { getJson, sendJson } from '../api/client';
 import { SessionCoordinator } from './coordinator';
+import { parseUser } from './currentUser';
 
 const ME = '/api/v1/auth/me';
 const LOGIN = '/api/v1/auth/login';
@@ -467,5 +468,215 @@ describe('two tabs', () => {
 
     expect([a.who(), b.who()]).toEqual(['An', 'An']);
     expect(backend.changed).toEqual(['an@example.test']);
+  });
+});
+
+/** The rule for every private query of M2-09: no data without a check that has succeeded (ARCHITECTURE.md, section 6). */
+describe('reading data of the user', () => {
+  type Tab = ReturnType<typeof openTab>;
+
+  /** The backend answers with the account of the session cookie, so the test sees whose data it is. */
+  const readData = ({ tab }: Tab) =>
+    tab.read(async () => (await getJson(DATA, { parse: parseUser })).data.email);
+  const cached = (tab: Tab, retry = 0) =>
+    tab.queries.query({
+      queryKey: ['addresses'],
+      queryFn: () => readData(tab),
+      retry,
+      retryDelay: 0,
+    });
+
+  /** An is logged in here. This tab hears no messages, as if they were late, and waits only a moment for the lock. */
+  async function deafTab() {
+    const a = openTab(20);
+    await a.login('an@example.test');
+    a.tab.close();
+    return a;
+  }
+
+  async function logInElsewhereAsBinh() {
+    const b = openTab();
+    await b.tab.refresh();
+    await b.logout();
+    await b.login('binh@example.test');
+  }
+
+  /** Another tab keeps the lock until the returned function is called. */
+  async function holdLock() {
+    const held = gate();
+    const done = navigator.locks.request('cun-session', { mode: 'exclusive' }, held.step);
+    await held.arrived;
+    return async () => {
+      held.open();
+      await done;
+    };
+  }
+
+  it('needs no further request while the session is the same', async () => {
+    const a = openTab();
+    await a.login('an@example.test');
+    backend.log.length = 0;
+
+    await expect(readData(a)).resolves.toBe('an@example.test');
+    await expect(cached(a)).resolves.toBe('an@example.test');
+
+    expect(backend.log).toEqual([`GET ${DATA} an`, `GET ${DATA} an`]);
+  });
+
+  it('is not sent when the cookie has changed and the lock is not free', async () => {
+    const a = await deafTab();
+    await logInElsewhereAsBinh();
+    const release = await holdLock();
+
+    await expect(readData(a)).rejects.toMatchObject({ reason: 'busy' });
+    // Again, now that this tab knows nothing any more.
+    await expect(cached(a)).rejects.toBeDefined();
+
+    expect(count(`GET ${DATA}`)).toBe(0);
+    expect(a.queries.getQueryData(['addresses'])).toBeUndefined();
+    // An may no longer be shown as logged in either.
+    expect(a.who()).toBe('unavailable');
+    await release();
+  });
+
+  it('is not sent when the cookie has changed and GET /auth/me fails, however often it is tried', async () => {
+    const a = await deafTab();
+    await logInElsewhereAsBinh();
+    for (let i = 0; i < 3; i++) backend.beforeNext(ME, () => problem(503, 'UNAVAILABLE'));
+
+    for (let i = 0; i < 3; i++) await expect(cached(a)).rejects.toBeDefined();
+
+    expect(count(`GET ${DATA}`)).toBe(0);
+    expect(a.queries.getQueryData(['addresses'])).toBeUndefined();
+  });
+
+  it.each([
+    ['the lock is not free', 'busy'],
+    ['GET /auth/me fails', 'status'],
+    ['the check succeeds', 'free'],
+  ])('is thrown away when the session changes meanwhile and %s', async (_, check) => {
+    const a = await deafTab();
+    const slow = gate();
+    backend.afterNext(DATA, slow.step);
+    const reading = cached(a);
+    const refused = expect(reading).rejects.toBeDefined();
+    await slow.arrived;
+
+    await logInElsewhereAsBinh();
+    const release = check === 'busy' ? await holdLock() : undefined;
+    if (check === 'status') backend.beforeNext(ME, () => problem(503, 'UNAVAILABLE'));
+    slow.open();
+
+    await refused;
+    expect(a.queries.getQueryData(['addresses'])).toBeUndefined();
+    await release?.();
+  });
+
+  it('does not bring data of the new account to the page of the old one', async () => {
+    const a = await deafTab();
+    a.queries.setQueryData(['addresses', 1], 'of An');
+    await logInElsewhereAsBinh();
+
+    // A repetition would run in the new session, so it must not happen either.
+    await expect(cached(a, 3)).rejects.toBeDefined();
+
+    expect(count(`GET ${DATA}`)).toBe(0);
+    expect(a.queries.getQueryData(['addresses'])).toBeUndefined();
+    expect(a.queries.getQueryData(['addresses', 1])).toBeUndefined();
+    expect(a.who()).toBe('Bình');
+    await expect(cached(a)).resolves.toBe('binh@example.test');
+  });
+
+  it.each([null, 'short', 'with other characters!'])(
+    'checks again when the token in the cookie is %s, and goes on only if that succeeds',
+    async (value) => {
+      const a = await deafTab();
+      setCsrfCookie(value);
+      const release = await holdLock();
+      await expect(readData(a)).rejects.toMatchObject({ reason: 'busy' });
+      await expect(cached(a)).rejects.toBeDefined();
+      expect(count(`GET ${DATA}`)).toBe(0);
+      await release();
+
+      await a.tab.refresh();
+      await expect(cached(a)).resolves.toBe('an@example.test');
+    },
+  );
+
+  it('is not sent before the session is known, also without any token', async () => {
+    await deafTab();
+    setCsrfCookie(null);
+    const release = await holdLock();
+
+    // Neither the cookie nor the memory of the new tab has a token. That they are equal proves nothing.
+    await expect(readData(openTab(20))).rejects.toMatchObject({ reason: 'busy' });
+
+    expect(count(`GET ${DATA}`)).toBe(0);
+    await release();
+  });
+
+  it('starts again after a new session of the same account', async () => {
+    const a = await deafTab();
+    a.queries.setQueryData(['addresses'], 'old');
+    const b = openTab();
+    await b.tab.refresh();
+    await b.tab.change((send) => send(post('/api/v1/me/password', 204, {})));
+
+    // The address may be the same, but this work was started in a session that has ended.
+    await expect(readData(a)).rejects.toMatchObject({ reason: 'changed' });
+    expect(a.queries.getQueryData(['addresses'])).toBeUndefined();
+    await expect(cached(a)).resolves.toBe('an@example.test');
+  });
+});
+
+describe('an error code with the wrong status', () => {
+  const FORGED = [
+    [500, 'CSRF_TOKEN_INVALID', {}],
+    [400, 'CSRF_TOKEN_INVALID', {}],
+    [401, 'CSRF_TOKEN_INVALID', {}],
+    [403, 'CSRF_TOKEN_INVALID', { status: 400 }],
+    [403, 'CSRF_TOKEN_INVALID', { requestId: undefined }],
+    [403, 'CSRF_TOKEN_INVALID', { requestId: 'another-request' }],
+    [403, 'CSRF_TOKEN_INVALID', { title: undefined }],
+  ] as const;
+
+  it.each(FORGED)('repeats nothing: %i %s %o', async (status, code, more) => {
+    const a = openTab();
+    await a.login('an@example.test');
+    backend.log.length = 0;
+    for (const path of [DATA, LOGOUT]) {
+      for (let i = 0; i < 2; i++) backend.beforeNext(path, () => problem(status, code, more));
+    }
+
+    const results = [
+      await a.tab.send(post(DATA, 204)).catch((error: unknown) => error),
+      await a.logout().catch((error: unknown) => error),
+    ];
+
+    expect(count(`POST ${DATA}`)).toBe(1);
+    expect(count(`POST ${LOGOUT}`)).toBe(1);
+    expect(results).toMatchObject([{ kind: 'invalid' }, { kind: 'invalid' }]);
+    expect(backend.changed).toEqual([]);
+    expect(a.who()).toBe('An');
+  });
+
+  it.each([403, 400, 500])('does not take %i UNAUTHENTICATED for a guest', async (status) => {
+    const a = openTab();
+    await a.login('an@example.test');
+    backend.log.length = 0;
+    for (let i = 0; i < 2; i++) backend.beforeNext(DATA, () => problem(status, 'UNAUTHENTICATED'));
+
+    const results = [
+      await a.tab.send(post(DATA, 204)).catch((error: unknown) => error),
+      await a.tab.read(() => getJson(DATA, { parse: parseUser })).catch((error: unknown) => error),
+    ];
+
+    // Neither of them is a reason to ask who is logged in.
+    expect(count(`GET ${ME}`)).toBe(0);
+    expect(results).toMatchObject([{ kind: 'invalid' }, { kind: 'invalid' }]);
+
+    backend.beforeNext(ME, () => problem(status, 'UNAUTHENTICATED'));
+    await a.tab.refresh();
+    expect(a.who()).toBe('An');
   });
 });

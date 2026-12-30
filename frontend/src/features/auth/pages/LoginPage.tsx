@@ -1,7 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router';
-import { ApiError } from '../../../shared/api/client';
+import { ApiError, hasCode } from '../../../shared/api/client';
 import { useCoordinator } from '../../../shared/session/SessionProvider';
 import { Alert } from '../../../shared/ui/Alert';
 import { Button } from '../../../shared/ui/Button';
@@ -38,7 +38,7 @@ export function LoginPage() {
           await send(login({ email: email.trim(), password }));
         }),
       (error) => {
-        if (error instanceof ApiError && error.code === 'INVALID_CREDENTIALS') {
+        if (hasCode(error, 'INVALID_CREDENTIALS')) {
           form.setValue('password', '');
           form.setFocus('password');
         }

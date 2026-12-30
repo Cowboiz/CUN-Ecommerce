@@ -1,6 +1,6 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 import type { User } from '../api/generated/types.gen';
-import { ApiError } from '../api/client';
+import { ApiError, hasCode } from '../api/client';
 import { readCsrfToken } from '../api/csrf';
 import { getCurrentUser } from './currentUser';
 import { type Session, SessionError } from './session';
@@ -60,13 +60,15 @@ export class SessionCoordinator {
     this.channel?.close();
   }
 
-  /** Asks the server who is logged in. Never fails; without an answer the state says so. */
+  /**
+   * Asks the server who is logged in. Never fails, so its result does not prove that the server has answered: after a failure
+   * it is the state of before. For showing pages only; whatever needs the proof uses reload().
+   */
   async refresh(): Promise<Session> {
     try {
       await this.reload();
     } catch {
-      // Also when another tab has not freed the lock in time.
-      if (!this.present) this.show(UNKNOWN);
+      // reload() has corrected the state if it is in doubt.
     }
     return this.present ?? UNKNOWN;
   }
@@ -94,7 +96,7 @@ export class SessionCoordinator {
           });
         } catch (error) {
           // Nobody is logged in any more, which this tab did not know.
-          if (isCode(error, 'UNAUTHENTICATED')) progress.mayHaveChanged = true;
+          if (hasCode(error, 'UNAUTHENTICATED')) progress.mayHaveChanged = true;
           throw error;
         }
       };
@@ -123,27 +125,28 @@ export class SessionCoordinator {
         });
         if (result) return result.value;
       } catch (error) {
-        if (isCode(error, 'UNAUTHENTICATED')) await this.refresh();
+        if (hasCode(error, 'UNAUTHENTICATED')) await this.refresh();
         // The server has not done it, so it may be repeated once.
-        if (!isCode(error, 'CSRF_TOKEN_INVALID')) throw error;
+        if (!hasCode(error, 'CSRF_TOKEN_INVALID')) throw error;
         refusal = error;
       }
     }
     throw refusal;
   }
 
-  /** For reading data of the user. An answer that belongs to another session is thrown away. */
+  /**
+   * For reading data of the user. Fails instead of returning data when it is not certain that the session is still the one in
+   * which the reading was started, also when that cannot be found out. Rules for queries: docs/ARCHITECTURE.md, section 6.
+   */
   async read<T>(request: () => Promise<T>): Promise<T> {
     const started = this.generation;
-    if (readCsrfToken() !== this.token) await this.refresh();
-    this.expect(started);
+    await this.confirm(started);
     try {
       const result = await request();
-      if (readCsrfToken() !== this.token) await this.refresh();
-      this.expect(started);
+      await this.confirm(started);
       return result;
     } catch (error) {
-      if (isCode(error, 'UNAUTHENTICATED')) await this.refresh();
+      if (hasCode(error, 'UNAUTHENTICATED')) await this.refresh();
       throw error;
     }
   }
@@ -153,17 +156,31 @@ export class SessionCoordinator {
     return this.queries.getQueryData<Session>(SESSION_KEY);
   }
 
+  /** Whether the browser still has the token with which the user was read. No token at all proves nothing. */
+  private get hasOwnToken(): boolean {
+    return this.token !== undefined && readCsrfToken() === this.token;
+  }
+
+  private async confirm(started: number): Promise<void> {
+    // Fails when the server does not answer or another tab keeps the lock.
+    if (!this.hasOwnToken) await this.reload();
+    this.expect(started);
+    if (!this.hasOwnToken) {
+      throw new SessionError(readCsrfToken() === undefined ? 'no-token' : 'changed');
+    }
+  }
+
   private expect(generation: number) {
     if (this.generation !== generation) throw new SessionError('changed');
   }
 
   /** Under the lock. Repeats once, and only after the server has said that the first try had no effect. */
   private async withToken<T>(started: number, request: Request<T>): Promise<T> {
-    if (readCsrfToken() === undefined || readCsrfToken() !== this.token) await this.load();
+    if (!this.hasOwnToken) await this.load();
     try {
       return await request(this.tokenFor(started));
     } catch (error) {
-      if (!isCode(error, 'CSRF_TOKEN_INVALID')) throw error;
+      if (!hasCode(error, 'CSRF_TOKEN_INVALID')) throw error;
       await this.load();
       return await request(this.tokenFor(started));
     }
@@ -196,19 +213,16 @@ export class SessionCoordinator {
     this.channel?.postMessage('changed');
   }
 
-  private reload(): Promise<void> {
-    return this.withLock('exclusive', async () => {
-      try {
-        await this.load();
-      } catch (error) {
-        // A failed check is no reason to throw a page away, as long as nothing says that the session has changed.
-        const known = this.present;
-        if (!known || (known.status === 'authenticated' && readCsrfToken() !== this.token)) {
-          this.end(UNKNOWN);
-        }
-        throw error;
-      }
-    });
+  /** Asks the server, and fails if there is no answer, also when another tab has not freed the lock in time. */
+  private async reload(): Promise<void> {
+    try {
+      await this.withLock('exclusive', () => this.load());
+    } catch (error) {
+      // A failed check is no reason to throw a page away, as long as nothing says that the session has changed.
+      const known = this.present;
+      if (!known || (known.status === 'authenticated' && !this.hasOwnToken)) this.end(UNKNOWN);
+      throw error;
+    }
   }
 
   private follow(user: User | null) {
@@ -259,10 +273,6 @@ export class SessionCoordinator {
       throw progress.hasLock ? error : new SessionError('busy');
     }
   }
-}
-
-function isCode(error: unknown, code: string) {
-  return error instanceof ApiError && error.code === code;
 }
 
 /** The server has said no, so nothing has changed. After an error of its own (5xx) that is not certain. */
