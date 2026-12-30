@@ -54,6 +54,8 @@ test('registers, logs out in two tabs, resets the password and logs in', async (
   await b.close();
 
   await a.getByRole('link', { name: 'Quên mật khẩu?' }).click();
+  // The old page stays for some milliseconds, and it has a field with the same name.
+  await expect(a.getByRole('heading', { name: 'Quên mật khẩu' })).toBeVisible();
   await a.getByLabel('Email').fill(email);
   await a.getByRole('button', { name: 'Gửi liên kết' }).click();
   await expect(a.getByRole('heading', { name: 'Hãy kiểm tra email' })).toBeVisible();
