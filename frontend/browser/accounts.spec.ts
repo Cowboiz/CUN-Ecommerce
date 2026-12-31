@@ -5,7 +5,7 @@ import { expect, logIn, logOut, showsProfile, startSite, watch } from './site';
 
 /*
  * Several tabs and two accounts, where the order of the requests decides. One test with steps, because nginx and the backend
- * limit how often one computer may register and log in: it registers twice and logs in seven times.
+ * limit how often one computer may register and log in: it registers twice and logs in nine times.
  *
  * With CUN_URL it runs against the real system (scripts/test-stack.ps1): nginx, backend and PostgreSQL. Without it, it runs
  * against the model, which only shows that the test itself works.
@@ -15,6 +15,9 @@ const PASSWORD_PATH = '/api/v1/me/password';
 const LOGOUT = '/api/v1/auth/logout';
 const LIST = '/account/addresses';
 const OLD_STREET = 'Số 1, đường của An';
+const NOT_SENT = 'Bí mật chưa gửi';
+/** Must never be on a page of Bình, who saves nothing in this journey. */
+const OF_AN = [OLD_STREET, NOT_SENT, 'Đã lưu địa chỉ'];
 
 const url = process.env.CUN_URL;
 const passwords = {
@@ -26,6 +29,59 @@ const showsLogin = (page: Page) =>
   expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
 const showsList = (page: Page) =>
   expect(page.getByRole('heading', { level: 1, name: 'Địa chỉ' })).toBeVisible();
+
+/** Text and typed values: what is in a field is no text of the page, so toContainText and getByText do not see it. */
+const shown = (page: Page) =>
+  page.evaluate(() =>
+    [
+      document.body.textContent,
+      ...Array.from(document.querySelectorAll('input'), ({ value }) => value),
+    ].join('\n'),
+  );
+
+type Recorded = Window & { looks: number; mixed: string[] };
+
+/**
+ * Looks at every state of the page from the next navigation on, not only at the last one: after each change of the document and
+ * before each frame. Keeps those that belong to Bình and show something of An.
+ */
+async function recordMixing(page: Page) {
+  await page.addInitScript((secrets) => {
+    const recorded = window as unknown as Recorded;
+    recorded.looks = 0;
+    recorded.mixed = [];
+    const look = () => {
+      if (!document.querySelector('[aria-label="Tài khoản: Bình"]')) return;
+      recorded.looks++;
+      const all = [
+        document.body.textContent,
+        ...Array.from(document.querySelectorAll('input'), ({ value }) => value),
+      ].join('\n');
+      recorded.mixed.push(...secrets.filter((secret) => all.includes(secret)));
+    };
+    new MutationObserver(look).observe(document, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    });
+    const everyFrame = () => {
+      look();
+      requestAnimationFrame(everyFrame);
+    };
+    everyFrame();
+  }, OF_AN);
+}
+
+async function expectNothingMixed(page: Page) {
+  const { looks, mixed } = await page.evaluate(() => {
+    const { looks, mixed } = window as unknown as Recorded;
+    return { looks, mixed };
+  });
+  // Otherwise nothing was looked at.
+  expect(looks).toBeGreaterThan(0);
+  expect(mixed).toEqual([]);
+}
 
 async function fillPasswords(page: Page, present: string, next: string) {
   await page.getByLabel('Mật khẩu hiện tại').fill(present);
@@ -149,8 +205,37 @@ test('two tabs and two accounts never mix', async ({ context, browser }) => {
     await showsProfile(b, an);
   });
 
+  await test.step('9: a change that waits is not sent in the new session of the same account, the next click is', async () => {
+    await a.goto(proxy.url + LIST);
+    await a.getByRole('link', { name: /^Sửa/ }).click();
+    await a.getByLabel('Người nhận').fill('An sửa');
+    await fillPasswords(b, passwords.first, passwords.second);
+    const change = proxy.hold('answer', 'PUT', PASSWORD_PATH);
+    const isPut = (line: string) => line.startsWith(`PUT ${ADDRESSES}`);
+    const waiting = await during(async () => {
+      await b.getByRole('button', { name: 'Đổi mật khẩu' }).click();
+      await change.arrived;
+      await a.getByRole('button', { name: 'Lưu địa chỉ' }).click();
+      await pause(a);
+      change.release();
+      await expect(b.getByText('Đã đổi mật khẩu')).toBeVisible();
+      await expect(a.getByRole('alert')).toBeVisible();
+      await pause(a);
+    });
+    expect(waiting.filter(isPut)).toEqual([]);
+    await expect(a.getByLabel('Người nhận')).toHaveValue('An sửa');
+
+    const clicked = await during(async () => {
+      await a.getByRole('button', { name: 'Lưu địa chỉ' }).click();
+      await expect(a.getByText('Đã lưu địa chỉ')).toBeVisible();
+    });
+    expect(clicked.filter(isPut)).toHaveLength(1);
+  });
+
+  await recordMixing(a);
   await test.step('4: a form of An is not sent after the login of Bình, even by a tab that has heard nothing', async () => {
     const deaf = await context.newPage();
+    await recordMixing(deaf);
     complaints.push(watch(deaf, proxy.url));
     await deaf.addInitScript(() => {
       Object.defineProperty(BroadcastChannel.prototype, 'onmessage', { set: () => undefined });
@@ -158,7 +243,7 @@ test('two tabs and two accounts never mix', async ({ context, browser }) => {
     for (const page of [a, deaf]) {
       await page.goto(proxy.url + LIST);
       await page.getByRole('link', { name: /^Sửa/ }).click();
-      await page.getByLabel('Số nhà, đường, thôn').fill('Bí mật chưa gửi');
+      await page.getByLabel('Số nhà, đường, thôn').fill(NOT_SENT);
     }
 
     const sent = await during(async () => {
@@ -167,15 +252,22 @@ test('two tabs and two accounts never mix', async ({ context, browser }) => {
       await showsLogin(a);
       await logIn(b, binh, passwords.first);
       await showsProfile(b, binh);
-      await expect(a.locator('body')).not.toContainText(/Bí mật|đường của An/);
+      await expect(a.getByRole('button', { name: 'Tài khoản: Bình' })).toBeVisible();
 
-      await expect(deaf.getByLabel('Số nhà, đường, thôn')).toHaveValue('Bí mật chưa gửi');
+      const field = deaf.getByLabel('Số nhà, đường, thôn');
+      await expect(field).toHaveValue(NOT_SENT);
+      const input = await field.elementHandle();
       await deaf.getByRole('button', { name: 'Lưu địa chỉ' }).click();
       await expect(deaf.getByRole('button', { name: 'Tài khoản: Bình' })).toBeVisible();
+      // The page of An is gone, not only emptied.
+      await expect.poll(() => input.evaluate((element) => element.isConnected)).toBe(false);
       await pause(deaf);
     });
     expect(sent.filter((line) => line.startsWith('PUT'))).toEqual([]);
-    await expect(deaf.getByText('Bí mật chưa gửi')).toBeHidden();
+    for (const page of [a, deaf]) {
+      expect(await shown(page)).not.toMatch(new RegExp(`${OLD_STREET}|${NOT_SENT}`));
+      await expectNothingMixed(page);
+    }
     await deaf.close();
   });
 
@@ -185,11 +277,41 @@ test('two tabs and two accounts never mix', async ({ context, browser }) => {
     await list.arrived;
     await logOut(b);
     await showsLogin(b);
-    await logIn(b, an, passwords.first);
+    await logIn(b, an, passwords.second);
     await showsProfile(b, an);
     list.release();
     await showsList(a);
     // Of An again, and unchanged by the step before.
+    await expect(a.getByText(OLD_STREET)).toBeVisible();
+  });
+
+  await test.step('10: the result of a change by An is not told to Bình', async () => {
+    await a.goto(proxy.url + LIST);
+    await a.getByRole('link', { name: /^Sửa/ }).click();
+    await a.getByLabel('Người nhận').fill('An lần hai');
+    const id = /addresses\/([^/]+)\/edit/.exec(a.url())?.[1] ?? '';
+    const change = proxy.hold('answer', 'PUT', `${ADDRESSES}/${id}`);
+    await a.getByRole('button', { name: 'Lưu địa chỉ' }).click();
+    await change.arrived;
+    const waiting = await during(async () => {
+      await logOut(b);
+      await pause(b);
+    });
+    // The logout waits for the end of the change.
+    expect(waiting).toEqual([]);
+    change.release();
+    await showsLogin(b);
+    await showsLogin(a);
+    await logIn(b, binh, passwords.first);
+    await showsProfile(b, binh);
+    await showsList(a);
+    await expect(a.getByText('Chưa có địa chỉ nào')).toBeVisible();
+    await expectNothingMixed(a);
+
+    await logOut(b);
+    await showsLogin(b);
+    await logIn(b, an, passwords.second);
+    await showsProfile(b, an);
     await expect(a.getByText(OLD_STREET)).toBeVisible();
   });
 
@@ -205,8 +327,9 @@ test('two tabs and two accounts never mix', async ({ context, browser }) => {
     await showsList(a);
     await expect(a.getByText('Chưa có địa chỉ nào')).toBeVisible();
     await pause(a);
-    await expect(a.locator('body')).not.toContainText(OLD_STREET);
     await expect(a.getByRole('button', { name: 'Tài khoản: Bình' })).toBeVisible();
+    expect(await shown(a)).not.toContain(OLD_STREET);
+    await expectNothingMixed(a);
   });
 
   // Leaves no session behind: a later check of the script counts them.

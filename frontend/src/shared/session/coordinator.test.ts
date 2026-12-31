@@ -519,6 +519,21 @@ describe('work that belongs to an account', () => {
     expect([a.tab.number, b.tab.number]).toEqual([numberA, numberB]);
   });
 
+  it('says that the user may be an old one when reading again fails, until a reading works', async () => {
+    const a = openTab();
+    await a.login('an@example.test');
+    const number = a.tab.number;
+    const user = { displayName: 'An' };
+    backend.beforeNext(ME, () => problem(500, 'INTERNAL_ERROR'));
+    await a.tab.send(post(DATA, 204), { changesUser: true });
+
+    expect(a.tab.present).toMatchObject({ status: 'authenticated', user, isOutdated: true });
+    await a.tab.refresh();
+    expect(a.tab.present).toMatchObject({ status: 'authenticated', user });
+    expect(a.tab.present).not.toHaveProperty('isOutdated');
+    expect(a.tab.number).toBe(number);
+  });
+
   it('sends nothing about the user to the other tabs', async () => {
     const heard: unknown[] = [];
     const listener = new BroadcastChannel('cun-session');

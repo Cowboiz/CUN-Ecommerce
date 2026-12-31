@@ -8,6 +8,7 @@ import {
   PASSWORD,
   problem,
   RESET_TOKEN,
+  type FakeBackend,
 } from '../test/fakeBackend';
 import { expect, logIn, test } from './site';
 
@@ -45,7 +46,7 @@ const states: Record<
     addresses?: number;
     /** The next request to this path is answered with 500. */
     fails?: string;
-    reach?: (page: Page) => Promise<unknown>;
+    reach?: (page: Page, backend: FakeBackend) => Promise<unknown>;
   }
 > = {
   login: { path: '/login' },
@@ -139,6 +140,27 @@ const states: Record<
       await expect(page.getByText('Đã đổi mật khẩu')).toBeVisible();
     },
   },
+  'profile-password-unclear': {
+    path: '/login?next=/account/profile',
+    reach: async (page, backend) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await page.getByLabel('Mật khẩu hiện tại').fill(PASSWORD);
+      await page.getByLabel('Mật khẩu mới').fill(NEW_PASSWORD);
+      backend.beforeNext('/api/v1/me/password', () => problem(500, 'INTERNAL_ERROR'));
+      await page.getByRole('button', { name: 'Đổi mật khẩu' }).click();
+      await expect(page.getByText(/Đừng gửi lại ngay/)).toBeVisible();
+    },
+  },
+  'profile-name-outdated': {
+    path: '/login?next=/account/profile',
+    reach: async (page, backend) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await page.getByLabel('Tên hiển thị').fill('An Nhiên');
+      backend.beforeNext('/api/v1/auth/me', () => problem(500, 'INTERNAL_ERROR'));
+      await page.getByRole('button', { name: 'Lưu' }).click();
+      await expect(page.getByText(/vẫn hiện tên cũ/)).toBeVisible();
+    },
+  },
   addresses: {
     path: `/login?next=${LIST}`,
     addresses: 2,
@@ -211,7 +233,7 @@ for (const [name, { path, before, addresses = 0, fails, reach }] of Object.entri
     if (fails) site.backend.beforeNext(fails, () => problem(500, 'INTERNAL_ERROR'));
     const page = await openTab(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await reach?.(page);
+    await reach?.(page, site.backend);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
     // 640 pixels with 200 % zoom are 320, the narrowest width that WCAG asks for.

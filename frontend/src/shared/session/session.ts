@@ -6,7 +6,12 @@ import type { User } from '../api/generated/types.gen';
  */
 export type Session =
   | { status: 'anonymous'; passwordChange?: PasswordChange }
-  | { status: 'authenticated'; user: User }
+  | {
+      status: 'authenticated';
+      user: User;
+      /** A change of the user was sent, but reading the user again has failed. Until the next reading, the name may be an old one. */
+      isOutdated?: true;
+    }
   /** No usable answer. Never treated as logged out. */
   | { status: 'unavailable'; logoutUnconfirmed: boolean; passwordChange?: PasswordChange }
   /** This browser cannot keep its tabs from disturbing each other, so nobody can log in. */

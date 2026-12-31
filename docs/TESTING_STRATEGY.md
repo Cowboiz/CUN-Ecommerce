@@ -236,6 +236,7 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | 23 faults in logs, audit, rights, input and the tests themselves (M2-07) | [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md#7-deliberate-faults) |
 | Rights on `user_account`: right on the table not revoked, only columns revoked, `email` granted, `security_version` forgotten (M2-07.2) | `AccountSchemaTests`; the last one also by `PasswordChangeTests`, `PasswordResetTests`, `FirstAdminCommandTests` |
 | Password change without the lock, or the lock free before `GET /auth/me`, or none at all; work not bound to the account; late answer accepted; private cache kept; private query past the coordinator; page does not follow a new session (M2-09) | `coordinator.test.ts`, `account.test.tsx`, `accounts.spec.ts` |
+| Form of A stays for B; late answer written into the cache of B; result of A told to B; waiting change sent in the new session (M2-09.1) | `account.test.tsx`, `accounts.spec.ts` |
 | `POST` of an address repeated after a lost answer; changed address overwritten; form in the storage; no route guard; 73 bytes; focus taken twice; refused logout hidden in the menu (M2-09) | `account.test.tsx`, `schemas.test.ts`, `newPassword.test.ts`, `pages.spec.ts` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
@@ -251,6 +252,8 @@ stop it at any point, so the order of answers is chosen and not a matter of luck
 - Every test fails on an error in the console, a blocked resource or a request to another host.
 - After a click on a link, wait for the heading of the new page before typing. The old page stays for some milliseconds, and its fields can have the same names: this made the journey fail in CI and not on Windows (M2-08).
 - `accounts.spec.ts` has two tabs and two accounts, and a [proxy](../frontend/browser/delayingProxy.ts) that holds back one request or answer. The proxy stands outside of the application, so the product has no switch for tests. `npm run test:browser` runs it with the model, which only proves that the test works; the evidence is the run with the real backend in `scripts/test-stack.ps1`.
+- A value in a field is no text: `getByText` and `toContainText` do not see it. Read `value`, or check that the field has left the document (M2-09.1).
+- The last state hides what was wrong for a moment. Whoever claims that something was never shown must look after every change, and must prove that it looked (M2-09.1).
 - A model can be wrong. That of the backend deleted a cookie that the real one keeps; the two-tab journey failed because of it (M2-09).
 - axe finds only a part of the problems. A screen reader has not been tried.
 

@@ -5,6 +5,7 @@ import { hasCode, isUnclear } from '../../../shared/api/client';
 import { field, showFieldErrors, useAction } from '../../../shared/lib/form';
 import { PASSWORD_HINT, PASSWORD_REFUSED } from '../../../shared/lib/passwordTexts';
 import { useAccount } from '../../../shared/session/account';
+import { useCoordinator, useSession } from '../../../shared/session/SessionProvider';
 import { Alert } from '../../../shared/ui/Alert';
 import { Button } from '../../../shared/ui/Button';
 import { FailureAlert } from '../../../shared/ui/FailureAlert';
@@ -32,8 +33,14 @@ export function ProfilePage() {
 
 function NameForm() {
   const { user, send } = useAccount();
+  const coordinator = useCoordinator();
+  const session = useSession();
+  const isOutdated = session.status === 'authenticated' && session.isOutdated === true;
   const { run, failure } = useAction();
   const [isSaved, setSaved] = useState(false);
+  /** Changes after each click on the button, so that its result is announced. A reading by itself takes no focus. */
+  const [round, setRound] = useState(0);
+  const [reading, setReading] = useState(false);
   const form = useForm({
     resolver: zodResolver(profileSchema),
     defaultValues: { displayName: user.displayName },
@@ -60,10 +67,33 @@ function NameForm() {
     );
   });
 
+  async function readAgain() {
+    setReading(true);
+    await coordinator.refresh();
+    setReading(false);
+    setRound((before) => before + 1);
+  }
+
   return (
     <>
       <h2 className="text-h2">Thông tin</h2>
-      {isSaved && <Alert tone="success" title="Đã lưu tên hiển thị" />}
+      {isSaved && (
+        <Alert key={round} tone={isOutdated ? 'warning' : 'success'} title="Đã lưu tên hiển thị">
+          {isOutdated && (
+            <>
+              <p>
+                Chưa đọc lại được thông tin từ máy chủ, nên phần đầu trang vẫn hiện tên cũ. Bạn
+                không cần lưu lại.
+              </p>
+              <div className="mt-2">
+                <Button variant="outline" busy={reading} onClick={() => void readAgain()}>
+                  Cập nhật phần đầu trang
+                </Button>
+              </div>
+            </>
+          )}
+        </Alert>
+      )}
       <FailureAlert
         failure={failure}
         text={
@@ -143,7 +173,7 @@ function PasswordForm() {
         failure={failure}
         text={
           isUnclear(failure?.error)
-            ? 'Chưa rõ mật khẩu đã được đổi hay chưa. Bạn có thể thử lại: nếu mật khẩu hiện tại bị báo sai thì mật khẩu mới đã có hiệu lực.'
+            ? 'Chưa rõ mật khẩu đã được đổi hay chưa. Đừng gửi lại ngay: hãy tải lại trang để xem bạn còn đăng nhập hay không. Muốn biết chắc, hãy đăng xuất rồi đăng nhập lại, thử mật khẩu mới trước rồi tới mật khẩu cũ. Nếu không vào được, hãy dùng “Quên mật khẩu?”.'
             : undefined
         }
       />

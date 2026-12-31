@@ -2979,3 +2979,27 @@ Code: [features/account](../frontend/src/features/account), [account.tsx](../fro
 - **Hai lỗi thật nó tìm ra:** thẻ "vừa lưu" giành focus lần thứ hai và làm menu đóng; mô hình backend trong test xoá cookie, còn backend thật thì không.
 - **Đánh đổi:** chậm và nhiều phần phải chạy cùng lúc, nên chỉ một hành trình, không phải mọi trường hợp.
 - **Hỏi:** "Test xanh với backend giả chứng minh gì?" **Đáp:** "Rằng client đúng **với mô hình đó**. Phải có ít nhất một lần chạy với backend thật."
+
+### 34.14 Giá trị trong ô nhập không phải là chữ của trang
+
+- **Là gì:** `textContent` là chữ nằm giữa các thẻ. Chữ người dùng gõ nằm ở thuộc tính `value` của ô nhập, không thuộc `textContent`.
+- **Lỗi đã gặp:** test tìm "Bí mật chưa gửi" bằng `getByText`, không thấy, nên xanh. Khi cố tình giữ form của An lại cho Bình, test đó **vẫn xanh**.
+- **Trong CUN:** test giữ tham chiếu tới đúng ô đó và đòi `isConnected` là `false`, rồi đọc cả chữ lẫn mọi `value`.
+- **Đánh đổi:** test biết nhiều hơn về cấu trúc trang, nhưng chứng minh đúng điều cần chứng minh.
+- **Hỏi:** "Làm sao biết một assertion kiểu 'không có' thật sự kiểm tra gì đó?" **Đáp:** "Cài lỗi vào và xem nó có đỏ không. Nếu không đỏ, nó chẳng nói gì."
+
+### 34.15 Cache của phiên này và phiên kia
+
+- **Cơ chế:** key có số của phiên, và coordinator bỏ câu trả lời của phiên cũ. Hai lớp độc lập.
+- **Lỗi đã gặp:** test thả câu trả lời muộn của An **trước** khi danh sách của Bình tải xong. Dữ liệu của Bình ghi đè ngay, nên trạng thái cuối sạch và lỗi bị che.
+- **Trong CUN:** test đợi danh sách của Bình rồi mới thả, và ghi lại **mọi** trạng thái của trang bằng `MutationObserver`.
+- **Đánh đổi:** cache chỉ được soi ở tầng Vitest. Muốn soi trong trình duyệt thật thì phải thêm cửa sau vào sản phẩm, và CUN không làm vậy.
+- **Hỏi:** "Trạng thái cuối sạch có nghĩa là không rò?" **Đáp:** "Không. Chỉ nghĩa là lúc nhìn thì không thấy."
+
+### 34.16 Khi không biết một thay đổi đã xảy ra hay chưa
+
+- **Là gì:** gửi lệnh đổi mà không có câu trả lời thì có ba khả năng: chưa tới, tới và bị từ chối, tới và đã làm.
+- **Lỗi đã gặp:** thông báo cũ bảo "thử lại, nếu mật khẩu hiện tại bị báo sai thì mật khẩu mới đã có hiệu lực". Suy luận này sai: gõ nhầm cũng bị báo sai y như vậy.
+- **Trong CUN:** ba câu khác nhau cho ba điều khác nhau: "đã đổi", "chưa rõ đã đổi hay chưa", "đã đổi nhưng chưa rõ phiên". Đường kiểm tra là đăng nhập lại, nơi mật khẩu đúng tự chứng minh.
+- **Tương tự:** tên đã lưu mà đọc lại thất bại thì nói cả hai điều. Nút trong thông báo chỉ **đọc**, không gửi lại lệnh lưu.
+- **Hỏi:** "Bằng chứng nào mới đủ?" **Đáp:** "Một kết quả chỉ có thể xảy ra trong đúng một trường hợp."

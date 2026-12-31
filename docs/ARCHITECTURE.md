@@ -219,7 +219,7 @@ sends changes. It uses two standard functions of browsers: Web Locks (one lock f
 |---|---|---|
 | `GET /auth/me` | `refresh` | Alone |
 | Login, registration with login, logout, password reset, password change | `change` | Alone, until the `GET /auth/me` afterwards has ended |
-| Every other change | `send` | Shared with other `send`. With `changesUser` (the name) it asks `GET /auth/me` afterwards and tells the other tabs; the session stays |
+| Every other change | `send` | Shared with other `send`. With `changesUser` (the name) it asks `GET /auth/me` afterwards and tells the other tabs; the session stays. If that reading fails, the session is marked `isOutdated` until the next one |
 | Data of the user | `read` | None; `refresh` before and after if the token is not the known one |
 
 ```mermaid

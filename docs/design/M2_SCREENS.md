@@ -94,7 +94,8 @@ uses the values of the accepted [design tokens](../DESIGN_SYSTEM.md). It is a dr
 | Flow | Each form saves alone. Success is shown inside its section. After a password change both fields are empty, this device stays logged in |
 | Errors | `CURRENT_PASSWORD_WRONG` at its field; `RATE_LIMITED` |
 | Email | Read-only field with a reason, reachable by screen readers |
-| After a password change | 204 alone proves no login: `GET /auth/me` follows. 200: success in the section. 401: login page with "Đã đổi mật khẩu". No answer: page "Không kết nối được" with the same message and nothing private. No answer to the change itself: "Chưa rõ mật khẩu đã được đổi hay chưa", never a repetition |
+| After a password change | 204 alone proves no login: `GET /auth/me` follows. 200: success in the section. 401: login page with "Đã đổi mật khẩu". No answer: page "Không kết nối được" with the same message and nothing private. No answer to the change itself: "Chưa rõ mật khẩu đã được đổi hay chưa", never a repetition The text advises to look at the login, to log in again or to use "Quên mật khẩu?", never to send again. |
+| New name saved, but `GET /auth/me` fails | Warning "Đã lưu tên hiển thị" with "phần đầu trang vẫn hiện tên cũ" and the button "Cập nhật phần đầu trang", which only reads (**Accepted**, owner, 2026-12-31) |
 
 ## SF-12 Addresses `/account/addresses`, `/new`, `/:id/edit`
 

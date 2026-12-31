@@ -107,7 +107,8 @@ export function PasswordChangeNotice({ result }: { result: PasswordChange }) {
     </Alert>
   ) : (
     <Alert tone="warning" title="Chưa rõ mật khẩu đã được đổi hay chưa" keepFocus>
-      Khi đăng nhập, hãy thử mật khẩu mới trước, rồi tới mật khẩu cũ.
+      Khi đăng nhập, hãy thử mật khẩu mới trước, rồi tới mật khẩu cũ. Nếu không vào được, hãy dùng
+      “Quên mật khẩu?”.
     </Alert>
   );
 }

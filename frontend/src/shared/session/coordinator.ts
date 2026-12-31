@@ -158,7 +158,12 @@ export class SessionCoordinator {
     } finally {
       // The shared lock is free again. The answer itself is not used, because it may be older than what another tab has done.
       if (progress.mayHaveChanged) {
-        await this.refresh();
+        try {
+          await this.reload();
+        } catch {
+          const known = this.present;
+          if (known?.status === 'authenticated') this.show({ ...known, isOutdated: true });
+        }
         this.channel?.postMessage('changed');
       }
     }

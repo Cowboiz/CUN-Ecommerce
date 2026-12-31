@@ -943,7 +943,7 @@ Found by the tests of M2-09:
 | Storing failed and was noticed: cookies removed | 204, 401 | Login page: "Đã đổi mật khẩu" | `account.test.tsx`, `coordinator.test.ts`; backend: `PasswordChangeTests` |
 | Storing failed and Spring Session ignored it: cookie of an empty session | 204, 401 | The same. The client cannot and need not tell the two apart | As above |
 | Not known | 204, then 500 or nothing | "Không kết nối được" with "Đã đổi mật khẩu", nothing private, a button to check again | `account.test.tsx`, `coordinator.test.ts` |
-| Not known whether changed | No answer to the change | "Chưa rõ mật khẩu đã được đổi hay chưa"; never repeated | As above |
+| Not known whether changed | No answer to the change | "Chưa rõ mật khẩu đã được đổi hay chưa"; advice to look at the login, log in again or use "Quên mật khẩu?"; never repeated, and no advice to repeat | As above |
 
 **P3-B, one after the other for all tabs.** `accounts.spec.ts` plays these with real tabs. It has passed with the real backend and with the model.
 
@@ -957,6 +957,27 @@ Found by the tests of M2-09:
 | New session of the same account | Data is read again; a form that is being typed stays (the form: `account.test.tsx`) | 6 |
 | New name | Other tabs show it; the session stays | 7 |
 | Password change | A login in another browser ends | 8 |
+| A change waits while another tab gets a new session of the same account | It is not sent, and the typed text stays. The next click is sent once | 9 |
+| Logout and login of B while a change of A waits for its answer | The logout waits. Neither the result nor the data of A is ever on a page of B | 10 |
+
+**Corrections of the review (M2-09.1).** Each was first reproduced on `b7ade5a`:
+
+| Finding | Before | Now |
+|---|---|---|
+| Password change without an answer | The text advised to repeat, and concluded from a refused present password that the new one was valid. A wrong entry is refused in the same way | Neutral text. The tests read all of it, also after `CURRENT_PASSWORD_WRONG` |
+| Step 4 looked for a typed value with `getByText` | A value in a field is no text content: with a form that stayed for the next account, the journey was still green | The field must have left the document. Text **and** values are read |
+| Test of a late answer | The answer was let go before the list of B was there, which then wrote over it and hid the mistake | Let go afterwards; every state of the page and the whole cache are examined |
+| `GET /auth/me` fails after a new name was saved | "Đã lưu tên hiển thị" beside the old name in the header | The alert says that the name is saved and the header is behind. Its button only reads. **Accepted**, owner, 2026-12-31 |
+
+The journey with steps 9 and 10 has passed in Edge against nginx, the backend and PostgreSQL (`scripts/test-stack.ps1`, 73 checks). Four more deliberate faults are found by unit tests and by the journey.
+
+What the evidence does and does not show:
+
+| Shown | By |
+|---|---|
+| Nothing of A in text, fields or cache after a late answer, a late result or a change of the account | `account.test.tsx`: after every change of the document, and the cache at the end |
+| Nothing of A on a page of B in steps 3, 4 and 10 | `accounts.spec.ts`: after every change of the document and before every frame |
+| **Not shown:** the memory of the browser, its screen between two looks, other browsers and screen readers. The cache is examined only without a real browser, because the product has no hook for tests | — |
 
 Decided while building, **Accepted** by the owner on 2026-12-31:
 

@@ -85,6 +85,38 @@ const stored = () =>
     window.history.state,
   ]);
 
+/** Text and typed values: what is in a field is no text of the page. */
+const shown = () =>
+  [
+    document.body.textContent,
+    ...Array.from(document.querySelectorAll('input'), ({ value }) => value),
+  ].join('\n');
+
+/** Everything in the memory of the queries, also of queries that no page uses. */
+const cached = ({ queryClient }: ReturnType<typeof renderApp>) =>
+  JSON.stringify(
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .map(({ queryKey, state }) => [queryKey, state.data]),
+  );
+
+/** Looks at the page after every change of it, because a wrong state may be gone again at the end. */
+function recordStates(isWrong: () => boolean) {
+  const wrong: string[] = [];
+  const observer = new MutationObserver(() => {
+    if (isWrong()) wrong.push(shown());
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return () => {
+    observer.disconnect();
+    return wrong;
+  };
+}
+
+const isLoggedIn = (name: string) =>
+  screen.queryByRole('button', { name: `Tài khoản: ${name}` }) !== null;
+
 describe('profile', () => {
   const open_ = () => open('/account/profile', 'Hồ sơ');
 
@@ -106,6 +138,60 @@ describe('profile', () => {
     await waitFor(() => {
       expect(other.present).toMatchObject({ user: { displayName: 'An Nhiên' } });
     });
+  });
+
+  it.each([
+    ['fails', () => problem(500, 'INTERNAL_ERROR')],
+    [
+      'gets no answer',
+      () => {
+        throw new LostAnswer();
+      },
+    ],
+  ])('says that the header is behind when GET /auth/me %s after the change', async (_, step) => {
+    const { user } = await open_();
+    // The other tab would ask too and take the prepared answer.
+    other.close();
+    backend.beforeNext(AUTH_ME, step);
+    await retype(user, 'Tên hiển thị', 'An Nhiên');
+    await user.click(button('Lưu'));
+
+    const text = await screen.findByText('Đã lưu tên hiển thị');
+    const alert = text.closest('[role]');
+    expect(button('Tài khoản: An')).toBeVisible();
+    expect(alert).toHaveTextContent(/phần đầu trang vẫn hiện tên cũ/);
+    expect(backend.accounts.get(AN)?.user.displayName).toBe('An Nhiên');
+
+    await user.click(button('Cập nhật phần đầu trang'));
+    expect(await screen.findByRole('button', { name: 'Tài khoản: An Nhiên' })).toBeVisible();
+    expect(screen.getByRole('status')).toHaveTextContent(/^Đã lưu tên hiển thị$/);
+    expect(screen.getByRole('status')).toHaveFocus();
+    // Only reading was repeated.
+    expect(sent('PATCH')).toHaveLength(1);
+  });
+
+  it('says it again when the header is still behind, and stops by itself when it is not', async () => {
+    const { user, coordinator } = await open_();
+    other.close();
+    backend.beforeNext(AUTH_ME, () => problem(500, 'INTERNAL_ERROR'));
+    await retype(user, 'Tên hiển thị', 'An Nhiên');
+    await user.click(button('Lưu'));
+    await screen.findByText(/vẫn hiện tên cũ/);
+
+    backend.beforeNext(AUTH_ME, () => problem(500, 'INTERNAL_ERROR'));
+    await user.click(button('Cập nhật phần đầu trang'));
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveFocus();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(/vẫn hiện tên cũ/);
+
+    await user.click(field('Tên hiển thị'));
+    await act(() => coordinator.refresh());
+    await waitFor(() => {
+      expect(screen.queryByText(/vẫn hiện tên cũ/)).not.toBeInTheDocument();
+    });
+    expect(field('Tên hiển thị')).toHaveFocus();
+    expect(sent('PATCH')).toHaveLength(1);
   });
 
   it('follows a new name from another tab, but not over what is being typed', async () => {
@@ -234,9 +320,26 @@ describe('password', () => {
 
     await submit(user);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/Chưa rõ mật khẩu đã được đổi/);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Chưa rõ mật khẩu đã được đổi/);
+    // What helps: looking at the login, then logging in again or the way for forgotten passwords.
+    expect(alert).toHaveTextContent(/Đừng gửi lại/);
+    expect(alert).toHaveTextContent(/đăng xuất rồi đăng nhập lại/);
+    expect(alert).toHaveTextContent(/Quên mật khẩu/);
+    // What is not true or not wanted: a conclusion from a refused password, and sending again.
+    expect(alert).not.toHaveTextContent(/đã có hiệu lực|có thể thử lại|bị báo sai/);
     expect(screen.queryByText('Đã đổi mật khẩu')).not.toBeInTheDocument();
     expect(sent('PUT')).toHaveLength(1);
+
+    // The person sends again all the same, and the present password is refused. That says nothing about the first try.
+    backend.beforeNext(PASSWORD_PATH, () => problem(400, 'CURRENT_PASSWORD_WRONG'));
+    await user.click(button('Đổi mật khẩu'));
+    await waitFor(() => {
+      expect(field('Mật khẩu hiện tại')).toHaveAccessibleDescription(
+        'Mật khẩu hiện tại không đúng.',
+      );
+    });
+    expect(document.body).not.toHaveTextContent(/hiệu lực|Đã đổi mật khẩu/);
   });
 
   it('is unclear after a timeout that has cost the login too', async () => {
@@ -248,7 +351,10 @@ describe('password', () => {
     await submit(user);
 
     await heading('Đăng nhập');
-    expect(screen.getByRole('alert')).toHaveTextContent('Chưa rõ mật khẩu đã được đổi hay chưa');
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Chưa rõ mật khẩu đã được đổi hay chưa');
+    expect(alert).toHaveTextContent(/mật khẩu mới trước, rồi tới mật khẩu cũ.*Quên mật khẩu/);
+    expect(document.body).not.toHaveTextContent('Đã đổi mật khẩu');
     expect(sent('PUT')).toHaveLength(1);
   });
 
@@ -676,32 +782,29 @@ describe('when the session changes while a page is open', () => {
   it('the list belongs to the new account and shows nothing of the old one', async () => {
     backend.addAddress(AN, { street: 'Nhà An' });
     backend.addAddress(BINH, { street: 'Nhà Bình' });
-    const { queryClient } = await open(LIST, 'Địa chỉ');
+    const app = await open(LIST, 'Địa chỉ');
     await screen.findByText('Nhà An');
     // The answer of the old session arrives after the login as somebody else.
     const slow = gate();
     backend.afterNext(ADDRESSES, slow.step);
-    const late = queryClient.refetchQueries({ queryKey: ['account'] });
+    const late = app.queryClient.refetchQueries({ queryKey: ['account'] });
     await slow.arrived;
 
     await act(async () => {
       await elsewhere.logOut();
       await elsewhere.logIn(BINH);
     });
+    // Only when the list of Bình is there: otherwise it would write over what came late, and hide the mistake.
+    expect(await screen.findByText('Nhà Bình')).toBeVisible();
+    const mixed = recordStates(() => shown().includes('Nhà An'));
     slow.open();
     await act(() => late);
-
-    expect(await screen.findByText('Nhà Bình')).toBeVisible();
     await settle();
-    expect(document.body).not.toHaveTextContent('Nhà An');
-    expect(
-      JSON.stringify(
-        queryClient
-          .getQueryCache()
-          .getAll()
-          .map((it) => it.state.data),
-      ),
-    ).not.toContain('Nhà An');
+    expect(mixed()).toEqual([]);
+    expect(shown()).toContain('Nhà Bình');
+    expect(shown()).not.toContain('Nhà An');
+    expect(cached(app)).toContain('Nhà Bình');
+    expect(cached(app)).not.toContain('Nhà An');
   });
 
   it('the list that is read again leaves the focus where it is', async () => {
@@ -765,14 +868,7 @@ describe('when the session changes while a page is open', () => {
       expect(button('Tài khoản: An')).toBeVisible();
 
       // Every state that was drawn, not only the last one.
-      const mixed: string[] = [];
-      const observer = new MutationObserver(() => {
-        const text = document.body.textContent;
-        if (text.includes('Nhà Bình') && screen.queryByRole('button', { name: 'Tài khoản: An' })) {
-          mixed.push(text);
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      const mixed = recordStates(() => isLoggedIn('An') && shown().includes('Nhà Bình'));
       const nav = screen.getByRole('navigation', { name: 'Tài khoản' });
       await user.click(within(nav).getByRole('link', { name: 'Địa chỉ' }));
 
@@ -782,8 +878,7 @@ describe('when the session changes while a page is open', () => {
       } else {
         await heading('Đăng nhập');
       }
-      observer.disconnect();
-      expect(mixed).toEqual([]);
+      expect(mixed()).toEqual([]);
     },
   );
 
@@ -828,6 +923,110 @@ describe('when the session changes while a page is open', () => {
 
     expect(sent('POST', ADDRESSES)).toEqual([]);
     expect(backend.addressesOf(BINH)).toEqual([]);
+  });
+
+  it('a form of An goes with everything in it when the tab learns at once that Bình is there', async () => {
+    const { id } = backend.addAddress(AN, { street: 'Nhà An' });
+    backend.addAddress(BINH, { street: 'Nhà Bình' });
+    const app = await open(`${LIST}/${id}/edit`, 'Sửa địa chỉ');
+    await screen.findByLabelText('Người nhận');
+    await retype(app.user, 'Người nhận', 'Bí mật của An');
+    const input = field('Người nhận');
+    expect(shown()).toContain('Bí mật của An');
+    // No page of the login in between, which would remove the form in any case.
+    app.coordinator.close();
+    await elsewhere.logOut();
+    await elsewhere.logIn(BINH);
+    await act(() => app.coordinator.refresh());
+
+    await waitFor(() => {
+      expect(input.isConnected).toBe(false);
+    });
+    expect(await screen.findByText('Nhà Bình')).toBeVisible();
+    expect(shown()).not.toMatch(/Bí mật của An|Nhà An/);
+    expect(cached(app)).toContain('Nhà Bình');
+    expect(cached(app)).not.toMatch(/Bí mật của An|Nhà An/);
+  });
+
+  it('the result of a change by An is not told to Bình, who has waited for it', async () => {
+    const app = await open(`${LIST}/new`, 'Thêm địa chỉ');
+    await screen.findByLabelText('Người nhận');
+    for (const label of [
+      'Người nhận',
+      'Tỉnh / Thành phố',
+      'Xã / Phường / Đặc khu',
+      'Số nhà, đường, thôn',
+    ]) {
+      await app.user.type(field(label), 'Bí mật của An');
+    }
+    await app.user.type(field('Số điện thoại'), '0912345678');
+    await other.refresh();
+    const slow = gate();
+    backend.afterNext(ADDRESSES, slow.step);
+    await app.user.click(button('Lưu địa chỉ'));
+    await slow.arrived;
+    const change = elsewhere.logOut().then(() => elsewhere.logIn(BINH));
+    await settle();
+    // The logout waits for the answer to the change.
+    expect(sent('POST', '/api/v1/auth/logout')).toEqual([]);
+
+    const mixed = recordStates(
+      () => isLoggedIn('Bình') && /Bí mật của An|Đã lưu địa chỉ/.test(shown()),
+    );
+    slow.open();
+    await act(() => change);
+
+    expect(await screen.findByRole('button', { name: 'Tài khoản: Bình' })).toBeVisible();
+    expect(await screen.findByText('Chưa có địa chỉ nào')).toBeVisible();
+    await settle();
+    expect(mixed()).toEqual([]);
+    expect(cached(app)).not.toContain('Bí mật của An');
+    expect(backend.addressesOf(AN)).toHaveLength(1);
+  });
+
+  it('a change that was waiting is not sent in a new session of the same account, but the next click is', async () => {
+    const { id } = backend.addAddress(AN);
+    const { user } = await open(`${LIST}/${id}/edit`, 'Sửa địa chỉ');
+    await screen.findByLabelText('Người nhận');
+    await retype(user, 'Người nhận', 'Gõ dở');
+    const slow = gate();
+    backend.beforeNext(PASSWORD_PATH, async () => {
+      await slow.step();
+      return undefined;
+    });
+    const changing = elsewhere.changePassword();
+    await slow.arrived;
+    await user.click(button('Lưu địa chỉ'));
+    await settle();
+    slow.open();
+    await act(() => changing);
+
+    expect(await screen.findByText('Phiên đăng nhập đã thay đổi')).toBeVisible();
+    await settle();
+    expect(sent('PUT', ADDRESSES)).toEqual([]);
+    expect(field('Người nhận')).toHaveValue('Gõ dở');
+
+    await user.click(button('Lưu địa chỉ'));
+    await heading('Địa chỉ');
+    expect(sent('PUT', ADDRESSES)).toHaveLength(1);
+  });
+
+  it('a late answer of the check before saving belongs to the session before, and nothing is sent', async () => {
+    const { id } = backend.addAddress(AN);
+    const { user } = await open(`${LIST}/${id}/edit`, 'Sửa địa chỉ');
+    await screen.findByLabelText('Người nhận');
+    await retype(user, 'Người nhận', 'Gõ dở');
+    const slow = gate();
+    backend.afterNext(ADDRESSES, slow.step);
+    await user.click(button('Lưu địa chỉ'));
+    await slow.arrived;
+    await act(() => elsewhere.changePassword());
+    slow.open();
+
+    expect(await screen.findByText('Phiên đăng nhập đã thay đổi')).toBeVisible();
+    await settle();
+    expect(sent('PUT', ADDRESSES)).toEqual([]);
+    expect(field('Người nhận')).toHaveValue('Gõ dở');
   });
 
   it('typing goes on after a new session of the same account, and saving works', async () => {
