@@ -1,13 +1,13 @@
 # M2 Completion Report
 
-**M2-10 is in review. M2 is not accepted until the owner says so.** Everything here was run on 2026-12-31 and 2027-01-01, on the owner's computer, unless it says CI.
+**M2-10 is in review. M2 is not accepted until the owner says so.** Everything here was run between 2026-12-31 and 2027-01-01 on the owner's computer, unless it says CI. The review of `5ece8ba` led to the corrections of M2-10.1, which are included.
 
 ## 1. Executive summary
 
 - Accounts, sessions, password recovery, addresses, roles and the audit trail meet FR-ID-01 to FR-ID-05. No fault of level P0 to P2 was found in this acceptance, and no production code was changed.
-- A new clone of `main` was built, tested and started with the documents alone.
+- A new clone of `main` was built, tested and started by following the documents. It used the JDK, Docker, the build cache and Windows of the same computer, other ports, and for the development mode a limit for the heap. It was **not** an empty computer (section 9).
 - The two cases that had no evidence now have it: the database stops during a session, and the application stops while its worker waits for a lock in the database.
-- One requirement is **not** complete: NFR-06 asks for basic metrics, and there is no endpoint for them. Section 20 lists the rest.
+- Two requirements are **PARTIAL**: NFR-06, because there is no endpoint for basic metrics, and NFR-04, because no screen reader was tried. Firefox and Safari are **NOT TESTED**. Section 20 lists the rest.
 
 ## 2. Baseline
 
@@ -77,7 +77,7 @@ So this proves that the **repository** is complete, not that the documents suffi
 | Development mode | `db` and `mail` in containers, `spring-boot:run` and `npm run dev` by hand: health 200 directly and through the page, and the account made in the complete system logs in. The first try was stopped at 1 GB of free memory; the second had a heap limit of 300 MB for each JVM, which the documents do not ask for |
 | Git | No file changed by any step |
 
-The documents had three outdated sentences (section 20, number 2). None of them stopped the start.
+Five documents described an earlier state (section 20, number 2). None of that stopped the start.
 
 ## 10. Complete system
 
@@ -97,9 +97,19 @@ Rows ID-05 to ID-07, ID-12, ID-13, ID-15, ID-22 to ID-29. The races run against 
 | 2 | 22.0 s | 500, 500, 500 | 503 | 0.8 s | 1.0 s |
 | 3 | 22.1 s | 500, 500, 500 | 503 | 2.7 s | 3.0 s |
 
+The same test in CI ([run 53003416135](https://github.com/Cowboiz/CUN-Ecommerce/actions/runs/53003416135), Linux):
+
+| Round | Away | Private API, three requests | Health | After the start: health | Private API |
+|---|---|---|---|---|---|
+| 1 | 10.5 s | 500, 500, 500 | 503 | 4.9 s | 4.9 s |
+| 2 | 0.4 s | 500, 500, 500 | 503 | 0.8 s | 0.8 s |
+| 3 | 0.4 s | 500, 500, 500 | 503 | 1.1 s | 0.8 s |
+
+"Away" contains the stop and all requests during the fault, so in CI those of rounds 2 and 3 failed almost at once. The time of a failed request depends on the environment.
+
 All answers were complete and in the error format, without details and without `Set-Cookie`. No 401: nobody is taken for a guest. Afterwards the **same** session gave the same account and addresses, and the hash over accounts, addresses and session rows was unchanged.
 
-**Why the time varies.** That test asks one request after another, so a request that already waits hides a system that is back. A second measurement on the clone started requests every 0.5 s, overlapping:
+**The time after the start varies.** That test asks one request after another. A second measurement, only on the owner's computer, started requests every 0.5 s, overlapping:
 
 | | Round 1 | Round 2 | Round 3 |
 |---|---|---|---|
@@ -107,11 +117,18 @@ All answers were complete and in the error format, without details and without `
 | First 200, health and private API | 3.6 s | 2.4 s | 2.4 s |
 | Requests that failed after the start | 0 | 0 | 0 |
 
-So the backend is back 2 to 3 s after PostgreSQL, and the larger numbers above belong to the way of asking. Each request during the fault took 7.0 s. The limit of the pool is 5 s (`connection-timeout`); **where the other 2 s and the delay of 2 to 3 s come from is not proven.** The log shows errors for the name `db`, which does not exist while its container is stopped, so the lookup of the name is a candidate. No setting was changed.
+In this measurement the backend was back 1.8 to 3.0 s after PostgreSQL, and each request during the fault took 7.0 s.
+
+**Hypotheses, not proven:**
+
+- The 8.2 s of round 1 can come from the way of asking: a request that already waits would hide a system that is back.
+- 5 of the 7 s are the limit of the pool (`connection-timeout`). The other 2 s, and the delay after the start, can come from looking up the name `db`, which does not exist while its container is stopped. The log shows errors for that name.
+
+No setting was changed.
 
 ## 13. Stop while a worker waits for a lock
 
-Real PostgreSQL. Another transaction holds the rows of the accounts. `pg_blocking_pids` names the two waiting statements before the stop begins. Six more requests wait in the line.
+Real PostgreSQL. Another transaction holds the rows of the accounts. `pg_blocking_pids` names the two waiting statements before the stop begins. Six more requests wait in the line. The times come from a copy of the test with a clock and a pause of 3 s added; that copy is not in the repository.
 
 | Measured, lock held beyond the stop | After |
 |---|---|
@@ -120,13 +137,17 @@ Real PostgreSQL. Another transaction holds the rows of the accounts. `pg_blockin
 | `close()` has returned; both threads are still alive | 5.03 s |
 | Both threads have ended, with an error for the closed connection | 5.04 s |
 | Both statements **still wait in PostgreSQL** | 8.04 s |
-| Lock released; no statement is left, nothing is stored | 8.06 s |
+| Lock released; no statement is left, no link is stored | 8.06 s |
 
 | | Lock released during the stop | Lock held beyond the stop |
 |---|---|---|
-| The two that wait | Link stored, then the email sent. Both links work | No link, no email |
+| The two that wait | Link stored, then the email sent. Both links work | No link, no email. **The request still counts** for the limit of the account |
 | The six in the line | Never begin; counted in the log | The same |
 | Next start | — | A new request brings a link that works |
+
+**What stays although no email was sent.** The worker counts the request for the account (RL-5c, 3 in 1 hour) in a statement of its own, which is committed **before** it waits for the lock. So a person whose link was lost at a stop has one try less in that hour. The limit per address (RL-5b) has counted all eight requests. This follows from the order in `ResetLinkWorker` and `AttemptCounter`; no test looks at the counter after a stop.
+
+**That the lock is still there** after the stop is asked from a second connection: `SELECT … FOR NO KEY UPDATE NOWAIT` is refused with SQLState `55P03`, and succeeds after the release.
 
 What this shows, one by one:
 
@@ -134,7 +155,7 @@ What this shows, one by one:
 - **5 seconds**: the time the application waits, not a promise that the worker has ended.
 - **End of the thread**: comes from the pool that closes its connection, in this measurement 20 ms later.
 - **Statement in PostgreSQL**: outlives the application until the lock is free, then is undone. There is no `lock_timeout`.
-- **Process**: with the packaged image the container ended after 5.6 s with exit code 143. Docker did not have to kill it (137, after 35 s). One statement was left in PostgreSQL then, too.
+- **Process**: with the packaged image the container ended after 5.6 s with exit code 143. In CI it took 5.2 s. Docker did not have to kill it (137, after 35 s). One statement was left in PostgreSQL then, too.
 
 ## 14. Privacy, audit and rights
 
@@ -179,7 +200,7 @@ Backend of the clone, bcrypt cost 12, limits unchanged. Requests came from a con
 | Workspaces | 21 | CI |
 | Complete system, and its failures | 73, 13 | **77** locally; both in CI |
 
-None failed or was skipped. One heavy suite at a time. Lowest free memory during a suite: 1.2 GB; lowest space on C: 6.9 GB. The guard at 1 GB stopped one run, the first try of the development mode.
+None failed or was skipped. One heavy suite at a time. Lowest free memory during a suite: 1.2 GB, during the measurements 1.1 GB; lowest space on C: 6.9 GB, 5.9 GB in M2-10.1. The guard at 1 GB stopped one run, the first try of the development mode.
 
 Deliberate faults, each in a copy, after the correct code had passed:
 
@@ -189,12 +210,14 @@ Deliberate faults, each in a copy, after the correct code had passed:
 | Application does not wait for its workers | The same, lock released |
 | The line is worked off during the stop | The same, lock released |
 | Session store hides a database error, so the person counts as a guest | `test-stack.ps1`: 401 in all three rounds |
+| The test itself releases the lock before it looks (M2-10.1) | `PasswordResetShutdownTests`: `55P03` expected, `00000` found. The older check `isHeld()` stayed green |
 
+In the run with the hidden database error **four** checks failed, but only one because of the fault: "somebody who is logged in gets a complete error". The other three, both journeys in the browser and the counter that depends on their registrations, failed because the copy had no `node_modules`. They prove nothing.
 Two first tries were no faults at all, because another part of the code did the same work, and stayed green. They were rewritten and are not counted.
 
 ## 17. Traceability
 
-States: PASS, FAIL, PARTIAL, NOT TESTED, DEFERRED, ACCEPTED LIMITATION. "CI" is the run of section 2, "clone" the run of section 9.
+States: PASS, FAIL, PARTIAL, NOT TESTED, DEFERRED, ACCEPTED LIMITATION. PASS covers the criterion only. A limit marked ACCEPTED LIMITATION is **not** part of it: that point is not shown, and the owner knows it. "CI" is the run of section 2, "clone" the run of section 9.
 
 | ID | Criterion | Test case | Evidence | State | Limit | Next |
 |---|---|---|---|---|---|---|
@@ -209,7 +232,7 @@ States: PASS, FAIL, PARTIAL, NOT TESTED, DEFERRED, ACCEPTED LIMITATION. "CI" is 
 | NFR-03 | Security baseline, ownership of each resource | Rows ID-02 to ID-30 | CI, clone | PASS | Resources of sellers do not exist yet | M3 |
 | NFR-04 | WCAG 2.2 AA | `pages.spec.ts`: axe, keyboard | CI, clone | PARTIAL | Axe is no certificate. Screen reader NOT TESTED | M8 |
 | NFR-05 | Usable from 360 px | `pages.spec.ts`: 1280 to 320 px | CI, clone | PASS | Firefox and Safari NOT TESTED | M8 |
-| NFR-06 | Structured logs with request ID, health, **basic metrics** | `JsonLogTests`, `RequestIdTests`, `test-stack.ps1` | CI, clone | PARTIAL | **No metrics endpoint exists.** Not accepted as fulfilled | Milestone chosen by the owner, M8 at the latest |
+| NFR-06 | Structured logs with request ID, health, **basic metrics** | `JsonLogTests`, `RequestIdTests`, `test-stack.ps1` | CI, clone | PARTIAL | **No metrics endpoint exists** | Own task before the load test of M8 |
 | NFR-08 | Module boundaries checked in each build | `ModuleArchitectureTests` | CI, clone | PASS | — | — |
 | NFR-09 | Vietnamese pages, codes without language | `auth.test.tsx`, `account.test.tsx`, `ApiErrorTests` | CI, clone | PASS | — | — |
 | ID-01 | Same email, 10 at once | `RegistrationTests` | CI, clone | PASS | — | — |
@@ -224,13 +247,13 @@ States: PASS, FAIL, PARTIAL, NOT TESTED, DEFERRED, ACCEPTED LIMITATION. "CI" is 
 | ID-10 | Command for the first admin | `FirstAdminCommandTests`, `CommandLineTests`, `CommandTests`, `test-stack.ps1` | CI, clone | PASS | — | — |
 | ID-11 | Reset for known, unknown, locked | `PasswordResetTests`; [time](#15-time-of-the-answers) | CI, clone, measurement | PASS | As FR-ID-05 | PG-4 |
 | ID-12, ID-13 | Link once; no session of the old password survives | `PasswordResetTests`, `PasswordResetRaceTests` | CI, clone | PASS | — | — |
-| ID-14 | Mail server down, slow; line full; stop while a worker waits for the database | `ResetLinkWorkerTests`, `ResetLinkWorkerShutdownTests`, `PasswordResetShutdownTests`, `test-stack.ps1` | CI, clone; the lock: M2-10 | PASS | A link that was not sent is lost; the person asks again | — |
+| ID-14 | Mail server down, slow; line full; stop while a worker waits for the database | `ResetLinkWorkerTests`, `ResetLinkWorkerShutdownTests`, `PasswordResetShutdownTests`, `test-stack.ps1` | CI, clone; the lock: M2-10 | PASS | A link that was not sent is lost, and counts for the limit; the person asks again | [Backlog](RISK_REGISTER.md#maintenance-backlog) |
 | ID-15 | Password change, two at once | `PasswordChangeTests` | CI, clone | PASS | — | — |
 | ID-16, ID-17 | Foreign address; default and 20 at most | `AddressTests` | CI, clone | PASS | — | — |
 | ID-18, ID-30 | Made-up secrets in no log, entry or wrong table | `M2_PRIVACY_VERIFICATION.md` lists all classes; `test-stack.ps1` | CI, clone | PASS | ACCEPTED LIMITATION: finds only the values that were sent, on the paths that ran | Each milestone |
 | ID-19 | Audit follows the transaction and cannot be changed | `AuditTests`, `AccountSchemaTests` | CI, clone | PASS | — | — |
 | ID-20 | Guard, return path, private data at the end | `auth.test.tsx`, `account.test.tsx`, `accounts.spec.ts` | CI, clone | PASS | ACCEPTED LIMITATION: cache is examined without a real browser | — |
-| ID-21 | Database stops and returns during a session | `test-stack.ps1`, three rounds | M2-10 | PASS | Answers during the fault take about 7 s | M8 |
+| ID-21 | Database stops and returns during a session | `test-stack.ps1`, three rounds | M2-10, CI | PASS | A failed request takes up to 7 s on the owner's computer, much less in CI | M8 |
 | ID-22 | Undone change keeps version and sessions | `SessionTests`, `PasswordChangeTests`, `PasswordResetTests` | CI, clone | PASS | — | — |
 | ID-23 | Removed role counts at the next request | `RoleTests` | CI, clone | PASS | Removed with SQL | M3, M7 |
 | ID-24 | Account cannot be read: error, never a guest | `SessionTests`, `test-stack.ps1` (ID-21) | CI, clone, M2-10 | PASS | — | — |
@@ -245,7 +268,7 @@ The names of the tests come from the evidence tables of [M2_PLAN.md](M2_PLAN.md#
 
 ## 18. Exceptions for vulnerabilities
 
-34, all from M1, none added or extended: 31 for the PostgreSQL image, 3 for libraries of the tests. **One ends on 2027-01-31**, the others on 2027-03-31. CI fails from that day, so the review must come before it.
+34, all from M1, none added or extended: 31 for the PostgreSQL image, 3 for libraries of the tests. **One, CVE-2026-124747, ends on 2027-01-31**, the others on 2027-03-31. Reviewed on 2027-01-01: all 34 are still needed. CI refuses an entry from 00:00 UTC **of** its end date. Evidence and the plan for January: [VULNERABILITY_EXCEPTIONS.md](VULNERABILITY_EXCEPTIONS.md#review).
 
 ## 19. Known limitations
 
@@ -254,18 +277,22 @@ The names of the tests come from the evidence tables of [M2_PLAN.md](M2_PLAN.md#
 | An address changed in two places at once: the last one wins | Accepted, 2026-12-31 |
 | The cache of the frontend is examined only without a real browser | Accepted, 2026-12-31 |
 | An account is locked with SQL in the tests; roles are proven with test endpoints | Until M7 and M3 |
-| A link that waits at a stop is lost | Accepted design; the person asks again |
+| A link that waits at a stop is lost | Accepted design; the person asks again. That the request still counts was found in M2-10.1 |
 | Addresses of email are not verified | PG-1 |
 
 ## 20. Findings, risk and debt
 
 | # | Level | Finding | State |
 |---|---|---|---|
-| 1 | P3 | NFR-06 asks for basic metrics, but no endpoint exists. The M1 report did not say so | Open, [backlog](RISK_REGISTER.md#maintenance-backlog) |
+| 1 | P3 | NFR-06 asks for basic metrics, but no endpoint exists. The M1 report did not say so | Open, task before the load test of M8 |
 | 2 | P3 | README, ROADMAP, API_CONTRACT and two more READMEs described an earlier state | Corrected in M2-10 |
-| 3 | P3 | While the database is away, each request with a session holds a thread for about 7 s. Many at once could use up all threads, and then health is late too. Not tried under load | Open for M8 |
+| 3 | P3 | While the database is away, each request with a session holds a thread, on the owner's computer for about 7 s. Many at once could use up all threads, and then health is late too. Not tried under load | Open for M8 |
 | 4 | P3 | While the database is away, health answers 503 without a cookie, as Docker asks, but 500 to a browser with a session, because the session is read first | Open; the state "not healthy" is right in both cases |
 | 5 | P3 | No `lock_timeout`: a statement can outlive the application until the lock is free | Open; decide with the lock order of M4 |
+| 6 | P3 | A link lost at a stop still counts for RL-5c | Open; decide together with 5 |
+| 7 | P3 | No screen reader, Firefox or Safari was tried | Open for M8 |
+
+State and plan of the open ones: [backlog](RISK_REGISTER.md#maintenance-backlog).
 
 ## 21. Rollback
 
@@ -275,7 +302,7 @@ M2-10 changes tests and documents only: revert the commit. For M2 itself, contai
 
 | Item | State |
 |---|---|
-| M2 accepted | Open |
+| M2 accepted | With the limits of section 23; closed after the last review and the merge |
 | OQ-11: wording of FR-CAT-09, FR-SEL-04, FR-ADM-05 | Open, owner |
 | OQ-17: review of the shop name and description | Open, owner |
 | ADR-0013: storage of attributes | **Proposed**, owner |
@@ -288,5 +315,5 @@ M2-10 changes tests and documents only: revert the commit. For M2 itself, contai
 
 | | |
 |---|---|
-| Recommendation | Accept M2 with NFR-06 (metrics) open and the limitations of section 19 |
-| Decision of the owner | **Open** |
+| Decision of the owner, 2027-01-01 | M2 is accepted with these open limits: NFR-06 PARTIAL, NFR-04 PARTIAL, Firefox and Safari NOT TESTED, and the open findings of section 20 |
+| State of M2-10 | **IN REVIEW** until the last independent review |

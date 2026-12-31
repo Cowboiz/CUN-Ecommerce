@@ -179,11 +179,11 @@ starts by validating their detailed design with the owner. Items below are addit
 | | |
 |---|---|
 | Objective | Evidence that the system meets its targets |
-| Requirements | NFR-01 to 05 and 09 verified |
+| Requirements | NFR-01 to 06 and 09 verified |
 | Scope | Load test, accessibility and security review, fixes |
-| Out of scope | New features |
+| Out of scope | New features, except the basic metrics that NFR-06 still misses |
 | Dependencies | M7 |
-| Tasks | Generate 10,000 products; load test; query tuning; OWASP Top 10 review; keyboard and screen reader pass |
+| Tasks | **First, as a task of its own:** basic metrics (NFR-06), design and access approved by the owner, not reachable from the Internet. Then: generate 10,000 products; load test, also with the database stopped; query tuning; OWASP Top 10 review; keyboard and screen reader pass; Firefox and Safari |
 | Deliverables | Reports with measured numbers, including misses |
 | Acceptance | Targets met, or gap documented and accepted by the owner |
 | Testing | Full regression |

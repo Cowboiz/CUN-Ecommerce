@@ -3050,6 +3050,7 @@ Kết quả và số đo: [M2_COMPLETION_REPORT.md](M2_COMPLETION_REPORT.md). M�
 - **Là gì:** cố tình làm hỏng code để xem test có đỏ không.
 - **Cơ chế:** chạy bản đúng trước (đối chứng xanh), rồi từng bản lỗi. Lỗi mà test vẫn xanh là lỗ hổng của **test**.
 - **Trong CUN:** script hệ thống có một script thứ hai chuyên kiểm tra nó.
+- **Bẫy:** một lần thử có bốn check đỏ, nhưng ba check đỏ vì bản sao thiếu `node_modules`. Chỉ được tính check đỏ **vì lỗi đã cài**.
 - **Đánh đổi:** chỉ chứng minh cho những lỗi mình nghĩ ra.
 - **Hỏi:** "Vì sao cần đối chứng?" **Đáp:** "Nếu bản đúng cũng đỏ thì màu đỏ của bản lỗi không nói gì."
 
@@ -3065,14 +3066,14 @@ Kết quả và số đo: [M2_COMPLETION_REPORT.md](M2_COMPLETION_REPORT.md). M�
 
 - **Là gì:** pool giữ sẵn kết nối. Database tắt thì các kết nối đó chết mà pool chưa biết.
 - **Cơ chế:** HikariCP kiểm tra kết nối khi lấy ra, bỏ cái chết và mở cái mới, chờ tối đa `connection-timeout` (CUN: 5 giây) rồi báo lỗi.
-- **Trong CUN:** PostgreSQL nhận kết nối lại sau 0,6 giây, backend trả lời được sau 2,4–3,6 giây, và không request nào sau đó bị lỗi. Script hỏi **lần lượt** lại đo ra tới 8 giây, vì request đang chờ che mất lúc hệ thống đã sống lại: cách đo cũng tạo ra con số.
+- **Trong CUN:** trên máy phát triển, PostgreSQL nhận kết nối lại sau 0,6 giây và backend trả lời sau 2,4–3,6 giây khi hỏi chồng nhau. Script hỏi **lần lượt** đo ra tới 8,2 giây; CI đo ra 0,8–4,9 giây. **Giả thuyết**, chưa chứng minh: request đang chờ che mất lúc hệ thống đã sống lại. Cùng một code mà ba con số, nên luôn ghi kèm môi trường và cách đo.
 - **Đánh đổi:** timeout dài thì ít lỗi giả nhưng request treo lâu và chiếm thread. Ngắn thì báo lỗi nhanh.
 - **Hỏi:** "Hồi phục chậm thì tăng timeout nhé?" **Đáp:** "Đo trước đã: chậm vì database khởi động, vì pool hay vì cách đo? Đổi số khi chưa biết nguyên nhân chỉ làm đẹp kết quả."
 
 ### 35.9 Graceful shutdown
 
 - **Là gì:** ngừng nhận việc mới, làm nốt việc đang làm trong một thời hạn, rồi mới tắt.
-- **Trong CUN:** Docker gửi SIGTERM và chờ tối đa 35 giây. Web server xong trước, rồi worker gửi link được chờ 5 giây, sau đó mới đóng pool. Yêu cầu còn trong hàng bị bỏ và được đếm vào log.
+- **Trong CUN:** Docker gửi SIGTERM và chờ tối đa 35 giây. Web server xong trước, rồi worker gửi link được chờ 5 giây, sau đó mới đóng pool. Yêu cầu còn trong hàng bị bỏ và được đếm vào log. Container dừng sau 5,6 giây trên máy phát triển, 5,2 giây trong CI.
 - **Đánh đổi:** link chưa gửi thì mất, người dùng phải xin lại. Muốn không mất thì phải lưu hàng đợi vào database.
 - **Hỏi:** "Hết 5 giây thì worker đã dừng?" **Đáp:** "Không. Hết 5 giây nghĩa là **ứng dụng thôi chờ**. Thread có thể vẫn chạy."
 
@@ -3090,12 +3091,14 @@ Kết quả và số đo: [M2_COMPLETION_REPORT.md](M2_COMPLETION_REPORT.md). M�
 - **Cơ chế:** có ba bên: thread Java, kết nối mạng, và tiến trình PostgreSQL. Cắt kết nối làm thread Java hết chờ ngay, nhưng tiến trình PostgreSQL đang chờ khoá có thể chưa biết.
 - **Trong CUN:** khi khoá bị giữ mãi, pool đóng ở giây 5,02, thread Java kết thúc ở giây 5,04, còn câu lệnh trong PostgreSQL **vẫn chờ** ở giây 8. Khoá nhả thì nó bị huỷ, không ghi gì. Đó là ba thời điểm khác nhau.
 - **Đánh đổi:** `lock_timeout` giới hạn được thời gian chờ, nhưng thêm một loại lỗi phải xử lý. CUN chưa đặt.
+- **Lỗi đã gặp:** test hỏi `connection.isValid()` rồi kết luận khoá còn đó. Kết nối sống không có nghĩa là khoá còn: khi cố tình nhả khoá sớm, test vẫn xanh. Cách đúng là hỏi từ một kết nối **khác** bằng `FOR NO KEY UPDATE NOWAIT`: còn khoá thì bị từ chối ngay với SQLState `55P03`, không phải chờ.
 - **Hỏi:** "Làm sao biết chắc nó đang chờ khoá?" **Đáp:** "Hỏi PostgreSQL bằng `pg_blocking_pids`. `sleep` hai giây chỉ là đoán."
 
 ### 35.12 Transaction consistency khi tiến trình dừng
 
 - **Là gì:** hoặc mọi thay đổi, hoặc không có gì.
 - **Trong CUN:** link được ghi và commit **trước**, email gửi **sau**. Dừng trước commit: không link, không email. Dừng giữa commit và email: có link không ai nhận, vô hại và tự hết hạn. Đảo thứ tự thì email có thể chứa link không tồn tại.
+- **Đừng nói "không ghi gì cả":** lượt xin link được đếm và commit **trước** khi chờ khoá, nên người dùng mất 1 trong 3 lượt của giờ đó dù không có email. Phải xét từng transaction, không chỉ transaction chính.
 - **Đánh đổi:** chấp nhận "có thể không gửi", không chấp nhận "gửi thứ sai".
 - **Hỏi:** "Sao không gửi email trong transaction?" **Đáp:** "Email không rollback được, và mail server chậm sẽ giữ khoá."
 

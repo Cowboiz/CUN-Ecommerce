@@ -34,6 +34,10 @@ class PasswordResetShutdownTests extends PasswordResetTestBase {
 
     private static final int REQUESTS = 8;
 
+    private static final String SUCCESS = "00000";
+    /** SQLState of PostgreSQL for a refused NOWAIT. */
+    private static final String LOCK_NOT_AVAILABLE = "55P03";
+
     private Set<Thread> before;
     private ConfigurableApplicationContext application;
 
@@ -140,8 +144,11 @@ class PasswordResetShutdownTests extends PasswordResetTestBase {
             assertThat(pool.isClosed()).isTrue();
             assertThat(lock.isHeld()).isTrue();
             assertEnd(workers);
+            assertThat(lock.stateForOthers()).as("the rows are still locked").isEqualTo(LOCK_NOT_AVAILABLE);
             lock.release();
             await("PostgreSQL has ended both statements", () -> lock.waiting().isEmpty());
+            // Not at once: a statement that has waited gets the lock for a moment, until PostgreSQL ends it.
+            await("the rows are free", () -> lock.stateForOthers().equals(SUCCESS));
         }
         assertThat(openLinks()).isZero();
         assertThat(MAIL.connections()).isZero();
@@ -189,6 +196,24 @@ class PasswordResetShutdownTests extends PasswordResetTestBase {
                     process);
         }
 
+        /** What somebody else gets who wants the same rows, on another connection. Never waits, and keeps no lock. */
+        String stateForOthers() {
+            try (var other = owner.getDataSource().getConnection()) {
+                other.setAutoCommit(false);
+                try (var statement = other.createStatement()) {
+                    statement.execute("SELECT id FROM user_account FOR NO KEY UPDATE NOWAIT");
+                    return SUCCESS;
+                } catch (SQLException refused) {
+                    return refused.getSQLState();
+                } finally {
+                    other.rollback();
+                }
+            } catch (SQLException broken) {
+                throw new IllegalStateException("No answer about the lock", broken);
+            }
+        }
+
+        /** Only that the connection and its transaction are there. {@link #stateForOthers} asks for the lock. */
         boolean isHeld() throws SQLException {
             return connection.isValid(1) && !connection.getAutoCommit();
         }

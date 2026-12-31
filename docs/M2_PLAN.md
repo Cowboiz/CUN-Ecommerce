@@ -989,4 +989,4 @@ Decided while building, **Accepted** by the owner on 2026-12-31:
 
 ### M2-10 evidence
 
-**M2-10 is in review.** Results, measurements and open items are in the [completion report](M2_COMPLETION_REPORT.md). ID-21 and the stop while a worker waits for a lock, which M2-05.1 left open, now have tests. Neither needed a change of the application.
+**M2-10 is in review.** Results, measurements and open items are in the [completion report](M2_COMPLETION_REPORT.md). ID-21 and the stop while a worker waits for a lock, which M2-05.1 left open, now have tests. Neither needed a change of the application. A request for a link that is lost at a stop still counts for RL-5c, because the count is committed before the worker waits for the lock.
