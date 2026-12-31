@@ -2786,7 +2786,7 @@ Code: [coordinator.ts](../frontend/src/shared/session/coordinator.ts), [features
 ### 33.1 Input controlled và uncontrolled, React Hook Form
 
 - **Là gì:** controlled thì React giữ giá trị và vẽ lại mỗi phím. Uncontrolled thì DOM giữ, code chỉ đọc khi cần.
-- **Trong CUN:** React Hook Form dùng uncontrolled: gõ email không vẽ lại cả form. `field()` trong [form.ts](../frontend/src/features/auth/lib/form.ts) nối ô với luật "rời ô mới báo lỗi, đang sai thì báo theo từng phím".
+- **Trong CUN:** React Hook Form dùng uncontrolled: gõ email không vẽ lại cả form. `field()` trong [form.ts](../frontend/src/shared/lib/form.ts) nối ô với luật "rời ô mới báo lỗi, đang sai thì báo theo từng phím".
 - **Đánh đổi:** muốn hiện giá trị ở nơi khác phải theo dõi riêng (`watch`).
 - **Hỏi:** "Sao không dùng `useState` cho từng ô?" **Đáp:** "Được với một ô. Với nhiều ô thì phải tự viết trạng thái lỗi, focus ô sai đầu tiên, trạng thái đang gửi."
 
@@ -2885,3 +2885,97 @@ Code: [coordinator.ts](../frontend/src/shared/session/coordinator.ts), [features
 
 - Mã `CSRF_TOKEN_INVALID` với 403 nghĩa là "chưa làm gì, gửi lại được". Cùng mã đó với 500 thì không chứng minh điều gì, và gửi lại có thể làm việc hai lần.
 - **Trong CUN:** bảng `STATUS_OF` ghi status duy nhất của từng mã mà frontend dựa vào. Sai cặp thì coi như trả lời hỏng. `hasCode()` chỉ nhận mã có trong bảng, nên quên khai báo là TypeScript báo lỗi.
+
+## 34. Màn hình tài khoản và địa chỉ (M2-09)
+
+Code: [features/account](../frontend/src/features/account), [account.tsx](../frontend/src/shared/session/account.tsx), [accounts.spec.ts](../frontend/browser/accounts.spec.ts). Kết quả kiểm thử: [M2_PLAN.md](M2_PLAN.md#m2-09-evidence). Zod, React Hook Form và Unicode đã có ở mục 33; đây chỉ là phần mới.
+
+### 34.1 Protected route và nested layout
+
+- **Là gì:** route cha vẽ khung chung (header, menu), `<Outlet>` là chỗ cho trang con. Guard là một route cha quyết định có vẽ con hay không.
+- **Cơ chế:** đổi từ Hồ sơ sang Địa chỉ thì chỉ phần trong `Outlet` thay, menu giữ nguyên trạng thái.
+- **Trong CUN:** `AccountLayout` → `RequireLogin` → trang. Phần bên trong có `key` là ID tài khoản: đổi tài khoản thì React bỏ hết và vẽ mới, nên chữ An đang gõ không thể còn lại trước mắt Bình.
+- **Đánh đổi:** một guard cho mọi trang thì không quên được, nhưng trang nào cần luật khác phải nằm ngoài.
+- **Hỏi:** "Guard có bảo vệ dữ liệu không?" **Đáp:** "Không. Ai cũng gọi được API bằng curl. Guard để tiện, backend mới quyết định."
+
+### 34.2 Form state và dữ liệu server thay đổi bên dưới
+
+- **Là gì:** form giữ bản nháp, cache giữ bản của server. Hai thứ có thể lệch nhau.
+- **Trong CUN:** trang Sửa giữ `original` lúc mở trong RAM. Tab khác đổi tên thì ô tên chỉ cập nhật khi người dùng **chưa gõ gì**.
+- **Lý do:** ghi đè chữ đang gõ là lỗi khó chịu nhất của form. Bỏ qua thay đổi của server là lỗi mất dữ liệu.
+- **Đánh đổi:** phải quyết định cho từng form, không có mặc định đúng cho mọi nơi.
+- **Hỏi:** "Sao không cho form đọc thẳng từ cache?" **Đáp:** "Mỗi lần tải lại sẽ xoá chữ đang gõ."
+
+### 34.3 React Hook Form và Zod với luật có sẵn ở server
+
+- **Cơ chế:** Zod trả danh sách lỗi theo tên trường; `setError` đưa lỗi của server vào đúng ô đó, nên cả hai loại lỗi hiện giống nhau.
+- **Trong CUN:** `CURRENT_PASSWORD_WRONG` hiện tại ô mật khẩu hiện tại. Mật khẩu hiện tại chỉ kiểm tra "có nhập" và 72 byte, **không** kiểm tra 15 ký tự: mật khẩu cũ có thể ngắn hơn luật mới.
+- **Đánh đổi:** luật viết hai lần, nên phải có test ở biên cho cả hai phía.
+- **Hỏi:** "Kiểm tra bất đồng bộ của form gây rủi ro gì?" **Đáp:** "Giữa lúc bấm và lúc gửi có một khoảng hở, phiên có thể đổi. Xem 34.6."
+
+### 34.4 Unicode trong địa chỉ và số điện thoại
+
+- **Trong CUN:** tên người nhận tối đa 100 **code point**, như PostgreSQL đếm, nên emoji là 1. Số điện thoại bỏ khoảng trắng Unicode và dấu chấm, đổi `+84` thành `0`. Chữ số Ả Rập bị từ chối: `\d` của JavaScript chỉ là 0–9.
+- **Đánh đổi:** chuẩn hoá ở client để xem trước, nhưng bản của server mới là bản lưu.
+- **Hỏi:** "`maxLength` của HTML có đủ không?" **Đáp:** "Không. Nó đếm UTF-16 và cắt chữ khi dán mà không báo."
+
+### 34.5 Query key và cache invalidation
+
+- **Là gì:** key là danh tính của dữ liệu trong cache. Invalidate là "cũ rồi, đọc lại". Remove là "không được phép còn".
+- **Lỗi đã gặp:** khi phiên đổi, CUN xoá cache, nhưng trang đang mở không tự đọc lại, vì với nó key vẫn như cũ. Cách sửa: key có thêm **số của phiên**. Phiên mới thì key mới, nên trang đọc lại; câu trả lời muộn ghi vào key cũ, nơi không ai nhìn.
+- **Đánh đổi:** đọc lại nhiều hơn mức tối thiểu.
+- **Hỏi:** "Thiếu ID người dùng trong key thì sao?" **Đáp:** "Người đăng nhập sau có thể thấy dữ liệu của người trước."
+
+### 34.6 Session generation và gắn việc với tài khoản
+
+- **Là gì:** generation là con số tăng mỗi khi phiên đổi. Việc cũ mang số cũ thì bị bỏ.
+- **Chưa đủ ở đâu:** số được đọc lúc **bắt đầu gọi**, còn người dùng bấm **trước đó**. Vì vậy trang gửi kèm ID tài khoản mà nó được vẽ cho.
+- **Hỏi:** "Vì sao không chỉ dùng ID tài khoản?" **Đáp:** "Cùng tài khoản nhưng phiên mới thì câu trả lời của phiên cũ vẫn phải bỏ. Hai thứ trả lời hai câu hỏi khác nhau."
+
+### 34.7 Web Locks và BroadcastChannel
+
+- **Cơ chế:** Web Locks cho mọi tab cùng origin xếp hàng; tab đóng thì khoá tự nhả. BroadcastChannel báo cho tab khác. Khoá lo **thứ tự**, tin nhắn lo **biết để hỏi lại**.
+- **Trong CUN:** đổi mật khẩu giữ khoá tới khi `GET /auth/me` xong. Tin nhắn chỉ là chữ `changed`, không có tên hay email. Test 4 có một tab "điếc" không nghe tin nào, và nó vẫn không gửi nhầm.
+- **Đánh đổi:** chỉ có trong một trình duyệt. Hai thiết bị vẫn cần server bảo vệ.
+- **Hỏi:** "Sao không khoá bằng `localStorage`?" **Đáp:** "Không có thao tác 'kiểm tra rồi ghi' nguyên tử, và tab chết thì khoá kẹt."
+
+### 34.8 Race condition
+
+- **Là gì:** kết quả phụ thuộc thứ tự mà không ai kiểm soát.
+- **Trong CUN:** đăng xuất ở tab A trong lúc tab B đổi mật khẩu. Hai thứ tự cho hai kết quả, cả hai đều phải đúng và đều có test.
+- **Hỏi:** "Vô hiệu hoá nút có chống được race không?" **Đáp:** "Chỉ trong một tab, và chỉ với cú bấm thứ hai."
+
+### 34.9 Lost update và optimistic locking
+
+- **Là gì:** hai người cùng mở, cùng lưu, người lưu sau xoá thay đổi của người trước mà không biết. Optimistic locking gửi kèm phiên bản đã đọc; server từ chối nếu đã khác.
+- **Trong CUN:** API địa chỉ không có phiên bản. Trang đọc lại ngay trước khi lưu và so. Cách này **thu hẹp** khoảng hở, không đóng được nó: vẫn còn vài mili giây giữa lần đọc và lệnh `PUT`.
+- **Lý do chấp nhận:** một người sửa địa chỉ của chính mình. Với sản phẩm và tồn kho thì không chấp nhận.
+- **Hỏi:** "Đóng hẳn bằng cách nào?" **Đáp:** "`UPDATE … WHERE id = ? AND version = ?` trong một câu, và `If-Match` ở API."
+
+### 34.10 Idempotency và việc không tự gửi lại
+
+- **Là gì:** idempotent là làm hai lần cũng như một. `PUT`, `DELETE` thường có tính này, `POST` thì không.
+- **Trong CUN:** `POST` địa chỉ mà mất câu trả lời thì **không gửi lại**: có thể thành hai địa chỉ. Trang nói "chưa rõ" và chỉ tới danh sách.
+- **Đánh đổi:** người dùng phải tự xem. Đơn hàng ở M5 sẽ dùng idempotency key vì hậu quả lớn hơn.
+- **Hỏi:** "Timeout nghĩa là thất bại?" **Đáp:** "Không. Nghĩa là không biết."
+
+### 34.11 Dialog gốc của trình duyệt
+
+- **Cơ chế:** `showModal()` đưa hộp lên lớp trên cùng, chặn phần phía sau, giữ focus, nghe phím Escape.
+- **Trong CUN:** focus bắt đầu ở "Giữ lại", nút không gây hại. Đang xoá thì Escape không đóng. Thẻ đã xoá thì focus về tiêu đề, vì nút cũ không còn.
+- **Đánh đổi:** jsdom không có `showModal`, nên hành vi thật chỉ kiểm được trong trình duyệt.
+- **Hỏi:** "Sao không dùng `div` với `role=dialog`?" **Đáp:** "Phải tự viết bẫy focus, Escape và chặn nền, và dễ thiếu một thứ."
+
+### 34.12 Quyền riêng tư ở frontend
+
+- **Trong CUN:** địa chỉ, số điện thoại, mật khẩu chỉ ở RAM. Không vào storage, `history.state` hay tin nhắn giữa các tab. Hết phiên thì form bị xoá.
+- **Đánh đổi:** người đang gõ dở mất chữ khi hết phiên. Chủ dự án chọn điều này vì máy có thể dùng chung.
+- **Hỏi:** "Sao không lưu nháp vào `localStorage`?" **Đáp:** "Nó còn lại sau khi đăng xuất, và mọi script trên trang đọc được."
+
+### 34.13 Browser E2E và điều khiển thứ tự
+
+- **Cơ chế:** muốn thử "câu trả lời đến muộn" thì phải giữ được nó. CUN đặt một proxy nhỏ giữa trình duyệt và nginx, giữ đúng một request rồi thả.
+- **Lý do:** không cần cửa sau trong sản phẩm, và cookie tới trình duyệt đúng lúc như mạng thật.
+- **Hai lỗi thật nó tìm ra:** thẻ "vừa lưu" giành focus lần thứ hai và làm menu đóng; mô hình backend trong test xoá cookie, còn backend thật thì không.
+- **Đánh đổi:** chậm và nhiều phần phải chạy cùng lúc, nên chỉ một hành trình, không phải mọi trường hợp.
+- **Hỏi:** "Test xanh với backend giả chứng minh gì?" **Đáp:** "Rằng client đúng **với mô hình đó**. Phải có ít nhất một lần chạy với backend thật."

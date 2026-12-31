@@ -28,6 +28,8 @@
   --color-border: #e4e4e7;
   --color-border-control: #85858d;
   --color-focus: #111111;
+  /* Behind a dialog. */
+  --color-overlay: rgb(17 17 17 / 0.5);
 
   /* Black: standard primary action. Red: brand and purchase only, never "delete". */
   --color-action: #111111;

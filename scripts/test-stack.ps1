@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 72 : 8
+$expectedChecks = $Part -eq 'All' ? 73 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -413,14 +413,21 @@ services:
         foreach ($name in 'CUN_TEST_PASSWORD', 'CUN_TEST_NEW_PASSWORD') { $secrets.Add($browser[$name]) }
         try {
             foreach ($name in $browser.Keys) { [Environment]::SetEnvironmentVariable($name, $browser[$name]) }
-            $journey = npm --prefix "$root/frontend" run --silent test:system 2>&1 | Out-String
-            $passed = $LASTEXITCODE -eq 0 -and $journey -match '1 passed'
-            if (-not $passed) {
-                # What the page showed, and what nginx answered. Otherwise a failure on another computer cannot be explained.
-                $pages = Get-ChildItem "$root/frontend/node_modules/.cache/browser-system" -Recurse -Filter error-context.md -ErrorAction Ignore | Get-Content -Raw
-                $journey += [regex]::Matches("$pages", '(?s)```yaml.*?```').Value + (Invoke-Compose logs --no-log-prefix --tail 40 web) -join [Environment]::NewLine
+            # Each journey alone, because nginx and the backend count how often this computer registers and logs in.
+            foreach ($journey in @(('system', 'a person registers, logs out in two tabs, resets the password and logs in with a browser'),
+                    ('accounts', 'two tabs and two accounts never mix, whatever comes first or late'))) {
+                $output = npm --prefix "$root/frontend" run --silent test:system -- "$($journey[0]).spec.ts" 2>&1 | Out-String
+                $passed = $LASTEXITCODE -eq 0 -and $output -match '1 passed'
+                if (-not $passed) {
+                    # What the page showed, and what nginx answered. Otherwise a failure on another computer cannot be explained.
+                    $pages = Get-ChildItem "$root/frontend/node_modules/.cache/browser-system" -Recurse -Filter error-context.md -ErrorAction Ignore | Get-Content -Raw
+                    $output += [regex]::Matches("$pages", '(?s)```yaml.*?```').Value + (Invoke-Compose logs --no-log-prefix --tail 40 web) -join [Environment]::NewLine
+                }
+                Add-Check $journey[1] $passed $output
+                # nginx forgets its counts at a restart.
+                $null = Invoke-Compose restart --no-deps web
+                if (-not (Wait-Until { Test-Health $up })) { throw 'nginx did not come back.' }
             }
-            Add-Check 'a person registers, logs out in two tabs, resets the password and logs in with a browser' $passed $journey
         }
         finally { foreach ($name in $browser.Keys) { [Environment]::SetEnvironmentVariable($name, $null) } }
 
@@ -472,10 +479,10 @@ services:
 
         # nginx has forgotten its counts at its restart above; the database has not. Without a CSRF token the requests end before
         # the counter of the backend.
-        # Five registrations above, one in the browser, and this one.
+        # Five registrations above, three in the browser, and this one.
         $again = Get-Page '/api/v1/auth/register' $valid
         $counters = @(Get-Counter)
-        Add-Check 'counter of the backend survives a new container' ($again.Status -eq '409' -and "$($counters[0])" -match '^7 ') "$($again.Status) $counters"
+        Add-Check 'counter of the backend survives a new container' ($again.Status -eq '409' -and "$($counters[0])" -match '^9 ') "$($again.Status) $counters"
         $flood = 1..8 | ForEach-Object { Get-Page '/api/v1/auth/%72egister?token=probe-in-query' ($json + @('-H', "X-Request-ID: flood-test-$_")) }
         $limited = $flood[-1]
         $problem = $limited.Body | ConvertFrom-Json

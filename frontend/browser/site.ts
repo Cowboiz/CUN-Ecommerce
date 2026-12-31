@@ -146,6 +146,17 @@ export const test = base.extend<{ site: Site; openTab: (path: string) => Promise
 
 export const { expect } = test;
 
+/** The page of the profile, for this account. */
+export async function showsProfile(page: Page, email: string) {
+  await expect(page.getByRole('heading', { level: 1, name: 'Hồ sơ' })).toBeVisible();
+  await expect(page.getByLabel('Email')).toHaveValue(email);
+}
+
+export async function logOut(page: Page) {
+  await page.getByRole('button', { name: /^Tài khoản: / }).click();
+  await page.getByRole('button', { name: 'Đăng xuất' }).click();
+}
+
 export async function logIn(page: Page, email: string, password: string) {
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Mật khẩu', { exact: true }).fill(password);

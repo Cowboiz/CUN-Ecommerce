@@ -11,6 +11,9 @@ import {
 } from '../test/fakeBackend';
 import { expect, logIn, test } from './site';
 
+const ADDRESSES = '/api/v1/me/addresses';
+const LIST = '/account/addresses';
+
 const EMAIL = 'an@example.test';
 const API = '/api/v1/auth';
 // Only here. ESLint and the size of the bundle keep it out of the application.
@@ -35,7 +38,15 @@ const password = (page: Page) => page.getByLabel(/^Mật khẩu( mới)?$/);
 /** Each state that a user can meet, from a fresh start. */
 const states: Record<
   string,
-  { path: string; before?: string; reach?: (page: Page) => Promise<unknown> }
+  {
+    path: string;
+    before?: string;
+    /** How many the account has. */
+    addresses?: number;
+    /** The next request to this path is answered with 500. */
+    fails?: string;
+    reach?: (page: Page) => Promise<unknown>;
+  }
 > = {
   login: { path: '/login' },
   'login-empty': {
@@ -93,16 +104,98 @@ const states: Record<
       await expect(page.getByText('Đã đổi mật khẩu')).toBeVisible();
     },
   },
-  account: {
+  profile: {
     path: '/login',
     reach: async (page) => {
       await logIn(page, EMAIL, PASSWORD);
-      await expect(page.getByRole('heading', { name: 'Tài khoản' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Hồ sơ' })).toBeVisible();
+    },
+  },
+  'profile-menu': {
+    path: '/login?next=/account/profile',
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await page.getByRole('button', { name: 'Tài khoản: An' }).click();
+      await expect(page.getByRole('button', { name: 'Đăng xuất' })).toBeVisible();
+    },
+  },
+  'profile-wrong-password': {
+    path: '/login?next=/account/profile',
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await page.getByLabel('Mật khẩu hiện tại').fill('not my password');
+      await page.getByLabel('Mật khẩu mới').fill(NEW_PASSWORD);
+      await page.getByRole('button', { name: 'Đổi mật khẩu' }).click();
+      await expect(page.getByText('Mật khẩu hiện tại không đúng.')).toBeVisible();
+    },
+  },
+  'profile-password-changed': {
+    path: '/login?next=/account/profile',
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await page.getByLabel('Mật khẩu hiện tại').fill(PASSWORD);
+      await page.getByLabel('Mật khẩu mới').fill(NEW_PASSWORD);
+      await page.getByRole('button', { name: 'Đổi mật khẩu' }).click();
+      await expect(page.getByText('Đã đổi mật khẩu')).toBeVisible();
+    },
+  },
+  addresses: {
+    path: `/login?next=${LIST}`,
+    addresses: 2,
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await expect(page.getByText('Mặc định', { exact: true })).toBeVisible();
+    },
+  },
+  'addresses-empty': {
+    path: `/login?next=${LIST}`,
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await expect(page.getByText('Chưa có địa chỉ nào')).toBeVisible();
+    },
+  },
+  'addresses-full': {
+    path: `/login?next=${LIST}`,
+    addresses: 20,
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await expect(page.getByText('Bạn đã có 20 địa chỉ')).toBeVisible();
+    },
+  },
+  'addresses-not-loaded': {
+    path: `/login?next=${LIST}`,
+    fails: ADDRESSES,
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await expect(page.getByText('Không tải được địa chỉ')).toBeVisible();
+    },
+  },
+  'address-delete': {
+    path: `/login?next=${LIST}`,
+    addresses: 2,
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await page
+        .getByRole('button', { name: /^Xoá địa chỉ của/ })
+        .first()
+        .click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+    },
+  },
+  'address-form-errors': {
+    path: `/login?next=${LIST}/new`,
+    addresses: 1,
+    reach: async (page) => {
+      await logIn(page, EMAIL, PASSWORD);
+      await page.getByLabel('Người nhận').fill('Nguyễn Văn An');
+      await page.getByLabel('Số điện thoại').fill('09012');
+      await page.getByRole('button', { name: 'Lưu địa chỉ' }).click();
+      await expect(page.getByText(/Hãy nhập số di động 10 chữ số/)).toBeVisible();
     },
   },
 };
 
-for (const [name, { path, before, reach }] of Object.entries(states)) {
+for (const [name, { path, before, addresses = 0, fails, reach }] of Object.entries(states)) {
   test(`${name}: accessible, and fits every width`, async ({ site, openTab }) => {
     if (before) {
       const answer = problem(429, before);
@@ -111,13 +204,18 @@ for (const [name, { path, before, reach }] of Object.entries(states)) {
         headers: { ...answer.headers, 'Retry-After': '750' },
       }));
     }
+    for (let i = 0; i < addresses; i++) {
+      // One word that is longer than a phone is wide.
+      site.backend.addAddress(EMAIL, { street: i === 0 ? 'Số 12, đường Ví Dụ' : 'x'.repeat(90) });
+    }
+    if (fails) site.backend.beforeNext(fails, () => problem(500, 'INTERNAL_ERROR'));
     const page = await openTab(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await reach?.(page);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
     // 640 pixels with 200 % zoom are 320, the narrowest width that WCAG asks for.
-    for (const width of [1280, 768, 360, 320]) {
+    for (const width of [1280, 1024, 768, 360, 320]) {
       await page.setViewportSize({ width, height: 800 });
       const wide = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(wide, `width of the page at ${width.toString()}`).toBeLessThanOrEqual(width);
@@ -125,10 +223,17 @@ for (const [name, { path, before, reach }] of Object.entries(states)) {
       if (width !== 320) await picture(page, `${name}-${width.toString()}`);
     }
     const small = await page
-      .locator('main :is(button, input)')
+      // Hidden ones are for password managers. The target of a checkbox is its label.
+      .locator('main :is(button, input:not([hidden])), nav a, li a')
       .evaluateAll((elements) =>
         elements
-          .map((element) => element.getBoundingClientRect())
+          .filter((element) => element.checkVisibility())
+          .map((element) =>
+            (element.matches('[type=checkbox]')
+              ? (element.closest('label') ?? element)
+              : element
+            ).getBoundingClientRect(),
+          )
           .filter(({ width, height }) => Math.round(width) < 44 || Math.round(height) < 44),
       );
     expect(small, 'targets under 44 pixels').toEqual([]);
@@ -149,7 +254,7 @@ test('waiting is visible and is no reason to send twice', async ({ site, openTab
   await busy.click({ force: true });
   slow.open();
 
-  await expect(page.getByRole('heading', { name: 'Tài khoản' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hồ sơ' })).toBeVisible();
   expect(site.backend.log.filter((line) => line.startsWith('POST'))).toHaveLength(1);
 });
 
@@ -194,7 +299,7 @@ test('everything works with the keyboard alone, with a visible focus', async ({ 
   await page.keyboard.press('Tab');
   await page.keyboard.type(PASSWORD);
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Tài khoản' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Hồ sơ' })).toBeFocused();
 });
 
 test('a reset link leaves no trace, and does not come back', async ({ openTab, context }) => {
@@ -300,7 +405,7 @@ test('a reset that ends after its page was left does not lead away, and its link
 test('nothing personal stays in the storage of the browser', async ({ openTab }) => {
   const page = await openTab('/login');
   await logIn(page, EMAIL, PASSWORD);
-  await expect(page.getByRole('heading', { name: 'Tài khoản' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Hồ sơ' })).toBeVisible();
 
   const stored = await page.evaluate(async () => ({
     storage: [Object.entries(localStorage), Object.entries(sessionStorage)],
@@ -364,4 +469,96 @@ test('animations stop for people who ask for that', async ({ site, openTab }) =>
   );
   expect(moving).toBe(0);
   slow.open();
+});
+
+test('the question before a deletion keeps the keyboard inside and gives the focus back', async ({
+  site,
+  openTab,
+}) => {
+  site.backend.addAddress(EMAIL);
+  const page = await openTab(`/login?next=${LIST}`);
+  await logIn(page, EMAIL, PASSWORD);
+  const remove = page.getByRole('button', { name: /^Xoá địa chỉ của/ });
+  await remove.focus();
+  await page.keyboard.press('Enter');
+
+  const keep = page.getByRole('button', { name: 'Giữ lại' });
+  const confirm = page.getByRole('button', { name: 'Xoá địa chỉ', exact: true });
+  await expect(keep).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirm).toBeFocused();
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab');
+    // The browser itself may take its turn, but nothing behind the dialog.
+    const behind = await page.evaluate(
+      () => document.activeElement !== document.body && !document.activeElement?.closest('dialog'),
+    );
+    expect(behind).toBe(false);
+  }
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(remove).toBeFocused();
+  expect(site.backend.log.filter((line) => line.startsWith('DELETE'))).toEqual([]);
+
+  const slow = gate();
+  const { id } = site.backend.addressesOf(EMAIL)[0] ?? { id: '' };
+  site.backend.beforeNext(`${ADDRESSES}/${id}`, async () => {
+    await slow.step();
+    return undefined;
+  });
+  await remove.click();
+  await confirm.dblclick();
+  await slow.arrived;
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  slow.open();
+  await expect(page.getByText('Chưa có địa chỉ nào')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
+  expect(site.backend.log.filter((line) => line.startsWith('DELETE'))).toHaveLength(1);
+});
+
+test('nothing of the account pages stays in the browser, also of a form that was not sent', async ({
+  site,
+  openTab,
+}) => {
+  const said: string[] = [];
+  const page = await openTab(`/login?next=${LIST}/new`);
+  await page.exposeFunction('note', (text: string) => {
+    said.push(text);
+  });
+  await page.evaluate(() => {
+    new BroadcastChannel('cun-session').onmessage = ({ data }) => {
+      (window as unknown as { note: (text: string) => void }).note(JSON.stringify(data));
+    };
+  });
+  await logIn(page, EMAIL, PASSWORD);
+  await page.getByLabel('Người nhận').fill('Private person');
+  await page.getByLabel('Số điện thoại').fill('0912345678');
+  await page.getByLabel('Tỉnh / Thành phố').fill('Private province');
+  await page.getByLabel('Xã / Phường / Đặc khu').fill('Private ward');
+  await page.getByLabel('Số nhà, đường, thôn').fill('Private street');
+  await page.getByRole('button', { name: 'Lưu địa chỉ' }).click();
+  await expect(page.getByText('Đã lưu địa chỉ')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'Private person' })).toBeFocused();
+  await page.getByRole('link', { name: /^Sửa/ }).click();
+  await page.getByLabel('Số nhà, đường, thôn').fill('Private and not sent');
+
+  const kept = await page.evaluate(async () =>
+    JSON.stringify([
+      Object.entries(localStorage),
+      Object.entries(sessionStorage),
+      await indexedDB.databases(),
+      await caches.keys(),
+      history.state,
+      document.cookie.replace(/=[^;]*/g, ''),
+    ]),
+  );
+  expect(kept).not.toMatch(/Private|0912345678|example\.test/);
+  expect(said.every((text) => text === '"changed"')).toBe(true);
+  site.backend.endSessionsOf(EMAIL);
+  await page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('Private');
+  await page.goBack();
+  await expect(page.locator('body')).not.toContainText('Private');
 });

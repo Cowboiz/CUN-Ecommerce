@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1 to D11 Accepted; D12 Accepted for SF-13 to SF-16, Proposed for SF-11 and SF-12** (2026-12-30, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin), M2-06 (display name, password change, addresses), M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)), M2-07.2 (narrower rights on `user_account`). In progress: M2-08. Everything else is a plan.
+Status: **D1 to D12 Accepted** (2026-12-31, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin), M2-06 (display name, password change, addresses), M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)), M2-07.2 (narrower rights on `user_account`). M2-08 (login screens). In review: M2-09. Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -14,7 +14,7 @@ Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.
 | Accepted for M2-05 | Spring Mail and Mailpit (D4), RL-5a, RL-5b, RL-5c, RL-6, RL-8 and the life of their counters (D6), first admin by an interactive command instead of environment variables (D9), contract of both reset endpoints with `RESET_LINK_INVALID` (D11) (2026-12-28) |
 | Accepted for M2-06 | Address model with two levels as text (D10); RL-7 and the life of its counter (D6); contract of the six endpoints below `/me` with `CURRENT_PASSWORD_WRONG` and `ADDRESS_LIMIT_REACHED` (D11); a **completely new session** after a password change instead of a new ID (2026-12-28) |
 | Accepted for M2-08 | Form libraries (D4), screens SF-13 to SF-16 (D12) |
-| Proposed | Screens SF-11 and SF-12 (D12), until M2-09 |
+| Accepted for M2-09 | Screens SF-11 and SF-12 (D12), with the rules in [M2_SCREENS.md](design/M2_SCREENS.md) (2026-12-31) |
 | Deferred | Email verification (FR-ID-07), social login (FR-ID-06), change of email address, real email provider (OQ-13), locking users through the interface (M7), audit search (M7), HTTPS (M9), retention of personal data (OQ-14) |
 
 ## 1. Decisions for the owner
@@ -34,7 +34,7 @@ The owner accepted **D1, D2 and D3** on 2026-12-26, with the clarifications that
 | D9 | First admin | Interactive command with two proofs of ownership ([section 3](#first-admin)) | Strengthened as asked | M2-05 | **Accepted**, owner, 2026-12-28 |
 | D10 | Address model | Two levels and street, as text ([section 8](#8-delivery-address)) | Recommended | M2-06 | **Accepted**, owner, 2026-12-28 |
 | D11 | API additions | Seven error codes ([section 6](#6-api)) | Completed as asked | Each endpoint | **Accepted for `POST /auth/register`**, `EMAIL_TAKEN`, `RATE_LIMITED`, owner, 2026-12-26, **for `POST /auth/login`, `POST /auth/logout`, `GET /auth/me`**, `INVALID_CREDENTIALS`, `ACCOUNT_LOCKED`, owner, 2026-12-27, **for `POST /auth/password-reset-requests`, `POST /auth/password-resets`**, `RESET_LINK_INVALID`, **and for the six endpoints below `/me`**, `CURRENT_PASSWORD_WRONG`, `ADDRESS_LIMIT_REACHED`, owner, 2026-12-28 |
-| D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | **Accepted for SF-13 to SF-16**, owner, with the brief of M2-08. SF-11 and SF-12: Proposed |
+| D12 | Screens SF-11 to SF-16 | [Design](design/M2_SCREENS.md) | Published for review | M2-08 | **Accepted**, owner: SF-13 to SF-16 with the brief of M2-08, SF-11 and SF-12 with that of M2-09, 2026-12-31 |
 
 ## 2. Technology
 
@@ -667,7 +667,7 @@ Backend tests use the disposable PostgreSQL with its [guard](TESTING_STRATEGY.md
 | ID-17 | C: 10 defaults at once; the 21st address; delete the default | One default; 409; none | 06 |
 | ID-18 | Synthetic secrets through all flows | Not in backend, nginx or PostgreSQL logs, audit or session tables | 07 |
 | ID-19 | Audit entry when the action is undone; UPDATE and DELETE on `audit_log` | No entry; refused by PostgreSQL | 04, 07 |
-| ID-20 | Frontend: guard, return path, foreign return address, session ends in a form, logout | Only paths of CUN; typed values stay; cached data removed | 08, 09 |
+| ID-20 | Frontend: guard, return path, foreign return address, session ends in a form, logout | Only paths of CUN; private forms and cached data are removed when the session ends (changed by the owner in M2-09) | 08, 09 |
 | ID-22 | Transaction of a password change is undone after the version was raised | Version and hash unchanged; all sessions continue | 03, 06 |
 | ID-23 | Role is removed directly in the database, with and without a new version | The next request has no longer the right | 04 |
 | ID-24 | Reading the account fails while the session exists | Error; the controller is not called; not treated as a guest | 03 |
@@ -884,13 +884,13 @@ M2-07 is done: [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md). The own
 
 **M2-07.2** is done ([PR 27](https://github.com/Cowboiz/CUN-Ecommerce/pull/27)). The owner accepted what remains: V8 limits only `cun_app`, all modules share this role, and the application holds the password of `cun_migration`, the owner of the tables, to run Flyway. V8 changes only rights, no data and no Java code, because every statement of the application already names only the five columns. Checked with the JAR of M2-07 on one database: it creates V1 to V7, the new JAR adds V8, then the old one runs on V8 with registration, login, name, address and password change. So going back needs no change of the database. If a right is missing after all, the answer is a new migration that grants it, never a change of V8.
 
-**M2-08 is in review.** The journey from the registration to a new password also runs in a real browser against nginx, the backend, PostgreSQL and Mailpit (`system.spec.ts` in `scripts/test-stack.ps1`). How it works: [ARCHITECTURE.md](ARCHITECTURE.md#session-in-the-browser).
+**M2-08 is done** ([PR 28](https://github.com/Cowboiz/CUN-Ecommerce/pull/28), and [PR 29](https://github.com/Cowboiz/CUN-Ecommerce/pull/29) for CVE-2026-162278: js-yaml 4.3.3 through `overrides`, no new exception). The journey from the registration to a new password also runs in a real browser against nginx, the backend, PostgreSQL and Mailpit (`system.spec.ts` in `scripts/test-stack.ps1`). How it works: [ARCHITECTURE.md](ARCHITECTURE.md#session-in-the-browser).
 
 | Acceptance criterion for the client | Evidence | Open |
 |---|---|---|
-| One after the other, for all tabs | Two real tabs log in at the same time; a slow check during a logout; a tab closed during its login. The model reports every overlap (`tabs.spec.ts`, `coordinator.test.ts`) | The same with the form for the password change (M2-09) |
+| One after the other, for all tabs | Two real tabs log in at the same time; a slow check during a logout; a tab closed during its login. The model reports every overlap (`tabs.spec.ts`, `coordinator.test.ts`) | [M2-09, P3-B](#m2-09-evidence) |
 | Late answers bring nothing back | Late 200 and late 401 of an ended session, held back by the test | — |
-| `GET /auth/me` after a password change | The coordinator with a model of the change | Real form and backend, overlap with a logout in both orders (M2-09) |
+| `GET /auth/me` after a password change | The coordinator with a model of the change | [M2-09, P3-A and P3-B](#m2-09-evidence) |
 | ID-03: the same count in JavaScript | `password-vectors.json`, read by the tests of both sides | — |
 | ID-07: repeat once | Refused once and refused always | — |
 
@@ -914,3 +914,54 @@ Decided while building, **Accepted** by the owner on 2026-12-30:
 | P2-C: a known code with a wrong status, such as 500 `CSRF_TOKEN_INVALID`, repeats a change or asks for the session | Yes. A difference between body and HTTP, or a wrong request ID, was already refused | The code alone decided | The client knows the only status of each code by which it decides |
 
 The registration had the fault of P2-A too: a failed login after it led away from a page that was opened meanwhile. Corrected with it.
+
+Two rules of M2-08.1 that the owner accepted with it: a query is never marked as public when its data depends on account, role or right, and a failed check of the session is never taken for a check.
+
+### M2-09 evidence
+
+**In review.** SF-11, SF-12 and the account menu are built. The two-tab journey has passed in Edge against nginx, the backend and PostgreSQL (`scripts/test-stack.ps1`, 73 checks). Twelve deliberate faults are all found ([list](TESTING_STRATEGY.md)); one of them, a private query past the coordinator, was found only after a missing test was added.
+
+Two gaps in the coordinator had to be closed before the first page could use private data:
+
+| Gap | Consequence | Correction |
+|---|---|---|
+| When the session changed, the cache was emptied, but an open page did not ask again | An empty or endlessly loading list after a password change in another tab | The number of the session is part of the key of private queries |
+| The session can change between the click and the call, because a form is checked asynchronously | Work of account A would begin in the session of B | Work carries the ID of the account for which its page was drawn; if it is not the present one, nothing is sent |
+
+Found by the tests of M2-09:
+
+| Fault | Cause | Correction |
+|---|---|---|
+| A refused logout was told in a menu that was closed | The list was read again after the new session, and the saved card took the focus a second time, which closes the menu | The card takes the focus once; a failed logout opens the menu |
+| The model of the backend deleted the cookie with a late 401 | The model was wrong. The real backend never does this (`SessionCsrfTests`) | Model corrected |
+
+**P3-A, the session after a password change.** 204 says that the password is changed, not that there is a session. `GET /auth/me` follows inside the same lock:
+
+| What the server did | Answers | What the person sees | Test |
+|---|---|---|---|
+| New session stored | 204, 200 | Success in the section, fields empty | `account.test.tsx`, `accounts.spec.ts` |
+| Storing failed and was noticed: cookies removed | 204, 401 | Login page: "Đã đổi mật khẩu" | `account.test.tsx`, `coordinator.test.ts`; backend: `PasswordChangeTests` |
+| Storing failed and Spring Session ignored it: cookie of an empty session | 204, 401 | The same. The client cannot and need not tell the two apart | As above |
+| Not known | 204, then 500 or nothing | "Không kết nối được" with "Đã đổi mật khẩu", nothing private, a button to check again | `account.test.tsx`, `coordinator.test.ts` |
+| Not known whether changed | No answer to the change | "Chưa rõ mật khẩu đã được đổi hay chưa"; never repeated | As above |
+
+**P3-B, one after the other for all tabs.** `accounts.spec.ts` plays these with real tabs. It has passed with the real backend and with the model.
+
+| Order of events | Result | Step |
+|---|---|---|
+| Password change first, logout in another tab | The logout waits, is not sent and says so. The person is still logged in | 1 |
+| Logout first, password change in another tab | The change is not sent, the password stays, both tabs show the login | 2 |
+| Late answer of the session before | Never shown and never cached | 3 |
+| Form of A, then login of B | Form and data disappear; nothing is sent for B, even by a tab that heard no message | 4 |
+| Session changes while a list loads | The list of the new session is loaded | 5 |
+| New session of the same account | Data is read again; a form that is being typed stays (the form: `account.test.tsx`) | 6 |
+| New name | Other tabs show it; the session stays | 7 |
+| Password change | A login in another browser ends | 8 |
+
+Decided while building, **Accepted** by the owner on 2026-12-31:
+
+| Decision | Reason |
+|---|---|
+| A form stays while the same account gets a new session; it goes when the account changes or nobody is logged in | Nothing private reaches somebody else, and a password change in another tab costs no typing |
+| Reading private data is never repeated automatically | The person sees the failure at once and decides |
+| New token `color-overlay` behind dialogs | The design named a dialog, but no colour behind it |

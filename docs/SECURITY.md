@@ -270,4 +270,5 @@ Other Actuator endpoints are blocked twice: they are not exposed, and the filter
   account, role or right: such a query would survive the logout.
 - An error code counts only with its status, a matching `status` in the body and a matching request ID. Only 403 `CSRF_TOKEN_INVALID` allows one repetition, and only 401 `UNAUTHENTICATED` means that nobody is logged in.
 - Tabs are coordinated as described in [ARCHITECTURE.md](ARCHITECTURE.md#session-in-the-browser), with its limits. Without Web Locks nobody can log in; this includes plain HTTP under any name other than `localhost`.
+- Name, address, phone number and passwords are in memory only: not in storage, history or messages between tabs. They go when the account changes or nobody is logged in (M2-09).
 - A route guard is for convenience. The backend decides about every request.

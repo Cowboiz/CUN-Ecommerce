@@ -192,7 +192,7 @@ frontend/src/
 
 Features may import from `shared`, not from one another, and `shared` imports neither features nor `app`. ESLint checks this since M1-07.
 
-Exist today: `app` (router, providers, two layouts, not-found and error pages), the features `status` and `auth` (login, registration, password reset), and `shared` with
+Exist today: `app` (router, providers, the layouts, not-found and error pages), the features `status`, `auth` (login, registration, password reset, account menu) and `account` (profile, password, addresses), and `shared` with
 the theme, form components, the API client, generated types and the session. The rest of this section is planned. [frontend/README.md](../frontend/README.md) explains daily use.
 
 | Topic | Decision |
@@ -218,8 +218,8 @@ sends changes. It uses two standard functions of browsers: Web Locks (one lock f
 | For | Method | Lock |
 |---|---|---|
 | `GET /auth/me` | `refresh` | Alone |
-| Login, registration with login, logout, password reset; password change in M2-09 | `change` | Alone, until the `GET /auth/me` afterwards has ended |
-| Every other change | `send` | Shared with other `send` |
+| Login, registration with login, logout, password reset, password change | `change` | Alone, until the `GET /auth/me` afterwards has ended |
+| Every other change | `send` | Shared with other `send`. With `changesUser` (the name) it asks `GET /auth/me` afterwards and tells the other tabs; the session stays |
 | Data of the user | `read` | None; `refresh` before and after if the token is not the known one |
 
 ```mermaid
@@ -239,6 +239,9 @@ stateDiagram-v2
 - **One lock, never twice.** Work that holds the lock never asks for it again. `send` gives the shared lock back before it needs the exclusive one. So no tab waits for itself or in a circle.
 - **Work belongs to a session.** Each started action remembers the generation, a number in memory that changes with the account and with each new session of the same account. If it is
   another one when the lock is free, the action ends with "session changed" and nothing is sent.
+- **Work belongs to an account.** The generation is read when the work starts, which can be later than the click: a form is checked first. So pages below `RequireLogin` also pass the ID of the account for which they were drawn
+  ([useAccount](../frontend/src/shared/session/account.tsx)). If it is not the present one, nothing is sent.
+- **The result of a password change outlives its page.** "Changed" or "unclear" is part of the states Anonymous and Unavailable until somebody logs in.
 - **The token closes the remaining gap.** The tab sends only the CSRF token with which it has read the user. The backend accepts only the token of the session in the cookie. So a request of A cannot act
   on B, even if the cookies change after the check. A different token only means "ask again"; it says nothing about the person.
 - **One repetition at most,** and only after 403 `CSRF_TOKEN_INVALID`, which means that nothing has happened. After a missing answer or a 5xx CUN does not repeat; it asks `GET /auth/me` and tells the user what is unknown.
@@ -248,13 +251,14 @@ stateDiagram-v2
 - **A reset link belongs to one page.** Each opened link is one unchangeable object ([resetLink.ts](../frontend/src/features/auth/lib/resetLink.ts)). A result counts only while its link is still the present one, so a late
   answer neither removes a newer link nor leads away from another page. The change of the password itself stays: it happened in the backend.
 
-**Rules for a query with data of the user** (first used in M2-09):
+**Rules for a query with data of the user:**
 
-1. Its `queryFn` calls the backend only inside `coordinator.read(...)`. Without a session that is proven before **and** after the request, it fails and no data reaches the cache.
+1. It uses `useAccountQuery`, whose `queryFn` calls the backend only inside `coordinator.read(...)`. Without a session that is proven before **and** after the request, it fails and no data reaches the cache.
 2. It never has `meta: { public: true }`. The mark is forbidden for everything that depends on the account, the role or a right, also when only one field does. It is for answers that are the same for a guest.
 3. It is used only below `RequireLogin`, which draws the pages of another account anew.
-4. It repeats by itself only after `unreachable`. After a `SessionError` a repetition would only wait again; the person decides.
+4. It never repeats by itself. After a failure the person decides.
 5. A failed reading is shown as a failure, never as "nothing here".
+6. Its key holds the number of the session. So an open page reads again when the same account gets a new session, and an old answer has no place to go.
 
 What this does not solve: a request that is already on its way continues when its tab closes or gives up after 10 seconds. The next tab then gets the lock while the backend may still work on it. The state is repaired by the next
 `GET /auth/me`, but the old login or logout may take effect in between. Other browsers and devices do not take part. If a connection is cut before any answer, Chromium itself sends a `POST` a second time (measured in Edge 159: one `fetch`, two requests;

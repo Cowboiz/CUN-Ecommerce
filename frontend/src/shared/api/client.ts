@@ -8,12 +8,15 @@ const ERROR_CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
  */
 const STATUS_OF = {
   VALIDATION_FAILED: 400,
+  CURRENT_PASSWORD_WRONG: 400,
   RESET_LINK_INVALID: 400,
   UNAUTHENTICATED: 401,
   INVALID_CREDENTIALS: 401,
   CSRF_TOKEN_INVALID: 403,
   ACCOUNT_LOCKED: 403,
+  NOT_FOUND: 404,
   EMAIL_TAKEN: 409,
+  ADDRESS_LIMIT_REACHED: 409,
   RATE_LIMITED: 429,
 } as const;
 const STATUSES = new Map<string, number>(Object.entries(STATUS_OF));
@@ -69,6 +72,16 @@ export class ApiError extends Error {
 /** The way to decide by a code. It accepts only codes whose status was checked. */
 export function hasCode(error: unknown, code: keyof typeof STATUS_OF): error is ApiError {
   return error instanceof ApiError && error.code === code;
+}
+
+/** The server has said no, so nothing has changed. After an error of its own (5xx) that is not certain. */
+export function isRefusal(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === 'problem' && (error.status ?? 500) < 500;
+}
+
+/** After a change: nobody knows whether it took effect. */
+export function isUnclear(error: unknown): boolean {
+  return error instanceof ApiError && !isRefusal(error);
 }
 
 export interface ApiResponse<T> {

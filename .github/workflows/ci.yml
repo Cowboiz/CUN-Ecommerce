@@ -70,13 +70,13 @@ jobs:
       - run: npm run format:check
       - run: npm run test:run -- --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/vitest.xml"
       - name: No test is missing
-        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/vitest.xml" -Minimum 261
+        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/vitest.xml" -Minimum 347
       # Builds first. Uses the Chrome of this computer, so nothing is downloaded.
       - run: npm run test:browser -- --reporter=list,junit
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ runner.temp }}/browser.xml
       - name: No browser test is missing
-        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/browser.xml" -Minimum 27
+        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/browser.xml" -Minimum 39
 
   secrets:
     name: Secrets

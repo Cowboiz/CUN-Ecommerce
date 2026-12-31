@@ -40,9 +40,14 @@ async function fillLogin(user: User, address = EMAIL, secret = PASSWORD) {
 async function loggedIn(address = '/account/profile') {
   const app = renderApp('/login');
   await fillLogin(app.user);
-  await heading('Tài khoản');
+  await heading('Hồ sơ');
   if (address !== '/account/profile') await app.router.navigate(address);
   return app;
+}
+
+async function logOut(user: User) {
+  await user.click(button(/^Tài khoản: /));
+  await user.click(button('Đăng xuất'));
 }
 
 /** No text of the server, no password and no token may be visible. */
@@ -55,17 +60,17 @@ function expectNothingRaw() {
 
 describe('login', () => {
   it('leads to the page that was asked for', async () => {
-    const { router, user } = renderApp('/account/orders?page=2');
+    const { router, user } = renderApp('/account/addresses?page=2');
 
     await heading('Đăng nhập');
-    expect(router.state.location.search).toBe('?next=%2Faccount%2Forders%3Fpage%3D2');
+    expect(router.state.location.search).toBe('?next=%2Faccount%2Faddresses%3Fpage%3D2');
     await fillLogin(user);
 
-    await heading('Tài khoản');
+    await heading('Địa chỉ');
     expect(router.state.location.pathname + router.state.location.search).toBe(
-      '/account/orders?page=2',
+      '/account/addresses?page=2',
     );
-    expect(screen.getByText('An')).toBeVisible();
+    expect(button('Tài khoản: An')).toBeVisible();
   });
 
   it('never leads to another site', async () => {
@@ -73,7 +78,7 @@ describe('login', () => {
 
     await fillLogin(user);
 
-    await heading('Tài khoản');
+    await heading('Hồ sơ');
     expect(router.state.location.pathname).toBe('/account/profile');
   });
 
@@ -96,7 +101,7 @@ describe('login', () => {
 
     await fillLogin(user, '  CU@example.test ', 'short');
 
-    await heading('Tài khoản');
+    await heading('Hồ sơ');
   });
 
   it('does not say which of both was wrong, and empties only the password', async () => {
@@ -159,7 +164,7 @@ describe('login', () => {
     await user.type(password(), '{Enter}');
     slow.open();
 
-    await heading('Tài khoản');
+    await heading('Hồ sơ');
     expect(posts()).toHaveLength(1);
   });
 
@@ -193,13 +198,13 @@ describe('registration', () => {
   }
 
   it('creates the account and logs in', async () => {
-    const { user, router } = renderApp('/register?next=/account/orders');
+    const { user, router } = renderApp('/register?next=/account/addresses');
 
     await fill(user, 'chi@example.test');
 
-    await heading('Tài khoản');
-    expect(screen.getByText('Chi')).toBeVisible();
-    expect(router.state.location.pathname).toBe('/account/orders');
+    await heading('Địa chỉ');
+    expect(button('Tài khoản: Chi')).toBeVisible();
+    expect(router.state.location.pathname).toBe('/account/addresses');
     expect(posts()).toEqual([`POST ${API}/register guest`, `POST ${API}/login guest`]);
   });
 
@@ -220,7 +225,7 @@ describe('registration', () => {
   });
 
   it('shows a taken address at the field, with the way to the login', async () => {
-    const { user } = renderApp('/register?next=/account/orders');
+    const { user } = renderApp('/register?next=/account/addresses');
 
     await fill(user, EMAIL);
 
@@ -229,7 +234,7 @@ describe('registration', () => {
     });
     expect(email()).toHaveFocus();
     for (const link of screen.getAllByRole('link', { name: 'Đăng nhập' })) {
-      expect(link).toHaveAttribute('href', '/login?next=%2Faccount%2Forders');
+      expect(link).toHaveAttribute('href', '/login?next=%2Faccount%2Faddresses');
     }
     expect(posts()).toHaveLength(1);
   });
@@ -357,7 +362,7 @@ describe('reset', () => {
     expect(resetToken()).toBeUndefined();
     expect(JSON.stringify(router.state)).not.toContain(RESET_TOKEN);
     await fillLogin(user, 'binh@example.test', NEW_PASSWORD);
-    await heading('Tài khoản');
+    await heading('Hồ sơ');
   });
 
   it('stores nothing', async () => {
@@ -366,7 +371,7 @@ describe('reset', () => {
     await submit(user);
     await heading('Đăng nhập');
     await fillLogin(user, 'binh@example.test', NEW_PASSWORD);
-    await heading('Tài khoản');
+    await heading('Hồ sơ');
 
     expect(write).not.toHaveBeenCalled();
     expect([localStorage.length, sessionStorage.length]).toEqual([0, 0]);
@@ -571,7 +576,7 @@ describe('pages of an account', () => {
     const { user, queryClient } = await loggedIn();
     queryClient.setQueryData(['addresses'], 'private');
 
-    await user.click(button('Đăng xuất'));
+    await logOut(user);
 
     await heading('Đăng nhập');
     expect(queryClient.getQueryData(['addresses'])).toBeUndefined();
@@ -587,19 +592,19 @@ describe('pages of an account', () => {
       throw new LostAnswer();
     });
 
-    await user.click(button('Đăng xuất'));
+    await logOut(user);
 
     await heading('Chưa xác nhận được đăng xuất');
     expect(document.body).not.toHaveTextContent(EMAIL);
     await user.click(button('Kiểm tra lại'));
-    await heading('Tài khoản');
+    await heading('Hồ sơ');
   });
 
   it('accept that the session had already ended', async () => {
     const { user } = await loggedIn();
     backend.endSessionsOf(EMAIL);
 
-    await user.click(button('Đăng xuất'));
+    await logOut(user);
 
     await heading('Đăng nhập');
   });

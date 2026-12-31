@@ -1,6 +1,6 @@
 # CUN Frontend
 
-React application. At this stage it has the design tokens, routing, an API client, login, registration and password reset, and one technical page that shows whether the
+React application. At this stage it has the design tokens, routing, an API client, login, registration, password reset, profile and addresses, and one technical page that shows whether the
 backend answers. There is no shop screen yet.
 
 ## Commands
@@ -45,11 +45,12 @@ src/
 ├── main.tsx            Starts React
 ├── app/                App.tsx (providers), router.tsx, layouts/, pages/ (not found, error)
 ├── features/status/    The technical page and its query
-├── features/auth/      Login, registration, password reset, route guards
+├── features/auth/      Login, registration, password reset, route guards, account menu
+├── features/account/   Profile, password change, addresses
 └── shared/
     ├── api/            client.ts (requests and errors), csrf.ts, generated/ (types, do not edit)
     ├── session/        Who is logged in, for all tabs
-    ├── lib/            Zod and the rules for new passwords
+    ├── lib/            Zod, rules for fields and passwords, texts for errors
     ├── theme/theme.css Design tokens, the only file with raw values
     └── ui/             Button, TextField, PasswordField, Alert and others
 test/                   Help for tests: MSW server, model of the backend, rendering, setup, tests with real connections
@@ -90,6 +91,8 @@ await coordinator.send(requestPasswordReset({ email })); // a change
 await coordinator.change((send) => send(login({ email, password }))); // starts, ends or replaces the session
 await coordinator.read(() => getAddresses()); // data of the user
 ```
+
+Pages below `RequireLogin` use [useAccount and useAccountQuery](src/shared/session/account.tsx) instead. They bind the work to the account for which the page was drawn, and read again after a new session.
 
 Never call `change`, `send` or `refresh` inside the work that you pass to `change`: it would wait for itself. A query for data that belongs to nobody gets `meta: { public: true }`; all
 others are removed when the session changes. The mark is forbidden for data that depends on the account, the role or a right.

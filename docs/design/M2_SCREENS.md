@@ -1,6 +1,6 @@
 # M2 Screens: Login and Account
 
-Status: **SF-13 to SF-16 Accepted** with the brief of M2-08, **SF-11 and SF-12 Proposed** until M2-09; decision D12 of [M2_PLAN.md](../M2_PLAN.md#1-decisions-for-the-owner). Not built. The pictures come from [m2-screens.html](m2-screens.html), which
+Status: **Accepted**: SF-13 to SF-16 with the brief of M2-08, SF-11 and SF-12 with that of M2-09; decision D12 of [M2_PLAN.md](../M2_PLAN.md#1-decisions-for-the-owner). All six are built; the text below wins over the pictures. The pictures come from [m2-screens.html](m2-screens.html), which
 uses the values of the accepted [design tokens](../DESIGN_SYSTEM.md). It is a drawing, not application code. Names and addresses in it are invented.
 
 ## States and where they are drawn
@@ -34,7 +34,7 @@ uses the values of the accepted [design tokens](../DESIGN_SYSTEM.md). It is a dr
 **Navigation.** `/account/*` needs a login. A guest goes to `/login?next=…` and comes back afterwards. `next` is accepted only as a path of CUN: one leading `/`, not `//` or `\`. Somebody who is logged in and opens
 `/login` or `/register` goes to `next` or the profile. While the user is being read, the page shows a skeleton, never a short flash of the login form. The guard is for convenience; the server decides.
 
-**Session ends while a form is open.** The form stays with its text. An alert says "Phiên đăng nhập đã hết hạn" and opens login in a new tab; then saving works again.
+**Session ends while a form is open** (changed by the owner for M2-09). The form and everything typed into it are removed, and the login opens with `next`. After the login the data is read from the server again; nothing of the old session comes back. If the same account only gets a new session, for example by a password change in another tab, the form stays.
 
 ## SF-13 Login `/login`
 
@@ -93,7 +93,8 @@ uses the values of the accepted [design tokens](../DESIGN_SYSTEM.md). It is a dr
 | Components | Account menu, two separate forms, Alert, Skeleton |
 | Flow | Each form saves alone. Success is shown inside its section. After a password change both fields are empty, this device stays logged in |
 | Errors | `CURRENT_PASSWORD_WRONG` at its field; `RATE_LIMITED` |
-| Email | Read-only text with a reason, reachable by screen readers |
+| Email | Read-only field with a reason, reachable by screen readers |
+| After a password change | 204 alone proves no login: `GET /auth/me` follows. 200: success in the section. 401: login page with "Đã đổi mật khẩu". No answer: page "Không kết nối được" with the same message and nothing private. No answer to the change itself: "Chưa rõ mật khẩu đã được đổi hay chưa", never a repetition |
 
 ## SF-12 Addresses `/account/addresses`, `/new`, `/:id/edit`
 
@@ -104,11 +105,12 @@ uses the values of the accepted [design tokens](../DESIGN_SYSTEM.md). It is a dr
 | Goal | Have the right address ready for an order |
 | Components | Address card, Badge, EmptyState, Field, Checkbox, ConfirmDialog, Skeleton, ErrorState |
 | Flow | The form is a page with its own address, so Back works on phones. After saving: back to the list with focus on the saved card |
-| Default | The first address becomes the default; its checkbox is ticked and explained. Without a default the list says "Hãy chọn địa chỉ mặc định" |
-| Delete | Native dialog that names the address and the effect. Escape and "Giữ lại" close it; focus starts at "Giữ lại" and returns to the button, or to the heading if the card is gone |
+| Default | The first address becomes the default; its checkbox is ticked and explained. The present default cannot be unticked: choose another one. "Đặt làm mặc định" opens the form with the box ticked and changes nothing by itself. Deleting the default chooses no other one. Without a default the list says "Hãy chọn địa chỉ mặc định" |
+| Delete | Native dialog that names the address and the effect. Orders are mentioned from M5 on, when they exist. Escape and "Giữ lại" close it; focus starts at "Giữ lại" and returns to the button, or to the heading if the card is gone |
+| Changed elsewhere | The list is read again before saving. If the address is no longer the one that was opened, nothing is sent and the person loads it again. A small gap stays: [API_CONTRACT.md](../API_CONTRACT.md#m2--identity) |
 | Limits | At 20 addresses the button is replaced by an explanation. An address deleted elsewhere: "Địa chỉ này không còn." and the list again |
 | Fields | `name`, `tel`, `address-level1`, `address-level2`, `street-address`; rules in [M2_PLAN.md](../M2_PLAN.md#8-delivery-address) |
 
 ## Checked in the drawing
 
-Rendered in Chrome with frames of 600, 720 and 360 px. Colours are pairs from the contrast table of the design system. SF-13 to SF-16 are checked as real pages since M2-08: keyboard, zoom and 320 to 1280 px ([how](../TESTING_STRATEGY.md#tests-in-a-real-browser)). **Not checked:** screen readers, and SF-11 and SF-12 as real pages (M2-09).
+Rendered in Chrome with frames of 600, 720 and 360 px. Colours are pairs from the contrast table of the design system. All six are checked as real pages: keyboard, zoom and 320 to 1280 px ([how](../TESTING_STRATEGY.md#tests-in-a-real-browser)). **Not checked:** screen readers.

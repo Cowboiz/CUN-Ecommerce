@@ -1,5 +1,5 @@
-import { ApiError } from '../../../shared/api/client';
-import { SessionError } from '../../../shared/session/session';
+import { ApiError } from '../api/client';
+import { SessionError } from '../session/session';
 
 export interface ErrorText {
   tone: 'error' | 'warning';
@@ -56,6 +56,12 @@ export function errorText(error: unknown): ErrorText {
           tone: 'warning',
           title: 'Bạn đã thử nhiều lần',
           text: `Hãy thử lại sau ${waitingTime(error.retryAfter)}.`,
+        };
+      case 'ADDRESS_LIMIT_REACHED':
+        return {
+          tone: 'warning',
+          title: 'Đã đủ 20 địa chỉ',
+          text: 'Địa chỉ mới chưa được lưu. Hãy xoá một địa chỉ cũ rồi thử lại.',
         };
       case 'UNAUTHENTICATED':
         return {

@@ -68,3 +68,9 @@ Likelihood and impact: L, M, H.
 | A-04 | Documentation is in English; learning material is in Vietnamese |
 | A-05 | Development happens on Windows with PowerShell; CI and deployment run on Linux |
 | A-06 | Shipping and commission values used in development are examples, not policy |
+
+## Maintenance backlog
+
+| Item | Severity | Reach | Plan |
+|---|---|---|---|
+| minimatch 11.0.23, CVE-2026-162207 (GHSA-p9q2-3w37-w9wr), corrected in 11.0.25 | Medium | Development only: tools for code rules and types. Not in the built files or images | Next dependency maintenance; not part of M2-09. The CI gate stops at High and Critical |

@@ -235,6 +235,8 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Password or address in a log line (M2-06) | `AccountPrivacyTests` |
 | 23 faults in logs, audit, rights, input and the tests themselves (M2-07) | [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md#7-deliberate-faults) |
 | Rights on `user_account`: right on the table not revoked, only columns revoked, `email` granted, `security_version` forgotten (M2-07.2) | `AccountSchemaTests`; the last one also by `PasswordChangeTests`, `PasswordResetTests`, `FirstAdminCommandTests` |
+| Password change without the lock, or the lock free before `GET /auth/me`, or none at all; work not bound to the account; late answer accepted; private cache kept; private query past the coordinator; page does not follow a new session (M2-09) | `coordinator.test.ts`, `account.test.tsx`, `accounts.spec.ts` |
+| `POST` of an address repeated after a lost answer; changed address overwritten; form in the storage; no route guard; 73 bytes; focus taken twice; refused logout hidden in the menu (M2-09) | `account.test.tsx`, `schemas.test.ts`, `newPassword.test.ts`, `pages.spec.ts` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.
@@ -242,13 +244,14 @@ Delete `backend/target/classes` when a file is removed: Maven keeps the old copy
 ### Tests in a real browser
 
 `npm run test:browser` in `frontend` builds the application and serves it with the policy from `nginx.conf` and a [model of the backend](../frontend/test/fakeBackend.ts). The model follows the rules for sessions and CSRF tokens, and a test can
-stop it at any point, so the order of answers is chosen and not a matter of luck. That the real backend follows the same rules is proven by its own tests and by the journey in `scripts/test-stack.ps1` (`browser/system.spec.ts`).
+stop it at any point, so the order of answers is chosen and not a matter of luck. That the real backend follows the same rules is proven by its own tests and by the two journeys in `scripts/test-stack.ps1` (`browser/system.spec.ts`, `browser/accounts.spec.ts`).
 
 - Edge on Windows, Chrome elsewhere, or the one named in `CUN_BROWSER`. Without a browser the tests fail; they are never skipped.
-- Each page in each state is checked at 1280, 768, 360 and 320 px (320 px is 640 px with 200 % zoom): axe, no horizontal scrolling, targets of 44 px. `CUN_PICTURES=<folder>` also saves pictures.
+- Each page in each state is checked at 1280, 1024, 768, 360 and 320 px (320 px is 640 px with 200 % zoom): axe, no horizontal scrolling, targets of 44 px. `CUN_PICTURES=<folder>` also saves pictures.
 - Every test fails on an error in the console, a blocked resource or a request to another host.
 - After a click on a link, wait for the heading of the new page before typing. The old page stays for some milliseconds, and its fields can have the same names: this made the journey fail in CI and not on Windows (M2-08).
-- `coordinator.read` has no page yet, so its tests run in jsdom with a model of Web Locks. A test in the browser follows with the first private query (M2-09).
+- `accounts.spec.ts` has two tabs and two accounts, and a [proxy](../frontend/browser/delayingProxy.ts) that holds back one request or answer. The proxy stands outside of the application, so the product has no switch for tests. `npm run test:browser` runs it with the model, which only proves that the test works; the evidence is the run with the real backend in `scripts/test-stack.ps1`.
+- A model can be wrong. That of the backend deleted a cookie that the real one keeps; the two-tab journey failed because of it (M2-09).
 - axe finds only a part of the problems. A screen reader has not been tried.
 
 ### Browser checklist

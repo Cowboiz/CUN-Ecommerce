@@ -30,6 +30,7 @@ Components use **semantic names only**. Raw hex values appear in one theme file.
 | `color-action-hover` ◇ | `#3F3F46` | Hover, pressed and busy |
 | `color-brand` | `#DC2626`, white text | Purchase buttons, active state, logo mark |
 | `color-brand-hover` ＋ | `#B91C1C` | Hover and pressed |
+| `color-overlay` ◇ | `#111111` at 50% | Behind dialogs (M2-09) |
 | `color-focus` ＋ | `#111111` with a 2 px white gap | Focus ring |
 
 ### Status
@@ -97,7 +98,7 @@ and Vietnamese format: `1.250.000 ₫`.
 |---|---|
 | Spacing | 4, 8, 12, 16, 24, 32, 48, 64 px |
 | Radius | 6 (inputs, badges), 8 (buttons, cards), 12 (dialogs) |
-| Shadow | None on cards; one small shadow for menus, one medium for dialogs. ◇ Values: `0 4px 12px` black 8%, `0 12px 32px` black 16%; not used yet |
+| Shadow | None on cards; one small shadow for menus, one medium for dialogs. ◇ Values: `0 4px 12px` black 8%, `0 12px 32px` black 16%; first used in M2-09 |
 | Breakpoints | 640 and 1024 px ([ranges](UI_UX_GUIDELINES.md#6-responsive-strategy)) |
 | Movement | 150 ms for hover, 200 ms for panels; none when the user prefers reduced motion |
 | Content width | Storefront up to 1280 px; a page with one form 400 px (`max-w-form`); Seller Center and Admin use the available width |
@@ -111,7 +112,7 @@ Built only when a screen first needs it.
 
 | Group | Components | First |
 |---|---|---|
-| Actions | Button (primary exists; brand, outline, ghost, destructive), IconButton, Link | M1 |
+| Actions | Button (primary, outline and destructive exist; brand, ghost), IconButton, Link | M1 |
 | Form | Field (label, hint, error), Input, PasswordInput, Textarea, Select, Checkbox, Radio, Switch, QuantityStepper, PriceInput, ImageUploader | M2–M4 |
 | Feedback | StatusMessage (exists), Alert, Toast, Badge, Skeleton, EmptyState, ErrorState, ProgressSteps | M1–M2 |
 | Overlay | Dialog, ConfirmDialog (optional reason), Drawer, Menu, Tooltip | M2–M3 |
@@ -119,8 +120,8 @@ Built only when a screen first needs it.
 | Data | DataTable (sort, filter, paging, row actions), DescriptionList, StatCard, Timeline | M3–M5 |
 | Commerce | ProductCard, ProductGallery, VariantPicker, Price, StockIndicator, CartGroup, OrderSummary, StatusBadge | M3–M5 |
 
-Dialogs, menus and selects have difficult keyboard and screen reader behaviour. In M2, evaluate an accessible unstyled
-library instead of writing them by hand (dependency decision, Proposed).
+M2-09 needs no library: `ConfirmDialog` is the native `<dialog>`, which keeps the focus and handles Escape by itself, and the account menu is a button that shows a list of links. Exist since then too: Checkbox, EmptyState,
+Alert, Skeleton. Selects, comboboxes and menus with arrow keys are harder: evaluate an accessible unstyled library when a screen needs one (dependency decision, Proposed).
 
 ### StatusBadge mapping
 

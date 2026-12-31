@@ -2,7 +2,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router';
 import { ApiError, hasCode } from '../../../shared/api/client';
-import { useCoordinator } from '../../../shared/session/SessionProvider';
+import { useCoordinator, useSession } from '../../../shared/session/SessionProvider';
 import { Alert } from '../../../shared/ui/Alert';
 import { Button } from '../../../shared/ui/Button';
 import { PageHeading } from '../../../shared/ui/PageHeading';
@@ -10,8 +10,9 @@ import { PasswordField, TextField } from '../../../shared/ui/TextField';
 import { TextLink } from '../../../shared/ui/TextLink';
 import { login } from '../api/auth';
 import { type Arrival, useAuthContext } from '../lib/arrival';
-import { FailureAlert } from '../components/FailureAlert';
-import { field, showFieldErrors, useAction } from '../lib/form';
+import { PasswordChangeNotice } from '../components/guards';
+import { FailureAlert } from '../../../shared/ui/FailureAlert';
+import { field, showFieldErrors, useAction } from '../../../shared/lib/form';
 import { nextParameter } from '../lib/returnPath';
 import { loginSchema } from '../schemas/schemas';
 
@@ -19,6 +20,8 @@ import { loginSchema } from '../schemas/schemas';
 export function LoginPage() {
   const coordinator = useCoordinator();
   const { arrival } = useAuthContext();
+  const session = useSession();
+  const passwordChange = 'passwordChange' in session ? session.passwordChange : undefined;
   const [parameters] = useSearchParams();
   const { run, failure } = useAction();
   const form = useForm({
@@ -55,6 +58,7 @@ export function LoginPage() {
       <title>Đăng nhập · CUN</title>
       <PageHeading>Đăng nhập</PageHeading>
       {!failure && arrival && <Welcome arrival={arrival} />}
+      {!failure && !arrival && passwordChange && <PasswordChangeNotice result={passwordChange} />}
       <FailureAlert failure={failure} keepFocus={code === 'INVALID_CREDENTIALS'}>
         {code === 'RATE_LIMITED' && (
           <>
