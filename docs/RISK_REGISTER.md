@@ -74,3 +74,4 @@ Likelihood and impact: L, M, H.
 | Item | Severity | Reach | Plan |
 |---|---|---|---|
 | minimatch 11.0.23, CVE-2026-162207 (GHSA-p9q2-3w37-w9wr), corrected in 11.0.25 | Medium | Development only: tools for code rules and types. Not in the built files or images | Next dependency maintenance; not part of M2-09. The CI gate stops at High and Critical |
+| NFR-06: no endpoint for basic metrics ([M2 report](M2_COMPLETION_REPORT.md#20-findings-risk-and-debt)) | Low | Operation. Logs and health exist | The owner chooses the milestone, M8 at the latest. Reachable only from inside the network |

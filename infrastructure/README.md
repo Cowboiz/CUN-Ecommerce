@@ -91,7 +91,7 @@ Nothing starts together with Docker Desktop.
 
 - Whoever opens this page can use every reset link in it. So it listens on this computer only, answers only to the name `localhost`, and must not run on a server.
 - [mailpit/Dockerfile](mailpit/Dockerfile) takes only the program out of the published image. For another version, change the number there; Dependabot proposes it.
-- The complete system writes links to <http://localhost:8088>, or the port in `CUN_WEB_PORT`. Its page for the reset comes in M2-08.
+- The complete system writes links to <http://localhost:8088>, or the port in `CUN_WEB_PORT`. The link opens the page for the new password there.
 
 ## First admin
 

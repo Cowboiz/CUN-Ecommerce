@@ -59,7 +59,7 @@ flowchart LR
 
 | Check | Same on your computer |
 |---|---|
-| Backend | `mvnw clean verify`; at least 533 fast and 616 PostgreSQL tests, none skipped. Includes the comparison with `docs/openapi.json` |
+| Backend | `mvnw clean verify`; at least 533 fast and 618 PostgreSQL tests, none skipped. Includes the comparison with `docs/openapi.json` |
 | Frontend | `npm ci`, `api:check` (types fit `docs/openapi.json`, and no generated file is missing in Git), `typecheck`, `typecheck:browser`, `lint`, `format:check`, `test:run` (at least 355 tests), `test:browser` (builds; at least 41 tests in Chrome) |
 | Secrets | `gitleaks git .` and `gitleaks dir .` |
 | Dependencies | Trivy on all Maven and npm packages |
