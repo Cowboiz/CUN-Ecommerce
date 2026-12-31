@@ -13,6 +13,8 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Not browser/, which belongs to Playwright.
+    include: ['{src,test}/**/*.test.{ts,tsx}'],
     setupFiles: ['test/setup.ts'],
     // Undo vi.spyOn and vi.stubGlobal after each test.
     restoreMocks: true,

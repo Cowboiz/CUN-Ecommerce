@@ -192,23 +192,73 @@ frontend/src/
 
 Features may import from `shared`, not from one another, and `shared` imports neither features nor `app`. ESLint checks this since M1-07.
 
-Exist today: `app` (router, query provider, one layout, not-found and error pages), the feature `status` (technical page), and `shared` with the theme,
-two components and the API client. The rest of this section is planned. [frontend/README.md](../frontend/README.md) explains daily use.
+Exist today: `app` (router, providers, two layouts, not-found and error pages), the features `status` and `auth` (login, registration, password reset), and `shared` with
+the theme, form components, the API client, generated types and the session. The rest of this section is planned. [frontend/README.md](../frontend/README.md) explains daily use.
 
 | Topic | Decision |
 |---|---|
 | Routing | Public routes, `/account/*`, `/seller/*`, `/admin/*`; the last two load lazily |
 | Protected routes | A route guard reads the current user. This is only for usability; the backend decides access |
-| Authentication state | A `GET /auth/me` query. Nothing is kept in `localStorage` |
+| Authentication state | One entry in the query cache, written only by the [session coordinator](#session-in-the-browser). Nothing is kept in the storage of the browser |
 | Server state | TanStack Query. After a mutation, refetch related data |
 | Client state | Component state or URL parameters (filters, page). Context only for small UI concerns |
 | Theming | CSS variables hold the semantic tokens and Tailwind reads them. A dark theme would redefine variables, not components |
 | Three areas | Storefront, Seller Center and Admin have separate layouts and lazy-loaded routes, and share `shared/ui` |
 | Forms | React Hook Form with Zod. Server field errors are shown on the matching field |
-| API client | One wrapper adds the CSRF header, parses errors and handles 401. Types are generated from OpenAPI |
+| API client | One wrapper adds the CSRF header, parses errors and handles 401. Types are generated from OpenAPI and committed; a function still checks each answer while the application runs |
 | Loading and errors | Every page defines loading, empty, error and success. The order button is disabled while pending and reuses its idempotency key on retry |
 | Accessibility | Semantic HTML, visible focus, labels, keyboard use, announced errors |
 | Responsive | Mobile first from 360 px |
+
+### Session in the browser
+
+All tabs of a browser share the cookies, so they share one login. [SessionCoordinator](../frontend/src/shared/session/coordinator.ts) is the only code that asks who is logged in and that
+sends changes. It uses two standard functions of browsers: Web Locks (one lock for all tabs of an origin) and BroadcastChannel (a message to the other tabs).
+
+| For | Method | Lock |
+|---|---|---|
+| `GET /auth/me` | `refresh` | Alone |
+| Login, registration with login, logout, password reset; password change in M2-09 | `change` | Alone, until the `GET /auth/me` afterwards has ended |
+| Every other change | `send` | Shared with other `send` |
+| Data of the user | `read` | None; `refresh` before and after if the token is not the known one |
+
+```mermaid
+stateDiagram-v2
+    [*] --> Initializing
+    Initializing --> Anonymous: 401 UNAUTHENTICATED
+    Initializing --> Authenticated: 200
+    Initializing --> Unavailable: no usable answer
+    Initializing --> Unsupported: no Web Locks or BroadcastChannel
+    Anonymous --> Authenticated: login
+    Authenticated --> Anonymous: logout, ended session
+    Authenticated --> Unavailable: result of a change is unknown,<br/>or the token has changed and nobody can say whose it is
+    Unavailable --> Anonymous: asked again
+    Unavailable --> Authenticated: asked again
+```
+
+- **One lock, never twice.** Work that holds the lock never asks for it again. `send` gives the shared lock back before it needs the exclusive one. So no tab waits for itself or in a circle.
+- **Work belongs to a session.** Each started action remembers the generation, a number in memory that changes with the account and with each new session of the same account. If it is
+  another one when the lock is free, the action ends with "session changed" and nothing is sent.
+- **The token closes the remaining gap.** The tab sends only the CSRF token with which it has read the user. The backend accepts only the token of the session in the cookie. So a request of A cannot act
+  on B, even if the cookies change after the check. A different token only means "ask again"; it says nothing about the person.
+- **One repetition at most,** and only after 403 `CSRF_TOKEN_INVALID`, which means that nothing has happened. After a missing answer or a 5xx CUN does not repeat; it asks `GET /auth/me` and tells the user what is unknown.
+- **The message between tabs is empty.** The receiver asks the backend, so a late message cannot bring an old state back.
+- **When the session changes, all cached data goes,** except queries with `meta: { public: true }`. Forgetting this mark costs a request and never shows data of somebody else.
+- **A failed check is not a check.** `refresh` never fails and may return the state of before, so it only serves pages. `read` and `send` need a check that has succeeded.
+- **A reset link belongs to one page.** Each opened link is one unchangeable object ([resetLink.ts](../frontend/src/features/auth/lib/resetLink.ts)). A result counts only while its link is still the present one, so a late
+  answer neither removes a newer link nor leads away from another page. The change of the password itself stays: it happened in the backend.
+
+**Rules for a query with data of the user** (first used in M2-09):
+
+1. Its `queryFn` calls the backend only inside `coordinator.read(...)`. Without a session that is proven before **and** after the request, it fails and no data reaches the cache.
+2. It never has `meta: { public: true }`. The mark is forbidden for everything that depends on the account, the role or a right, also when only one field does. It is for answers that are the same for a guest.
+3. It is used only below `RequireLogin`, which draws the pages of another account anew.
+4. It repeats by itself only after `unreachable`. After a `SessionError` a repetition would only wait again; the person decides.
+5. A failed reading is shown as a failure, never as "nothing here".
+
+What this does not solve: a request that is already on its way continues when its tab closes or gives up after 10 seconds. The next tab then gets the lock while the backend may still work on it. The state is repaired by the next
+`GET /auth/me`, but the old login or logout may take effect in between. Other browsers and devices do not take part. If a connection is cut before any answer, Chromium itself sends a `POST` a second time (measured in Edge 159: one `fetch`, two requests;
+not after a 502). For login, reset and logout this does no harm; orders need their [idempotency key](API_CONTRACT.md#idempotency) for this reason too.
 
 ## 7. Deployment
 

@@ -1,7 +1,7 @@
 # CUN Frontend
 
-React application. At this stage it has the design tokens, routing, an API client and one technical page that shows whether the backend
-answers. There is no shop screen yet.
+React application. At this stage it has the design tokens, routing, an API client, login, registration and password reset, and one technical page that shows whether the
+backend answers. There is no shop screen yet.
 
 ## Commands
 
@@ -18,7 +18,9 @@ cd frontend
 | Start on <http://localhost:5173> | `npm run dev` |
 | Test again after each change | `npm test` |
 | Test once, with an exit code | `npm run test:run` |
-| Check types | `npm run typecheck` |
+| Test in a real browser (Edge or Chrome) | `npm run test:browser` |
+| Write the types after a change of `docs/openapi.json` | `npm run api:types` |
+| Check types | `npm run typecheck`; `npm run typecheck:browser` |
 | Check code rules | `npm run lint` |
 | Check formatting; fix it | `npm run format:check`; `npm run format` |
 | Check types and build into `dist/` | `npm run build` |
@@ -43,11 +45,15 @@ src/
 ├── main.tsx            Starts React
 ├── app/                App.tsx (providers), router.tsx, layouts/, pages/ (not found, error)
 ├── features/status/    The technical page and its query
+├── features/auth/      Login, registration, password reset, route guards
 └── shared/
-    ├── api/client.ts   Requests and errors
+    ├── api/            client.ts (requests and errors), csrf.ts, generated/ (types, do not edit)
+    ├── session/        Who is logged in, for all tabs
+    ├── lib/            Zod and the rules for new passwords
     ├── theme/theme.css Design tokens, the only file with raw values
-    └── ui/             Button, StatusMessage
-test/                   Help for tests: MSW server, rendering, setup, tests with real connections
+    └── ui/             Button, TextField, PasswordField, Alert and others
+test/                   Help for tests: MSW server, model of the backend, rendering, setup, tests with real connections
+browser/                Tests in a real browser
 ```
 
 Create a folder with its first real file. ESLint refuses an import from `shared` to a feature, from one feature to another, or from a feature to `app`.
@@ -72,8 +78,25 @@ A `problem` needs the media type `application/problem+json`, the members of the 
 a code in capitals (`OUT_OF_STOCK`). A new business code needs no change in the client. On a good answer, a missing or malformed request ID is only left out:
 it helps to find log lines and does not decide whether the data is right.
 
-The error holds only the status, code and request ID after these checks. Its message is fixed. Do not log bodies, and do not store tokens: the session will be an `HttpOnly` cookie.
-Requests that change data, with the CSRF header, come with the login in M2.
+The error holds only the status, code, request ID, names of refused fields and waiting time after these checks. Its message is fixed. Do not log bodies, and do not store tokens.
+
+### Changes and data of the user
+
+`sendJson` needs the CSRF token, and only the [session coordinator](../docs/ARCHITECTURE.md#session-in-the-browser) gives it. So no request with a change can leave past it:
+
+```tsx
+const coordinator = useCoordinator();
+await coordinator.send(requestPasswordReset({ email })); // a change
+await coordinator.change((send) => send(login({ email, password }))); // starts, ends or replaces the session
+await coordinator.read(() => getAddresses()); // data of the user
+```
+
+Never call `change`, `send` or `refresh` inside the work that you pass to `change`: it would wait for itself. A query for data that belongs to nobody gets `meta: { public: true }`; all
+others are removed when the session changes. The mark is forbidden for data that depends on the account, the role or a right.
+
+`refresh` never fails, so it proves nothing. `read` does: it fails when nobody can confirm the session. Follow the
+[rules for a query with data of the user](../docs/ARCHITECTURE.md#session-in-the-browser). Decide by an error code only with `hasCode`, and add a new code to `STATUS_OF` in
+[client.ts](src/shared/api/client.ts). Do not use `useMutation` for passwords, because its cache keeps them.
 
 Use it through TanStack Query, as in [health.ts](src/features/status/api/health.ts).
 
@@ -94,5 +117,6 @@ await user.click(await screen.findByRole('button', { name: 'Kiểm tra lại' })
 - Answers, pages, globals and the query cache are new for each test ([setup.ts](test/setup.ts)).
 - ESLint refuses test code in production code.
 
-These tests do not prove that the backend really answers like this, nor anything about layout, focus ring or a real browser. After a change of
-the client, the proxy, the theme or a page, follow the [browser checklist](../docs/TESTING_STRATEGY.md#browser-checklist).
+`renderApp('/login')` with `startBrowser()` runs the whole application against a [model of the backend](test/fakeBackend.ts) with sessions and CSRF tokens. The [browser tests](../docs/TESTING_STRATEGY.md#tests-in-a-real-browser) use the same model.
+
+These tests do not prove that the backend really answers like this. After a change of the client, the proxy, the theme or a page, also run `npm run test:browser` and follow the [browser checklist](../docs/TESTING_STRATEGY.md#browser-checklist).

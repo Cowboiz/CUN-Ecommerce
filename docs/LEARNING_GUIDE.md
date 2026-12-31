@@ -2778,3 +2778,110 @@ Bốn file để đọc theo thứ tự: [SessionController](../backend/src/main
 - **Ví dụ trong CUN:** `WrongInputTests` lấy endpoint và trường từ `openapi.json`, nên endpoint mới tự được thử. Nhưng nó không tự nghĩ ra kiểu tấn công mới.
 - **Đánh đổi:** test rộng thì chậm. CUN chạy phép phá code trên bản sao một lần cho mỗi task, không chạy trong CI.
 - **Hỏi:** "Vậy cần thêm gì trước khi mở cho người dùng thật?" **Đáp:** "Người khác review, kiểm thử xâm nhập, giám sát, và quy định lưu trữ và truy cập log. Trong CUN đó là các cổng trước production ở M9."
+
+## 33. Màn hình đăng nhập và phiên ở frontend (M2-08)
+
+Code: [coordinator.ts](../frontend/src/shared/session/coordinator.ts), [features/auth](../frontend/src/features/auth). Thiết kế và giới hạn: [ARCHITECTURE.md](ARCHITECTURE.md#session-in-the-browser).
+
+### 33.1 Input controlled và uncontrolled, React Hook Form
+
+- **Là gì:** controlled thì React giữ giá trị và vẽ lại mỗi phím. Uncontrolled thì DOM giữ, code chỉ đọc khi cần.
+- **Trong CUN:** React Hook Form dùng uncontrolled: gõ email không vẽ lại cả form. `field()` trong [form.ts](../frontend/src/features/auth/lib/form.ts) nối ô với luật "rời ô mới báo lỗi, đang sai thì báo theo từng phím".
+- **Đánh đổi:** muốn hiện giá trị ở nơi khác phải theo dõi riêng (`watch`).
+- **Hỏi:** "Sao không dùng `useState` cho từng ô?" **Đáp:** "Được với một ô. Với nhiều ô thì phải tự viết trạng thái lỗi, focus ô sai đầu tiên, trạng thái đang gửi."
+
+### 33.2 Zod, resolver, và hai nơi kiểm tra
+
+- **Là gì:** Zod mô tả luật bằng code. Resolver là cầu nối để React Hook Form hỏi Zod.
+- **Client và server:** client kiểm tra để báo nhanh, server kiểm tra để an toàn. Ai cũng gọi được API mà không qua form. "Quá dễ đoán" chỉ server biết, vì danh sách nằm ở đó.
+- **Đánh đổi:** cùng một luật viết hai lần thì có thể lệch. Vì vậy [password-vectors.json](../backend/src/test/resources/password-vectors.json) được test của cả Java và TypeScript đọc.
+
+### 33.3 Code point, UTF-16 và byte
+
+- `"😀".length` là 2 (UTF-16), số code point là 1, số byte UTF-8 là 4. "ế" có thể là 1 hoặc 3 code point, tuỳ bàn phím, nên phải chuẩn hoá NFC trước.
+- **Trong CUN:** tối thiểu 15 đếm bằng code point, tối đa 72 đếm bằng byte vì bcrypt bỏ qua phần sau. Đổi `Array.from(x).length` thành `x.length` thì test "14 emoji" đỏ.
+
+### 33.4 Sinh type và kiểm tra khi chạy
+
+- Type sinh từ OpenAPI biến mất sau khi biên dịch. Nó bắt lỗi **code** lệch hợp đồng, không bắt lỗi **dữ liệu** sai.
+- **Trong CUN:** `types.gen.ts` cho trình biên dịch, `parseUser` cho lúc chạy. CI sinh lại và so: đổi tên một trường trong `openapi.json` thì `api:check` đỏ.
+- **Hỏi:** "Có type rồi sao còn parse?" **Đáp:** "Proxy có thể trả trang HTML với mã 200. Type không ngăn được điều đó."
+
+### 33.5 Cookie và vòng đời CSRF
+
+- `HttpOnly`: JavaScript không đọc được. `Secure`: chỉ đi qua HTTPS. `SameSite=Lax`: site khác gửi POST thì không kèm cookie.
+- CSRF token nằm trong session, cookie `XSRF-TOKEN` chỉ chở nó tới JavaScript. Đăng nhập và đăng xuất xoá cookie này, nên luôn phải gọi `GET /auth/me` sau đó.
+- **Hỏi:** "Có `SameSite` rồi còn cần token?" **Đáp:** "Trong CUN token còn một việc nữa: request của A mang token của A, nên server từ chối nếu cookie đã là của B."
+
+### 33.6 Máy trạng thái của phiên
+
+- Năm trạng thái, không phải hai. "Không hỏi được server" khác "chưa đăng nhập": mất mạng mà báo đã đăng xuất là nói sai.
+- **Trong CUN:** đăng xuất mà không có trả lời thì hiện "Chưa xác nhận được đăng xuất", vì người dùng có thể sắp rời máy công cộng.
+
+### 33.7 Route guard, chuyển hướng an toàn, SPA routing
+
+- Guard chỉ để tiện: ai cũng sửa được JavaScript trên máy họ. Server mới quyết định quyền.
+- `next` nằm trong địa chỉ nên người lạ viết được. `//evil.example`, `/\evil.example` đều dẫn ra ngoài. CUN chỉ nhận những ký tự chắc chắn an toàn, thay vì tìm và chặn mẫu xấu.
+- SPA: tải lại `/login` là hỏi server một file không tồn tại, nên nginx phải trả `index.html`.
+
+### 33.8 Race giữa các tab, Web Locks và BroadcastChannel
+
+- **Vấn đề:** các tab chung cookie nhưng không chung bộ nhớ. Tab 1 đăng xuất A, tab 2 đăng nhập B, tab 1 còn nút "Đổi mật khẩu" của A.
+- **Web Locks:** một khoá chung cho mọi tab; tab đóng thì trình duyệt tự nhả. **BroadcastChannel:** gửi tin cho tab khác.
+- **Khoá chưa đủ:** chờ khoá xong thì phiên có thể đã khác. Vì vậy mỗi thao tác nhớ `generation` lúc bấm và so lại trước khi gửi.
+- **Deadlock:** hai tab cùng giữ khoá chung và cùng xin khoá riêng thì chờ nhau mãi. `send` nhả khoá chung trước rồi mới xin khoá riêng.
+- **Giới hạn:** đóng tab không huỷ được việc server đang làm. Chromium còn tự gửi lại POST khi kết nối bị cắt mà chưa có trả lời: đo được một `fetch`, hai request. Đơn hàng vì vậy cần idempotency key.
+- **Hỏi:** "Sao không dùng `localStorage` làm khoá?" **Đáp:** "Tab bị đóng giữa chừng thì khoá còn mãi, và đọc rồi ghi không phải một bước."
+
+### 33.9 Huỷ query và làm mới query
+
+- `cancelQueries` bỏ câu trả lời đang tới, `removeQueries` xoá dữ liệu đã có, `invalidateQueries` đánh dấu cũ rồi tải lại nhưng **vẫn hiện** dữ liệu cũ.
+- **Trong CUN:** đổi người dùng thì phải huỷ và xoá. Chỉ `invalidate` thì B thấy địa chỉ của A trong chốc lát.
+
+### 33.10 Content Security Policy
+
+- **Là gì:** server nói với trình duyệt nguồn nào được chạy. Kẻ tấn công chèn được `<script>` thì script đó vẫn không chạy.
+- **Trong CUN:** không `unsafe-inline`, không `unsafe-eval`. Zod mặc định thử `new Function`, nên phải bật `jitless`. `style={{…}}` của React vẫn chạy, vì React đặt qua JavaScript chứ không viết vào HTML.
+- **Đánh đổi:** thêm nguồn mới, như ảnh từ nơi khác, là phải sửa chính sách.
+
+### 33.11 Accessibility và focus
+
+- Đổi trang trong SPA không tải lại, nên trình đọc màn hình không biết. CUN đưa focus tới `h1`.
+- Lỗi nối với ô bằng `aria-describedby`; nút đang chờ dùng `aria-disabled` để không mất focus.
+- **Hỏi:** "axe xanh là đạt WCAG AA?" **Đáp:** "Không. axe chỉ thấy một phần. Còn bàn phím, zoom, và trình đọc màn hình, phần cuối CUN chưa thử."
+
+### 33.12 MSW và trình duyệt thật
+
+- MSW nhanh và chọn được thứ tự trả lời, nhưng jsdom không có Web Locks, bố cục hay CSP. Test bằng khoá giả chỉ chứng minh code đúng **nếu** khoá thật giống vậy.
+- **Trong CUN:** cùng một backend giả chạy sau MSW và sau server thật cho Edge. Lỗi "mở liên kết đặt lại thứ hai trong cùng tab thì trang không đổi" chỉ trình duyệt thật tìm ra.
+
+### 33.13 Callback bất đồng bộ và vòng đời component
+
+- **Vấn đề:** `await` xong thì thế giới có thể đã khác. Component bị gỡ không làm dừng hàm đang chờ; `navigate()` và biến toàn cục vẫn có tác dụng.
+- **Trong CUN:** gửi form của liên kết A, mở liên kết B, rồi A mới trả lời. Bản cũ xoá token của B và đưa người dùng đi chỗ khác. Đăng ký cũng có lỗi cùng loại.
+- **Cách nghĩ:** sau mỗi `await`, hỏi "kết quả này còn thuộc về màn hình đang hiện không?".
+- **StrictMode** chạy effect hai lần khi phát triển, nên cờ "đang hiện" phải đặt lại trong effect, không chỉ lúc khởi tạo.
+
+### 33.14 Cô lập luồng nhạy cảm bằng danh tính
+
+- **Ý tưởng:** mỗi liên kết là một object không đổi. So `link === present` là biết luồng cũ hay mới; không cần so token.
+- **Vì sao không dùng biến `token` chung:** form của A đọc biến lúc gửi, mà validation là bất đồng bộ, nên có thể gửi token của B với mật khẩu gõ cho A.
+- **Giới hạn:** không hoàn tác việc backend đã làm. Mật khẩu của A vẫn đổi; chỉ giao diện của B không bị đụng.
+
+### 33.15 Fail-open và fail-closed
+
+- **Fail-open:** kiểm tra hỏng thì cho qua. **Fail-closed:** kiểm tra hỏng thì từ chối.
+- **Lỗi thật:** `refresh()` nuốt lỗi và trả về trạng thái cũ, `read()` thấy hàm chạy xong nên tưởng đã kiểm tra. Trang của An nhận dữ liệu của Bình.
+- **Bẫy nhỏ:** `undefined === undefined` là đúng. "Hai bên đều không có token" không phải "hai bên giống nhau".
+- **Đánh đổi:** fail-closed có lúc báo "Không kết nối được" dù phiên vẫn tốt. Với dữ liệu cá nhân thì đáng.
+
+### 33.16 Xác nhận lại phiên khi đọc dữ liệu riêng
+
+- Kiểm tra **trước** để không gửi nhầm, kiểm tra **sau** vì cookie có thể đổi trong lúc chờ. Thiếu một trong hai đều có test đỏ.
+- Lỗi thì ném ra, không trả về dữ liệu; React Query vì vậy không có gì để cất vào cache.
+- **Hỏi:** "Sao không khoá luôn như khi ghi?" **Đáp:** "Đọc nhiều và chậm; giữ khoá thì đăng xuất phải chờ mọi lần tải. Đọc nhầm thì bỏ kết quả được, ghi nhầm thì không."
+
+### 33.17 HTTP status và mã lỗi là một cặp
+
+- Mã `CSRF_TOKEN_INVALID` với 403 nghĩa là "chưa làm gì, gửi lại được". Cùng mã đó với 500 thì không chứng minh điều gì, và gửi lại có thể làm việc hai lần.
+- **Trong CUN:** bảng `STATUS_OF` ghi status duy nhất của từng mã mà frontend dựa vào. Sai cặp thì coi như trả lời hỏng. `hasCode()` chỉ nhận mã có trong bảng, nên quên khai báo là TypeScript báo lỗi.

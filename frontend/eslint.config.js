@@ -15,7 +15,8 @@ const tokenRules = [
 ];
 
 export default defineConfig(
-  globalIgnores(['dist']),
+  // The types are written by "npm run api:types".
+  globalIgnores(['dist', 'src/shared/api/generated']),
   js.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
@@ -40,8 +41,22 @@ export default defineConfig(
           selector: String.raw`ImportDeclaration[source.value=/(^|\u002F)test\u002F|\.test$|^(vitest|msw|@testing-library)/]`,
           message: 'Production code does not import test code.',
         },
+        {
+          selector: String.raw`ImportDeclaration[source.value=/^zod(\u002F|$)/]`,
+          message:
+            'Import z from src/shared/lib/zod.ts, which makes Zod work with our Content Security Policy.',
+        },
       ],
     },
+  },
+  {
+    files: ['src/shared/lib/zod.ts'],
+    rules: { 'no-restricted-syntax': 'off' },
+  },
+  {
+    // Playwright gives a function named "use" to its fixtures and reads their parameters. Neither has to do with React.
+    files: ['browser/**'],
+    rules: { 'react-hooks/rules-of-hooks': 'off', 'no-empty-pattern': 'off' },
   },
   // Direction of imports: app -> features -> shared (docs/ARCHITECTURE.md, section 6).
   {

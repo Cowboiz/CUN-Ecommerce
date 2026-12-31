@@ -42,7 +42,7 @@ jobs:
         run: ./mvnw -B -ntp clean verify
       - name: No test is missing
         run: |
-          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 513
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 533
           pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 616
 
   frontend:
@@ -62,13 +62,21 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      # Fails when docs/openapi.json has changed and the types have not.
+      - run: npm run api:check
       - run: npm run typecheck
+      - run: npm run typecheck:browser
       - run: npm run lint
       - run: npm run format:check
       - run: npm run test:run -- --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/vitest.xml"
       - name: No test is missing
-        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/vitest.xml" -Minimum 83
-      - run: npm run build
+        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/vitest.xml" -Minimum 261
+      # Builds first. Uses the Chrome of this computer, so nothing is downloaded.
+      - run: npm run test:browser -- --reporter=list,junit
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ runner.temp }}/browser.xml
+      - name: No browser test is missing
+        run: pwsh -File ../.github/scripts/check-tests.ps1 -Path "$RUNNER_TEMP/browser.xml" -Minimum 27
 
   secrets:
     name: Secrets
@@ -171,6 +179,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # For the browser test in the next step.
+      - run: npm ci
+        working-directory: frontend
       - run: pwsh -File scripts/test-stack.ps1
       - run: pwsh -File scripts/test-stack-failures.ps1
 

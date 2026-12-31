@@ -1,3 +1,5 @@
 dist
 # Documentation follows the other documents of the repository.
 *.md
+# Written by "npm run api:types".
+src/shared/api/generated

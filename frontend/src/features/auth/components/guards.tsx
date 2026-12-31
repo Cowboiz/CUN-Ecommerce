@@ -1,0 +1,96 @@
+import { useState } from 'react';
+import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router';
+import { useCoordinator, useSession } from '../../../shared/session/SessionProvider';
+import { Alert } from '../../../shared/ui/Alert';
+import { Button } from '../../../shared/ui/Button';
+import { PageHeading } from '../../../shared/ui/PageHeading';
+import { FormSkeleton } from '../../../shared/ui/Skeleton';
+import { useAuthContext } from '../lib/arrival';
+import { UNSUPPORTED } from '../lib/errorText';
+import { loginPath, returnPath } from '../lib/returnPath';
+
+/** Pages of an account. Only for convenience: the backend decides about every request (docs/ARCHITECTURE.md). */
+export function RequireLogin() {
+  const session = useSession();
+  const { pathname, search } = useLocation();
+  switch (session.status) {
+    case 'initializing':
+      return <FormSkeleton />;
+    case 'anonymous':
+      return <Navigate to={loginPath(pathname + search)} replace />;
+    case 'authenticated':
+      // Another account gets new pages, so nothing of the one before stays in them.
+      return <Outlet key={session.user.id} />;
+    case 'unavailable':
+      return <Unavailable logoutUnconfirmed={session.logoutUnconfirmed} />;
+    case 'unsupported':
+      return (
+        <Alert tone={UNSUPPORTED.tone} title={UNSUPPORTED.title}>
+          {UNSUPPORTED.text}
+        </Alert>
+      );
+  }
+}
+
+/** Login and registration. Leads away as soon as somebody is logged in, also when that happens in another tab. */
+export function GuestOnly() {
+  const session = useSession();
+  const context = useAuthContext();
+  const [parameters] = useSearchParams();
+  if (session.status === 'initializing') return <FormSkeleton />;
+  if (session.status === 'authenticated') {
+    return <Navigate to={returnPath(parameters.get('next'))} replace />;
+  }
+  return (
+    <>
+      {/* The form stays, so that nobody loses what they have typed. Submitting asks the server again. */}
+      <Outlet context={context} />
+      {session.status === 'unavailable' && <CheckAgain />}
+    </>
+  );
+}
+
+function CheckAgain() {
+  const { retry, busy } = useRetry();
+  return (
+    <div className="grid gap-2 text-center text-text-muted">
+      <p>Chưa kiểm tra được bạn đã đăng nhập hay chưa.</p>
+      <Button variant="outline" busy={busy} onClick={retry}>
+        Kiểm tra lại
+      </Button>
+    </div>
+  );
+}
+
+function Unavailable({ logoutUnconfirmed }: { logoutUnconfirmed: boolean }) {
+  const { retry, busy } = useRetry();
+  const title = logoutUnconfirmed ? 'Chưa xác nhận được đăng xuất' : 'Không kết nối được';
+  return (
+    <div className="grid justify-items-start gap-4">
+      <title>{`${title} · CUN`}</title>
+      <PageHeading takeFocus>{title}</PageHeading>
+      <p className="text-text-muted">
+        {logoutUnconfirmed
+          ? 'Máy chủ không trả lời, nên có thể bạn vẫn đang đăng nhập. Hãy kiểm tra lại trước khi rời máy này.'
+          : 'Chưa kiểm tra được bạn đã đăng nhập hay chưa. Hãy kiểm tra mạng rồi thử lại.'}
+      </p>
+      <Button busy={busy} onClick={retry}>
+        Kiểm tra lại
+      </Button>
+    </div>
+  );
+}
+
+function useRetry() {
+  const coordinator = useCoordinator();
+  const [busy, setBusy] = useState(false);
+  return {
+    busy,
+    retry: () => {
+      setBusy(true);
+      void coordinator.refresh().finally(() => {
+        setBusy(false);
+      });
+    },
+  };
+}

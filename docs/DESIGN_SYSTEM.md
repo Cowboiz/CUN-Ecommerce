@@ -100,7 +100,7 @@ and Vietnamese format: `1.250.000 ₫`.
 | Shadow | None on cards; one small shadow for menus, one medium for dialogs. ◇ Values: `0 4px 12px` black 8%, `0 12px 32px` black 16%; not used yet |
 | Breakpoints | 640 and 1024 px ([ranges](UI_UX_GUIDELINES.md#6-responsive-strategy)) |
 | Movement | 150 ms for hover, 200 ms for panels; none when the user prefers reduced motion |
-| Content width | Storefront up to 1280 px; Seller Center and Admin use the available width |
+| Content width | Storefront up to 1280 px; a page with one form 400 px (`max-w-form`); Seller Center and Admin use the available width |
 | Touch target | 44 × 44 px on touch layouts |
 
 Icons: Lucide, 20 px, 1.5 px stroke. An icon without visible text needs an accessible name.
