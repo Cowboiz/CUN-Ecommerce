@@ -43,7 +43,7 @@ jobs:
       - name: No test is missing
         run: |
           pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/surefire-reports/TEST-*.xml' -Minimum 533
-          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 616
+          pwsh -File .github/scripts/check-tests.ps1 -Path 'backend/target/failsafe-reports/TEST-*.xml' -Minimum 618
 
   frontend:
     name: Frontend

@@ -3,8 +3,8 @@
 A multi-vendor marketplace, starting with Fashion & Lifestyle, designed for Spring Boot, React and PostgreSQL.
 
 > **Status: M0 (architecture and planning) and M1 (foundation) are complete; M2 (accounts) is in progress.** The repository contains design
-> documents, a backend skeleton with a health check and a database connection, and a frontend skeleton with one technical status page. All three run
-> in containers with one command. No business feature is implemented yet.
+> documents, the backend with accounts, sessions and an audit trail, and the frontend with the pages for them. Everything runs
+> in containers with one command. People can register, log in, reset and change their password, and manage their profile and addresses. There is no shop yet.
 
 ## Planned highlights
 

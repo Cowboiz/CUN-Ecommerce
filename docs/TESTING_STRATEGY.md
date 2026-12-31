@@ -127,7 +127,7 @@ Update the direct dependency. Do not force the version of a transitive one witho
 
 **Exceptions** are in [.github/trivy](../.github/trivy), one file for each scanned target. Now there are 34: 31 for the PostgreSQL image and 3 for libraries of tests. The rules, enforced by `scan-vulnerabilities.sh`:
 
-- An entry names one CVE, the package **with its version**, a reason and an end date. After that date CI fails again. Decide again, do not simply move the date.
+- An entry names one CVE, the package **with its version**, a reason and an end date. From 00:00 UTC of that date CI fails again. Decide again, do not simply move the date.
 - An entry for one file is valid only for the reviewed file. Its SHA-256 is in the `.sha256` file next to the list. Another file, even with the same name and version, stops CI until it is assessed.
 - An exception never applies to another target, because each scan gets only its own list.
 - Only the owner accepts one, by merging the pull request. It is temporary and for development and CI, not for production: all are assessed again before M9.
@@ -226,7 +226,9 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Correlation ID from the client, equal to the request ID, new for each dispatch, left on the thread, or missing in the JSON or text log; column with text (M2-04) | `RequestIdFilterTests`, `JsonLogTests`, `AuditTests`, `RoleTests`, `AuditPrivacyTests` |
 | `UPDATE` or `DELETE` allowed on `audit_log`; audit with `REQUIRED` or `REQUIRES_NEW`; a failed entry is ignored; a text in an event, also with personal data (M2-04) | `AccountSchemaTests`, `AuditTests`, `AuditEventTests`, `AuditPrivacyTests` |
 | Reset link: no expiry, used twice, status not checked or only before the lock, older or other links survive; no new version; no lock of the account; audit entry missing, failure ignored or outside the transaction; no limit per address or account; old counters stay; work or the full line on the thread of the request; no CSRF check (M2-05) | `PasswordResetTests`, `PasswordResetRaceTests`, `ResetLinkWorkerTests`, `PasswordResetRequestTests` |
-| Worker for reset links at the stop: finishes the line as before, does not wait for started emails, is not stopped, waits too long (M2-05.1) | `ResetLinkWorkerShutdownTests`, `PasswordResetShutdownTests` |
+| Worker for reset links at the stop: finishes the line as before, does not wait for started emails, is not stopped, waits too long (M2-05.1); email before the link is stored, no waiting for a worker that waits for a lock (M2-10) | `ResetLinkWorkerShutdownTests`, `PasswordResetShutdownTests` |
+| The rows are not locked any more when the test of a held lock looks at them (M2-10.1) | `PasswordResetShutdownTests`: a second connection asks with `NOWAIT` |
+| Session store hides an error of the database, so somebody who is logged in counts as a guest (M2-10) | `test-stack.ps1` |
 | First admin: no advisory lock, no password or email proof, code never expires or can be guessed without end, any confirmation, version not compared, bean in the web application, pipe accepted as a terminal (M2-05) | `FirstAdminCommandTests`, `CommandTests`, `CommandLineTests` |
 | Level of the mail library not fixed; exception of the mail server logged with its message; hash of a token in a log line (M2-05) | `PasswordResetPrivacyTests` |
 | nginx without the limits for the reset; Mailpit answers foreign host names; nginx can reach the emails (M2-05) | `test-stack.ps1` |

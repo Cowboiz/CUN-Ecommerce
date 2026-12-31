@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 73 : 8
+$expectedChecks = $Part -eq 'All' ? 77 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -439,11 +439,47 @@ services:
 
         # Faults. The page must open in each of them.
         $null = Invoke-Sql migration "CREATE TABLE probe AS SELECT 'kept' AS value"
-        $null = Invoke-Compose stop db
-        Add-Check 'database stopped: health is 503 without details, the page opens' ((Test-Health '{"status":"DOWN"} 503') -and (Test-Start '/status'))
-        $null = Invoke-Compose start db
-        $recovered = Wait-Until { Test-Health $up }
-        Add-Check 'database back: backend recovers without a restart' ($recovered -and (Get-Container backend).State.StartedAt -eq $containers[1].State.StartedAt)
+        # Three times, because a connection that broke can stay in the pool: the database stops and returns while somebody is logged in (ID-21).
+        $cookie = '-H', "Cookie: CUN_SESSION=$session"
+        function Get-Mine { (Get-Page '/api/v1/auth/me' $cookie), (Get-Page '/api/v1/me/addresses' $cookie) }
+        # Without the times, which each request changes.
+        function Get-Stored { Invoke-Sql admin "SELECT md5((SELECT string_agg(a::text, '|' ORDER BY id) FROM cun.user_account a) || (SELECT string_agg(d::text, '|' ORDER BY id) FROM cun.address d) || (SELECT string_agg(primary_id || session_id, '|' ORDER BY primary_id) FROM cun.spring_session))" }
+        $mine = Get-Mine
+        $stored = Get-Stored
+        $ready = "$($mine.Status)" -eq '200 200' -and ($mine[1].Body | ConvertFrom-Json).items.Count -eq 1 -and $stored -match '^[0-9a-f]{32}$'
+        $faults, $returns = [Collections.Generic.List[string]]::new(), [Collections.Generic.List[string]]::new()
+        $page = $true
+        foreach ($round in 1..3) {
+            $down = [Diagnostics.Stopwatch]::StartNew()
+            $null = Invoke-Compose stop db
+            $answers = @(Get-Mine) + (Send-Mine PATCH '' @{ displayName = 'Changed during the fault' })
+            $health = Get-Page '/api/actuator/health'
+            $page = $page -and (Test-Start '/status')
+            foreach ($answer in $answers) {
+                $problem = $answer.Body | ConvertFrom-Json -ErrorAction Ignore
+                # Exit 0: the answer is complete. A deleted cookie would log the person out because of the fault.
+                if ($answer.Exit -ne 0 -or $answer.Status -notin '500', '503' -or $answer.Headers['Content-Type'] -ne 'application/problem+json' -or $problem.requestId -ne "$($answer.Headers['X-Request-ID'])" -or
+                    $answer.Headers['Set-Cookie'] -or $answer.Body -match "(?i)sql|jdbc|hikari|postgres|exception|\tat |$person|$session") { $faults.Add("round ${round}: exit $($answer.Exit), $($answer.Status), $($problem.code), cookies $(@($answer.Headers['Set-Cookie'] | Where-Object { $_ }).Count)") }
+            }
+            if ("$($health.Body) $($health.Status)" -ne '{"status":"DOWN"} 503') { $faults.Add("round ${round}: health $($health.Status)") }
+            $null = Invoke-Compose start db
+            $downtime = $down.Elapsed.TotalSeconds
+            $back = [Diagnostics.Stopwatch]::StartNew()
+            $healthy = $private = $null
+            $seen = [Collections.Generic.List[string]]::new()
+            while ($back.Elapsed.TotalSeconds -lt 60 -and -not ($null -ne $healthy -and $null -ne $private)) {
+                if ($null -eq $healthy -and (Test-Health $up)) { $healthy = $back.Elapsed.TotalSeconds }
+                if ($null -eq $private) { $answer = Get-Page '/api/v1/me/addresses' $cookie; $seen.Add($answer.Status); if ($answer.Status -eq '200') { $private = $back.Elapsed.TotalSeconds } }
+                Start-Sleep -Milliseconds 250
+            }
+            $after = Get-Mine
+            Write-Host ('      round {0}: database away {1:n1} s, private API {2}, health {3}; after the start: health {4:n1} s, private API {5:n1} s ({6})' -f $round, $downtime, "$($answers.Status)", $health.Status, $healthy, $private, "$seen")
+            if ($null -eq $healthy -or $null -eq $private -or $seen -contains '401' -or $after[0].Body -cne $mine[0].Body -or $after[1].Body -cne $mine[1].Body -or (Get-Stored) -ne $stored) { $returns.Add("round ${round}: health $healthy, private $private, $seen, $($after.Status)") }
+        }
+        Add-Check 'database stopped: health is 503 without details, the page opens' ($page -and -not ($faults -match 'health'))
+        Add-Check 'database stopped: somebody who is logged in gets a complete error without details, and stays logged in' ($ready -and -not $faults) "$ready $($faults -join '; ')"
+        Add-Check 'database back: backend recovers without a restart' ((Test-Health $up) -and (Get-Container backend).State.StartedAt -eq $containers[1].State.StartedAt)
+        Add-Check 'database back: the same session works, and nothing has changed' ($ready -and -not $returns) ($returns -join '; ')
 
         $null = Invoke-Compose stop backend
         $stopped = Get-Container backend
@@ -461,6 +497,37 @@ services:
         # The session is in the database. Afterwards only the cookie of the ended session is left, as if somebody had copied it.
         $me = Get-Page '/api/v1/auth/me' @('-H', "Cookie: CUN_SESSION=$session")
         Add-Check 'session survives a new container' ($me.Status -eq '200' -and ($me.Body | ConvertFrom-Json).id -eq $accountId) "$($me.Status)"
+
+        # The backend stops while its worker for reset links waits for a row that another transaction has locked (ID-14).
+        $links = "SELECT count(*) || ' ' || (count(*) FILTER (WHERE used_at IS NULL)) FROM cun.password_reset_token"
+        $linksBefore, $emailsBefore = (Invoke-Sql admin $links), (Get-Mail 'messages').total
+        # Ends when it is told to, at the latest after two minutes.
+        $null = Invoke-Compose exec -d db bash -c ('PGPASSWORD=$(cat /run/secrets/db_admin_password) PGAPPNAME=holder psql -h 127.0.0.1 -U cun_admin -d cun ' +
+            "-c `"BEGIN; SELECT id FROM cun.user_account WHERE email = 'second@example.test' FOR NO KEY UPDATE; SELECT pg_sleep(120)`"")
+        $locked = Wait-Until { (Invoke-Sql admin "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'holder' AND wait_event = 'PgSleep'") -eq '1' }
+        $asked = Send-Json 'password-reset-requests' @{ email = 'second@example.test' }
+        $waiting = "SELECT count(*) FROM pg_stat_activity w JOIN pg_stat_activity h ON h.pid = ANY (pg_blocking_pids(w.pid)) WHERE w.usename = 'cun_app' AND h.application_name = 'holder'"
+        $waits = Wait-Until { (Invoke-Sql admin $waiting) -eq '1' }
+        $duration = [Diagnostics.Stopwatch]::StartNew()
+        $null = Invoke-Compose stop backend
+        $seconds = $duration.Elapsed.TotalSeconds
+        $stopped = Get-Container backend
+        $left = Invoke-Sql admin $waiting
+        $null = Invoke-Sql admin "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'holder'"
+        $free = Wait-Until { (Invoke-Sql admin "SELECT count(*) FROM pg_stat_activity WHERE usename = 'cun_app'") -eq '0' }
+        $unchanged = (Invoke-Sql admin $links) -eq $linksBefore -and (Get-Mail 'messages').total -eq $emailsBefore
+        Write-Host ('      stop with a waiting worker: {0:n1} s, exit code {1}, statements left in PostgreSQL {2}' -f $seconds, $stopped.State.ExitCode, $left)
+        # 137 would mean that Docker had to kill it after 35 seconds.
+        Add-Check 'backend stops by itself while its worker waits for the database, and leaves no link and no email' ($locked -and $asked.Status -eq '202' -and $waits -and $stopped.State.ExitCode -eq 143 -and $free -and $unchanged) `
+            "$locked $($asked.Status) $waits, $seconds s, exit code $($stopped.State.ExitCode), $free $unchanged"
+        $null = Invoke-Compose up -d --wait --no-deps backend
+        $ready = Wait-Until { Test-Health $up }
+        $asked = Send-Json 'password-reset-requests' @{ email = 'second@example.test' }
+        Add-Check 'the next start sends a link again' ($ready -and $asked.Status -eq '202' -and (Wait-Until { (Get-Mail 'messages').total -eq $emailsBefore + 1 }) -and (Invoke-Sql admin $links) -ne $linksBefore) "$ready $($asked.Status)"
+        # nginx forgets the two requests, so that the floods below are counted from zero.
+        $null = Invoke-Compose restart --no-deps web
+        if (-not (Wait-Until { Test-Health $up })) { throw 'nginx did not come back.' }
+
         $cookies = '-H', "Cookie: CUN_SESSION=$session; XSRF-TOKEN=$userToken", '-H', "X-XSRF-TOKEN: $userToken"
         $logout = Get-Page '/api/v1/auth/logout' (@('-X', 'POST') + $cookies)
         $replay = (Get-Page '/api/v1/auth/me' $cookies), (Get-Page '/api/v1/auth/logout' (@('-X', 'POST') + $cookies))

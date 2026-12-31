@@ -1,6 +1,6 @@
 # API Contract
 
-Status: standards **Accepted**. Implemented: the error format and the request ID (M1-05), and `POST /auth/register` (M2-02). All other endpoints are **Proposed**.
+Status: standards **Accepted**. Implemented: the error format and the request ID (M1-05), and all endpoints of M2. Endpoints of later milestones are **Proposed**.
 For implemented endpoints the generated document [openapi.json](openapi.json) is the authority; this file keeps the standards and the plan.
 
 ## 1. Standards

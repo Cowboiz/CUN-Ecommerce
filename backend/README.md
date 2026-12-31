@@ -95,7 +95,7 @@ Start Mailpit together with the database ([infrastructure](../infrastructure/REA
 Invoke-WebRequest http://localhost:8080/api/v1/auth/password-reset-requests -Method Post -WebSession $guest -Headers @{ 'X-XSRF-TOKEN' = $token } -ContentType application/json -Body '{"email":"an@example.com"}'
 ```
 
-The answer is 202 for every address. If no email comes, the log says why. Copy the part after `#token=` from the link; its page comes in M2-08:
+The answer is 202 for every address. If no email comes, the log says why. The link opens the page of the frontend. To try the API alone, copy the part after `#token=`:
 
 ```powershell
 $link = Read-Host 'Token'

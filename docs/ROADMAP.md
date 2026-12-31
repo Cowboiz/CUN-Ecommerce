@@ -75,7 +75,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Scope | Register, login, logout, profile, password change and email reset, addresses, roles, first admin, audit recording |
 | Out of scope | Email verification, social login, real email provider |
 | Dependencies | M1; screens SF-11 to SF-16 validated |
-| Tasks | See [M2_PLAN.md](M2_PLAN.md) (Proposed): account schema; security filter chain; session store; CSRF; reset tokens and Mailpit; `audit` module; address API; frontend auth and route guards |
+| Tasks | See [M2_PLAN.md](M2_PLAN.md): account schema; security filter chain; session store; CSRF; reset tokens and Mailpit; `audit` module; address API; frontend auth and route guards |
 | Deliverables | Working account area |
 | Acceptance | All FR-ID criteria; session ID changes at login; request without CSRF token returns 403 |
 | Testing | Security tests, address isolation, login and reset limits, reset token reuse and expiry |
@@ -179,11 +179,11 @@ starts by validating their detailed design with the owner. Items below are addit
 | | |
 |---|---|
 | Objective | Evidence that the system meets its targets |
-| Requirements | NFR-01 to 05 and 09 verified |
+| Requirements | NFR-01 to 06 and 09 verified |
 | Scope | Load test, accessibility and security review, fixes |
-| Out of scope | New features |
+| Out of scope | New features, except the basic metrics that NFR-06 still misses |
 | Dependencies | M7 |
-| Tasks | Generate 10,000 products; load test; query tuning; OWASP Top 10 review; keyboard and screen reader pass |
+| Tasks | **First, as a task of its own:** basic metrics (NFR-06), design and access approved by the owner, not reachable from the Internet. Then: generate 10,000 products; load test, also with the database stopped; query tuning; OWASP Top 10 review; keyboard and screen reader pass; Firefox and Safari |
 | Deliverables | Reports with measured numbers, including misses |
 | Acceptance | Targets met, or gap documented and accepted by the owner |
 | Testing | Full regression |

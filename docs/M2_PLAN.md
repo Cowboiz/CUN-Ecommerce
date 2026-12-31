@@ -919,7 +919,7 @@ Two rules of M2-08.1 that the owner accepted with it: a query is never marked as
 
 ### M2-09 evidence
 
-**In review.** SF-11, SF-12 and the account menu are built. The two-tab journey has passed in Edge against nginx, the backend and PostgreSQL (`scripts/test-stack.ps1`, 73 checks). Twelve deliberate faults are all found ([list](TESTING_STRATEGY.md)); one of them, a private query past the coordinator, was found only after a missing test was added.
+**M2-09 is done**, merged as `aabb645` ([PR 30](https://github.com/Cowboiz/CUN-Ecommerce/pull/30)); CI on `main` passed. SF-11, SF-12 and the account menu are built. The two-tab journey has passed in Edge against nginx, the backend and PostgreSQL (`scripts/test-stack.ps1`, 73 checks). Twelve deliberate faults are all found ([list](TESTING_STRATEGY.md)); one of them, a private query past the coordinator, was found only after a missing test was added.
 
 Two gaps in the coordinator had to be closed before the first page could use private data:
 
@@ -960,7 +960,7 @@ Found by the tests of M2-09:
 | A change waits while another tab gets a new session of the same account | It is not sent, and the typed text stays. The next click is sent once | 9 |
 | Logout and login of B while a change of A waits for its answer | The logout waits. Neither the result nor the data of A is ever on a page of B | 10 |
 
-**Corrections of the review (M2-09.1).** Each was first reproduced on `b7ade5a`:
+**Corrections of the review (M2-09.1).** P2-A, P2-B and P3 are **closed** (owner, 2026-12-31). The owner accepted the limits below and the lost update of addresses. Each finding was first reproduced on `b7ade5a`:
 
 | Finding | Before | Now |
 |---|---|---|
@@ -986,3 +986,7 @@ Decided while building, **Accepted** by the owner on 2026-12-31:
 | A form stays while the same account gets a new session; it goes when the account changes or nobody is logged in | Nothing private reaches somebody else, and a password change in another tab costs no typing |
 | Reading private data is never repeated automatically | The person sees the failure at once and decides |
 | New token `color-overlay` behind dialogs | The design named a dialog, but no colour behind it |
+
+### M2-10 evidence
+
+**M2-10 is in review.** Results, measurements and open items are in the [completion report](M2_COMPLETION_REPORT.md). ID-21 and the stop while a worker waits for a lock, which M2-05.1 left open, now have tests. Neither needed a change of the application. A request for a link that is lost at a stop still counts for RL-5c, because the count is committed before the worker waits for the lock.

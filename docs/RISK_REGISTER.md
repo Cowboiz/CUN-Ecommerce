@@ -71,6 +71,15 @@ Likelihood and impact: L, M, H.
 
 ## Maintenance backlog
 
-| Item | Severity | Reach | Plan |
-|---|---|---|---|
-| minimatch 11.0.23, CVE-2026-162207 (GHSA-p9q2-3w37-w9wr), corrected in 11.0.25 | Medium | Development only: tools for code rules and types. Not in the built files or images | Next dependency maintenance; not part of M2-09. The CI gate stops at High and Critical |
+"Accepted for M2" means that M2 may end with it, not that it is solved.
+
+| Item | Severity | State | Reach | Plan |
+|---|---|---|---|---|
+| minimatch 11.0.23, CVE-2026-162207 (GHSA-p9q2-3w37-w9wr), corrected in 11.0.25 | Medium | Open | Development only: tools for code rules and types. Not in the built files or images | Next dependency maintenance; not part of M2-09. The CI gate stops at High and Critical |
+| NFR-06 is PARTIAL: no endpoint for basic metrics ([M2 report](M2_COMPLETION_REPORT.md#20-findings-risk-and-debt), 1) | Low | Accepted for M2, open | Operation. Logs, request ID and health exist | Own task before the load test of M8 ([roadmap](ROADMAP.md#m8--integration-and-quality)). The owner approves design and access then. Never reachable from the Internet |
+| While the database is away, a request waits before it fails: about 7 s on the owner's computer, much less in CI ([M2 report](M2_COMPLETION_REPORT.md#12-database-stops-and-returns-id-21)) | Low | Accepted for M2, open | Many at once could use up all threads. Not tried under load | Load test of M8 with the database stopped; find the cause before a setting is changed |
+| While the database is away, health answers 500 instead of 503 to a browser with a session ([M2 report](M2_COMPLETION_REPORT.md#20-findings-risk-and-debt), 4) | Low | Accepted for M2, open | Only requests with a session cookie. Docker asks without one and gets 503 | M8, before monitoring is set up in M9 |
+| No `lock_timeout`: a statement can wait in PostgreSQL after the application has ended ([M2 report](M2_COMPLETION_REPORT.md#13-stop-while-a-worker-waits-for-a-lock)) | Low | Accepted for M2, open | Only while another transaction holds the lock; it is undone afterwards | Decide in M4 with the lock order, for all modules |
+| A reset link that is lost at a stop still counts for RL-5c ([M2 report](M2_COMPLETION_REPORT.md#13-stop-while-a-worker-waits-for-a-lock)) | Low | Found in M2-10.1, open | One of three tries in an hour, for at most the requests that had begun | Decide in M4 together with `lock_timeout` |
+| NFR-04 is PARTIAL: no screen reader was tried ([M2 report](M2_COMPLETION_REPORT.md#8-screens)) | Medium | Accepted for M2, open | All pages. Axe and keyboard are checked, which is no certificate for WCAG 2.2 AA | M8, screen reader pass |
+| Firefox and Safari are NOT TESTED ([M2 report](M2_COMPLETION_REPORT.md#8-screens)) | Medium | Accepted for M2, open | All pages. Support is not claimed | M8 |

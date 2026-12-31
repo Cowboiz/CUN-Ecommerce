@@ -59,5 +59,5 @@ Details and decisions: [M2_PLAN.md](M2_PLAN.md). The order below and decisions D
 | M2-07 | Audit and privacy verification, [report](M2_PRIVACY_VERIFICATION.md) | DONE | M2-05, M2-06 |
 | M2-07.2 | V8: narrower UPDATE on `user_account`, [finding 3](M2_PRIVACY_VERIFICATION.md#8-findings) | DONE | M2-07 |
 | M2-08 | Login screens | DONE. Merged as `c158b23` ([PR 28](https://github.com/Cowboiz/CUN-Ecommerce/pull/28)); js-yaml 4.3.3 as `0a0aa4e` ([PR 29](https://github.com/Cowboiz/CUN-Ecommerce/pull/29)) | M2-03, M2-05, screens approved |
-| M2-09 | Account screens | IN REVIEW | M2-06, M2-08 |
-| M2-10 | Acceptance | TODO | M2-07, M2-09 |
+| M2-09 | Account screens | DONE. Merged as `aabb645` ([PR 30](https://github.com/Cowboiz/CUN-Ecommerce/pull/30)) | M2-06, M2-08 |
+| M2-10 | Acceptance, [report](M2_COMPLETION_REPORT.md) | IN REVIEW | M2-07, M2-09 |

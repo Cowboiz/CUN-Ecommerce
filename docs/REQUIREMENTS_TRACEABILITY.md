@@ -8,8 +8,8 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 |---|---|---|---|
 | FR-ID-01 | identity | M2 | Valid data creates a Customer; a duplicate email (case-insensitive) returns 409; the password is stored only as a hash. Backend implemented in M2-02; screen SF-14 in M2-08 |
 | FR-ID-02 | identity | M2 | Login changes the session ID; after logout the old session returns 401. Backend implemented in M2-03 (`LoginTests`, `SessionTests`, `FailedLoginLimitTests`); screen SF-13 in M2-08 (`coordinator.test.ts`, `tabs.spec.ts`) |
-| FR-ID-03 | identity | M2 | Changing the password requires the current one and ends the user's other sessions. Backend implemented in M2-06 (`ProfileTests`, `PasswordChangeTests`); screen SF-11 in M2-09, in review (`account.test.tsx`, `accounts.spec.ts`) |
-| FR-ID-04 | identity | M2 | At most one default address; another user's address returns 404. Backend implemented in M2-06 (`AddressTests`); screen SF-12 in M2-09, in review (`account.test.tsx`, `pages.spec.ts`) |
+| FR-ID-03 | identity | M2 | Changing the password requires the current one and ends the user's other sessions. Backend implemented in M2-06 (`ProfileTests`, `PasswordChangeTests`); screen SF-11 in M2-09 (`account.test.tsx`, `accounts.spec.ts`) |
+| FR-ID-04 | identity | M2 | At most one default address; another user's address returns 404. Backend implemented in M2-06 (`AddressTests`); screen SF-12 in M2-09 (`account.test.tsx`, `pages.spec.ts`) |
 | FR-ID-05 | identity | M2 | Same response and similar timing for known and unknown emails; a link works once, expires, and ends all sessions when used; the database holds no usable token. Backend implemented in M2-05 (`PasswordResetTests`, `PasswordResetRaceTests`, `PasswordResetPrivacyTests`); screens in M2-08 |
 | FR-SEL-01 | seller | M3 | A second application is refused with 409 while one is pending or a shop exists |
 | FR-SEL-02 | seller | M3 | Only Admin may decide; approval grants Seller; invalid transitions return 409; after suspension the seller's next request to any seller operation returns 403 `SHOP_SUSPENDED` |
@@ -52,7 +52,13 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 | FR-ADM-05 | audit | M7 (recording from M2) | Each action listed in SECURITY section 5 creates one entry with actor, target and time; entries cannot be edited through the application. Recording implemented in M2-04 (`AuditTests`), the first real actions in M2-05 (`PasswordResetTests`, `FirstAdminCommandTests`) |
 
 Non-functional requirements: NFR-01 M5–M6; NFR-02 M8; NFR-03 every milestone; NFR-04 and NFR-05 every
-UI milestone and M8; NFR-06 M1; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.
+UI milestone and M8; NFR-06 M1 and M8; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.
 For M2, NFR-03 and NFR-06 are checked together in [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md).
 
-NFR-04 and NFR-05 in M2: `pages.spec.ts` checks every login and account page with axe, by keyboard and from 1280 down to 320 px. A screen reader has not been tried.
+State at the end of M2 ([report](M2_COMPLETION_REPORT.md#17-traceability)):
+
+| ID | State | Shown | Missing |
+|---|---|---|---|
+| NFR-04 | **PARTIAL** | `pages.spec.ts`: axe and keyboard on every login and account page. No certificate for WCAG 2.2 AA | Screen reader: M8 |
+| NFR-05 | PASS in Edge and Chrome | `pages.spec.ts`: 1280 down to 320 px | Firefox and Safari **NOT TESTED**: M8 |
+| NFR-06 | **PARTIAL** | Structured logs, request ID and health (`JsonLogTests`, `RequestIdTests`, `test-stack.ps1`) | Basic metrics: own task before the load test of M8 |

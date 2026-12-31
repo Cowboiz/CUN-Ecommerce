@@ -3003,3 +3003,130 @@ Code: [features/account](../frontend/src/features/account), [account.tsx](../fro
 - **Trong CUN:** ba câu khác nhau cho ba điều khác nhau: "đã đổi", "chưa rõ đã đổi hay chưa", "đã đổi nhưng chưa rõ phiên". Đường kiểm tra là đăng nhập lại, nơi mật khẩu đúng tự chứng minh.
 - **Tương tự:** tên đã lưu mà đọc lại thất bại thì nói cả hai điều. Nút trong thông báo chỉ **đọc**, không gửi lại lệnh lưu.
 - **Hỏi:** "Bằng chứng nào mới đủ?" **Đáp:** "Một kết quả chỉ có thể xảy ra trong đúng một trường hợp."
+
+## 35. Nghiệm thu một milestone (M2-10)
+
+Kết quả và số đo: [M2_COMPLETION_REPORT.md](M2_COMPLETION_REPORT.md). Mục này giải thích cách nghĩ phía sau.
+
+### 35.1 Acceptance testing
+
+- **Là gì:** kiểm tra sản phẩm có đúng **yêu cầu** không, chứ không phải code có chạy không.
+- **Cơ chế:** đi từ từng yêu cầu ra bằng chứng. Yêu cầu nào không có bằng chứng là chưa đạt, dù mọi test đều xanh.
+- **Trong CUN:** CI xanh 8/8, nhưng ID-21 chưa có test nào gửi request có phiên trong lúc database tắt. Chỉ khi đi từ yêu cầu mới thấy lỗ này.
+- **Đánh đổi:** tốn thời gian mà không thêm tính năng. Bù lại, milestone sau không xây trên phần chưa chắc.
+- **Hỏi:** "Test xanh hết sao còn phải nghiệm thu?" **Đáp:** "Test chỉ trả lời câu hỏi đã được viết ra. Nghiệm thu tìm câu hỏi còn thiếu."
+
+### 35.2 Definition of Done
+
+- **Là gì:** danh sách điều kiện để gọi một việc là xong, chốt **trước** khi làm.
+- **Trong CUN:** xong nghĩa là có test, tài liệu đúng, CI xanh, có người review độc lập và đã merge. Vì vậy tác vụ ở trạng thái IN REVIEW tới khi merge.
+- **Đánh đổi:** chậm hơn "chạy được là xong", nhưng không để nợ ẩn.
+- **Hỏi:** "Ai quyết định là xong?" **Đáp:** "Danh sách quyết định, người review xác nhận. Người viết code không tự duyệt mình."
+
+### 35.3 Traceability matrix
+
+- **Là gì:** bảng nối yêu cầu → test → bằng chứng → trạng thái.
+- **Trong CUN:** sáu trạng thái. PARTIAL và ACCEPTED LIMITATION quan trọng nhất, vì chúng nói thật phần còn thiếu. Ví dụ: khoá tài khoản mới được thử bằng SQL, màn hình cho admin tới M7 mới có.
+- **Đánh đổi:** bảng cũ đi nhanh nếu không cập nhật cùng code.
+- **Hỏi:** "Khác gì phần trăm coverage?" **Đáp:** "Coverage đếm dòng code đã chạy. Ma trận đếm yêu cầu đã chứng minh. Dòng code thiếu hẳn thì coverage không thấy."
+
+### 35.4 Fresh clone và reproducible build
+
+- **Là gì:** người mới chỉ với repository và tài liệu dựng được hệ thống. Reproducible nghĩa là cùng commit cho cùng kết quả.
+- **Cơ chế:** `package-lock.json`, Maven Wrapper, phiên bản image và `.node-version` khoá đầu vào.
+- **Trong CUN:** clone mới có mật khẩu, cổng, project Compose, cache Maven và npm riêng. JDK, Docker, base image và Windows thì **dùng lại**, nên đây không phải máy mới hoàn toàn.
+- **Đánh đổi:** tải lại mọi thư viện nên lâu, nhưng phát hiện thứ "chỉ có trên máy tôi".
+- **Hỏi:** "Fresh clone khác máy sạch thế nào?" **Đáp:** "Clone mới kiểm tra repository. Máy sạch kiểm tra thêm công cụ và hệ điều hành. Phải nói rõ mình đã làm cái nào."
+
+### 35.5 Regression, integration và E2E
+
+- **Là gì:** regression là chạy lại để biết thứ cũ còn đúng. Integration là vài phần thật ghép với nhau. E2E là đi từ trình duyệt tới database.
+- **Trong CUN:** test nhanh không cần Docker, test với PostgreSQL thật, rồi `test-stack.ps1` với image thật và Edge. Càng lên cao càng ít test và càng chậm.
+- **Đánh đổi:** E2E tìm lỗi ghép nối mà tầng dưới không thấy, nhưng khi đỏ thì khó biết đỏ ở đâu.
+- **Hỏi:** "Sao không viết toàn E2E?" **Đáp:** "Chậm, khó tạo tình huống hiếm, và khó chỉ ra nguyên nhân."
+
+### 35.6 Negative testing
+
+- **Là gì:** cố tình làm hỏng code để xem test có đỏ không.
+- **Cơ chế:** chạy bản đúng trước (đối chứng xanh), rồi từng bản lỗi. Lỗi mà test vẫn xanh là lỗ hổng của **test**.
+- **Trong CUN:** script hệ thống có một script thứ hai chuyên kiểm tra nó.
+- **Bẫy:** một lần thử có bốn check đỏ, nhưng ba check đỏ vì bản sao thiếu `node_modules`. Chỉ được tính check đỏ **vì lỗi đã cài**.
+- **Đánh đổi:** chỉ chứng minh cho những lỗi mình nghĩ ra.
+- **Hỏi:** "Vì sao cần đối chứng?" **Đáp:** "Nếu bản đúng cũng đỏ thì màu đỏ của bản lỗi không nói gì."
+
+### 35.7 Failure injection
+
+- **Là gì:** gây sự cố thật trong lúc chạy: tắt database, giữ khoá, để mail server im lặng.
+- **Trong CUN:** ID-21 tắt container `db` ba vòng khi đang có người đăng nhập. Người đó phải nhận lỗi đủ, không bị coi là khách, và phiên cũ phải dùng lại được.
+- **Lý do ba vòng:** kết nối hỏng có thể còn trong pool. Một lần may mắn không chứng minh gì.
+- **Đánh đổi:** cần môi trường dùng một lần. Không bao giờ làm trên database đang dùng.
+- **Hỏi:** "Vì sao lỗi database không được thành 401?" **Đáp:** "401 nói 'bạn chưa đăng nhập', là sai sự thật. Frontend sẽ xoá phiên và người dùng mất việc đang làm."
+
+### 35.8 Connection pool sau sự cố
+
+- **Là gì:** pool giữ sẵn kết nối. Database tắt thì các kết nối đó chết mà pool chưa biết.
+- **Cơ chế:** HikariCP kiểm tra kết nối khi lấy ra, bỏ cái chết và mở cái mới, chờ tối đa `connection-timeout` (CUN: 5 giây) rồi báo lỗi.
+- **Trong CUN:** trên máy phát triển, PostgreSQL nhận kết nối lại sau 0,6 giây và backend trả lời sau 2,4–3,6 giây khi hỏi chồng nhau. Script hỏi **lần lượt** đo ra tới 8,2 giây; CI đo ra 0,8–4,9 giây. **Giả thuyết**, chưa chứng minh: request đang chờ che mất lúc hệ thống đã sống lại. Cùng một code mà ba con số, nên luôn ghi kèm môi trường và cách đo.
+- **Đánh đổi:** timeout dài thì ít lỗi giả nhưng request treo lâu và chiếm thread. Ngắn thì báo lỗi nhanh.
+- **Hỏi:** "Hồi phục chậm thì tăng timeout nhé?" **Đáp:** "Đo trước đã: chậm vì database khởi động, vì pool hay vì cách đo? Đổi số khi chưa biết nguyên nhân chỉ làm đẹp kết quả."
+
+### 35.9 Graceful shutdown
+
+- **Là gì:** ngừng nhận việc mới, làm nốt việc đang làm trong một thời hạn, rồi mới tắt.
+- **Trong CUN:** Docker gửi SIGTERM và chờ tối đa 35 giây. Web server xong trước, rồi worker gửi link được chờ 5 giây, sau đó mới đóng pool. Yêu cầu còn trong hàng bị bỏ và được đếm vào log. Container dừng sau 5,6 giây trên máy phát triển, 5,2 giây trong CI.
+- **Đánh đổi:** link chưa gửi thì mất, người dùng phải xin lại. Muốn không mất thì phải lưu hàng đợi vào database.
+- **Hỏi:** "Hết 5 giây thì worker đã dừng?" **Đáp:** "Không. Hết 5 giây nghĩa là **ứng dụng thôi chờ**. Thread có thể vẫn chạy."
+
+### 35.10 Thread interruption
+
+- **Là gì:** `interrupt()` chỉ đặt một lá cờ. Nó không giết thread.
+- **Cơ chế:** `sleep`, `wait` hay hàng đợi thấy cờ thì ném lỗi. Đọc socket kiểu cũ thì không để ý. Driver PostgreSQL đang chờ câu trả lời thuộc loại sau.
+- **Trong CUN:** test chứng minh hai worker **vẫn chờ khoá** sau `shutdownNow()`: PostgreSQL vẫn thấy hai câu lệnh bị chặn.
+- **Đánh đổi:** Java chọn cách hợp tác vì giết thread giữa chừng để lại dữ liệu dở dang.
+- **Hỏi:** "Vậy `shutdownNow()` làm được gì?" **Đáp:** "Bỏ hàng đợi và đặt cờ. Việc đang làm có dừng hay không là do việc đó."
+
+### 35.11 Row lock của PostgreSQL qua JDBC
+
+- **Là gì:** `SELECT … FOR NO KEY UPDATE` giữ dòng tới khi transaction kết thúc. Ai cần cùng khoá thì chờ.
+- **Cơ chế:** có ba bên: thread Java, kết nối mạng, và tiến trình PostgreSQL. Cắt kết nối làm thread Java hết chờ ngay, nhưng tiến trình PostgreSQL đang chờ khoá có thể chưa biết.
+- **Trong CUN:** khi khoá bị giữ mãi, pool đóng ở giây 5,02, thread Java kết thúc ở giây 5,04, còn câu lệnh trong PostgreSQL **vẫn chờ** ở giây 8. Khoá nhả thì nó bị huỷ, không ghi gì. Đó là ba thời điểm khác nhau.
+- **Đánh đổi:** `lock_timeout` giới hạn được thời gian chờ, nhưng thêm một loại lỗi phải xử lý. CUN chưa đặt.
+- **Lỗi đã gặp:** test hỏi `connection.isValid()` rồi kết luận khoá còn đó. Kết nối sống không có nghĩa là khoá còn: khi cố tình nhả khoá sớm, test vẫn xanh. Cách đúng là hỏi từ một kết nối **khác** bằng `FOR NO KEY UPDATE NOWAIT`: còn khoá thì bị từ chối ngay với SQLState `55P03`, không phải chờ.
+- **Hỏi:** "Làm sao biết chắc nó đang chờ khoá?" **Đáp:** "Hỏi PostgreSQL bằng `pg_blocking_pids`. `sleep` hai giây chỉ là đoán."
+
+### 35.12 Transaction consistency khi tiến trình dừng
+
+- **Là gì:** hoặc mọi thay đổi, hoặc không có gì.
+- **Trong CUN:** link được ghi và commit **trước**, email gửi **sau**. Dừng trước commit: không link, không email. Dừng giữa commit và email: có link không ai nhận, vô hại và tự hết hạn. Đảo thứ tự thì email có thể chứa link không tồn tại.
+- **Đừng nói "không ghi gì cả":** lượt xin link được đếm và commit **trước** khi chờ khoá, nên người dùng mất 1 trong 3 lượt của giờ đó dù không có email. Phải xét từng transaction, không chỉ transaction chính.
+- **Đánh đổi:** chấp nhận "có thể không gửi", không chấp nhận "gửi thứ sai".
+- **Hỏi:** "Sao không gửi email trong transaction?" **Đáp:** "Email không rollback được, và mail server chậm sẽ giữ khoá."
+
+### 35.13 Timing side channel
+
+- **Là gì:** nội dung trả lời giống nhau nhưng **thời gian** khác nhau thì vẫn lộ email có tồn tại hay không.
+- **Cơ chế:** không có tài khoản thì dễ bỏ qua bcrypt và trả lời nhanh hơn hẳn. CUN vẫn tính bcrypt với một hash giả, và việc gửi link chạy ở thread khác sau khi đã trả lời.
+- **Trong CUN:** đăng nhập với email có thật và không có thật cùng khoảng 250 ms. Với xin link, lần đo đầu tài khoản có thật chậm hơn 2,9 ms, hai lần sau lại nhanh hơn. Chỉ đo một lần thì đã kết luận sai.
+- **Đánh đổi:** tốn CPU cho cả email không tồn tại, nên phải có rate limit đi kèm.
+- **Hỏi:** "Median gần bằng nhau là an toàn?" **Đáp:** "Không chứng minh được. Kẻ tấn công lấy nhiều mẫu hơn sẽ thấy khác biệt nhỏ hơn. Chỉ nói được: với số mẫu này, không thấy khác biệt lớn."
+
+### 35.14 Median và p95
+
+- **Là gì:** median là giá trị ở giữa. p95 là mức mà 95 % mẫu không vượt quá.
+- **Lý do:** trung bình bị một mẫu rất chậm kéo lệch. Median nói về trường hợp thường, p95 nói về người kém may mắn.
+- **Trong CUN:** 30 mẫu mỗi nhóm, nên p95 chỉ dựa trên hai mẫu chậm nhất. Đó là số thô. Thứ tự được trộn để máy nóng lên hay chậm đi không dồn vào một nhóm.
+- **Hỏi:** "Vì sao phải warm-up?" **Đáp:** "JVM biên dịch dần khi chạy, nên những request đầu chậm vì lý do không liên quan."
+
+### 35.15 Security regression
+
+- **Là gì:** thứ đã an toàn hỏng lại vì một thay đổi không liên quan.
+- **Trong CUN:** mỗi lỗi đã sửa có test riêng, và quyền database được so với danh sách cho phép. Lỗ hổng mới của thư viện được quét ở **mỗi** lần chạy CI: PR 28 xanh, nhưng `main` đỏ vì CVE vừa công bố.
+- **Đánh đổi:** CI có thể đỏ dù không ai đổi code. Đó là tín hiệu, không phải phiền toái.
+- **Hỏi:** "Bỏ qua một CVE được không?" **Đáp:** "Được nếu có lý do, người duyệt và ngày hết hạn. Không có ngày hết hạn là quên."
+
+### 35.16 Technical debt và chấp nhận rủi ro
+
+- **Là gì:** nợ là việc biết là chưa tốt và để lại. Chấp nhận rủi ro là người có quyền **nói rõ** là đồng ý.
+- **Trong CUN:** API địa chỉ không có phiên bản là giới hạn đã được duyệt. Thiếu metrics thì **chưa** được duyệt là đạt, nên ghi là mục mở.
+- **Đánh đổi:** sửa hết thì không bao giờ tới M3. Giấu đi thì M3 xây trên thứ sai.
+- **Hỏi:** "Khác nhau giữa bug và limitation?" **Đáp:** "Bug là sai với điều đã hứa. Limitation là điều đã nói trước là không hứa."
