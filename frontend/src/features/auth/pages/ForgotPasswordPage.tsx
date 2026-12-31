@@ -9,8 +9,8 @@ import { TextField } from '../../../shared/ui/TextField';
 import { TextLink } from '../../../shared/ui/TextLink';
 import { requestPasswordReset } from '../api/auth';
 import { useAuthContext } from '../lib/arrival';
-import { FailureAlert } from '../components/FailureAlert';
-import { field, showFieldErrors, useAction } from '../lib/form';
+import { FailureAlert } from '../../../shared/ui/FailureAlert';
+import { field, showFieldErrors, useAction } from '../../../shared/lib/form';
 import { forgotPasswordSchema } from '../schemas/schemas';
 
 /** SF-15. The confirmation is the same for every address: the server does not say whether there is an account. */

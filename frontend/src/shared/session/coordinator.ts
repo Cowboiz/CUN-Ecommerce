@@ -1,9 +1,9 @@
-import type { Query, QueryClient } from '@tanstack/react-query';
+import { notifyManager, type Query, type QueryClient } from '@tanstack/react-query';
 import type { User } from '../api/generated/types.gen';
-import { ApiError, hasCode } from '../api/client';
+import { hasCode, isRefusal } from '../api/client';
 import { readCsrfToken } from '../api/csrf';
 import { getCurrentUser } from './currentUser';
-import { type Session, SessionError } from './session';
+import { type PasswordChange, type Session, SessionError } from './session';
 
 export const SESSION_KEY = ['session'] as const;
 
@@ -17,6 +17,30 @@ const UNKNOWN: Session = { status: 'unavailable', logoutUnconfirmed: false };
 /** Sends one request with the CSRF token of the session for which the work was started. */
 type Request<T> = (csrfToken: string) => Promise<T>;
 type Send = <T>(request: Request<T>) => Promise<T>;
+
+/** What a piece of work belongs to. It ends without a request as soon as one of both is no longer true. */
+interface Origin {
+  generation: number;
+  account: string | undefined;
+}
+
+interface ForAccount {
+  /**
+   * ID of the account for which the page was drawn. The generation alone does not notice a session that has changed between
+   * the click and the call, for example while a form was checked: then the work would begin in the new one.
+   */
+  account?: string;
+}
+
+interface ChangeOptions extends ForAccount {
+  isLogout?: boolean;
+  isPasswordChange?: boolean;
+}
+
+interface SendOptions extends ForAccount {
+  /** The request changes what GET /auth/me says, such as the name. All tabs read it again; the session stays. */
+  changesUser?: boolean;
+}
 
 /**
  * The only way to the login state, for all tabs of this browser together (docs/ARCHITECTURE.md, section 6).
@@ -36,6 +60,7 @@ export class SessionCoordinator {
   private readonly channel: BroadcastChannel | undefined;
   /** Changes with the account and with each new session of the same account. */
   private generation = 0;
+  private readonly listeners = new Set<() => void>();
   /** With which the user was read. Only in memory. */
   private token: string | undefined;
 
@@ -77,20 +102,29 @@ export class SessionCoordinator {
    * For everything that starts, ends or replaces a session: login, logout, password change and reset. Afterwards the user is
    * always read again before the lock is free. Only a refusal by the server needs no such reading, because it changes nothing.
    */
-  async change<T>(work: (send: Send) => Promise<T>, { isLogout = false } = {}): Promise<T> {
-    const started = this.generation;
+  async change<T>(
+    work: (send: Send) => Promise<T>,
+    { isLogout = false, isPasswordChange = false, account }: ChangeOptions = {},
+  ): Promise<T> {
+    const origin = this.originOf(account);
     return this.withLock('exclusive', async () => {
       // An object, because the functions below change it.
-      const progress = { mayHaveChanged: false };
+      const progress: { mayHaveChanged: boolean; result: PasswordChange | undefined } = {
+        mayHaveChanged: false,
+        result: undefined,
+      };
       const send: Send = async (request) => {
         try {
-          return await this.withToken(started, async (token) => {
+          return await this.withToken(origin, async (token) => {
             const before = progress.mayHaveChanged;
             progress.mayHaveChanged = true;
             try {
-              return await request(token);
+              const result = await request(token);
+              progress.result = 'done';
+              return result;
             } catch (error) {
               if (isRefusal(error)) progress.mayHaveChanged = before;
+              else progress.result = 'unclear';
               throw error;
             }
           });
@@ -103,21 +137,46 @@ export class SessionCoordinator {
       try {
         return await work(send);
       } finally {
-        if (progress.mayHaveChanged) await this.settle(isLogout);
+        if (progress.mayHaveChanged) {
+          await this.settle(isLogout, isPasswordChange ? progress.result : undefined);
+        }
       }
     });
   }
 
   /** For every other request with a change. These may run at the same time, but not during a change of the session. */
-  async send<T>(request: Request<T>): Promise<T> {
-    const started = this.generation;
+  async send<T>(
+    request: Request<T>,
+    { account, changesUser = false }: SendOptions = {},
+  ): Promise<T> {
+    const progress = { mayHaveChanged: changesUser };
+    try {
+      return await this.sendShared(request, this.originOf(account));
+    } catch (error) {
+      if (isRefusal(error) || error instanceof SessionError) progress.mayHaveChanged = false;
+      throw error;
+    } finally {
+      // The shared lock is free again. The answer itself is not used, because it may be older than what another tab has done.
+      if (progress.mayHaveChanged) {
+        try {
+          await this.reload();
+        } catch {
+          const known = this.present;
+          if (known?.status === 'authenticated') this.show({ ...known, isOutdated: true });
+        }
+        this.channel?.postMessage('changed');
+      }
+    }
+  }
+
+  private async sendShared<T>(request: Request<T>, origin: Origin): Promise<T> {
     let refusal: unknown = new SessionError('no-token');
     for (let round = 0; round < 2; round++) {
       // Needs the lock alone, so the shared one must be free again: otherwise both would wait for each other.
       if (round > 0) await this.reload();
       try {
         const result = await this.withLock('shared', async () => {
-          this.expect(started);
+          this.expect(origin);
           const token = readCsrfToken();
           return token !== undefined && token === this.token
             ? { value: await request(token) }
@@ -138,12 +197,14 @@ export class SessionCoordinator {
    * For reading data of the user. Fails instead of returning data when it is not certain that the session is still the one in
    * which the reading was started, also when that cannot be found out. Rules for queries: docs/ARCHITECTURE.md, section 6.
    */
-  async read<T>(request: () => Promise<T>): Promise<T> {
-    const started = this.generation;
-    await this.confirm(started);
+  async read<T>(request: () => Promise<T>, { account }: ForAccount = {}): Promise<T> {
+    const origin = this.originOf(account);
+    // Nothing to ask the server when the page is already one of the past.
+    this.expect(origin);
+    await this.confirm(origin);
     try {
       const result = await request();
-      await this.confirm(started);
+      await this.confirm(origin);
       return result;
     } catch (error) {
       if (hasCode(error, 'UNAUTHENTICATED')) await this.refresh();
@@ -156,59 +217,84 @@ export class SessionCoordinator {
     return this.queries.getQueryData<Session>(SESSION_KEY);
   }
 
+  /** Number of the present session in this tab. Part of the key of private queries, so that a new session reads them again. */
+  get number(): number {
+    return this.generation;
+  }
+
+  /** Tells when the number changes. */
+  readonly subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
   /** Whether the browser still has the token with which the user was read. No token at all proves nothing. */
   private get hasOwnToken(): boolean {
     return this.token !== undefined && readCsrfToken() === this.token;
   }
 
-  private async confirm(started: number): Promise<void> {
+  private async confirm(origin: Origin): Promise<void> {
     // Fails when the server does not answer or another tab keeps the lock.
     if (!this.hasOwnToken) await this.reload();
-    this.expect(started);
+    this.expect(origin);
     if (!this.hasOwnToken) {
       throw new SessionError(readCsrfToken() === undefined ? 'no-token' : 'changed');
     }
   }
 
-  private expect(generation: number) {
-    if (this.generation !== generation) throw new SessionError('changed');
+  private originOf(account: string | undefined): Origin {
+    return { generation: this.generation, account };
   }
 
-  /** Under the lock. Repeats once, and only after the server has said that the first try had no effect. */
-  private async withToken<T>(started: number, request: Request<T>): Promise<T> {
-    if (!this.hasOwnToken) await this.load();
-    try {
-      return await request(this.tokenFor(started));
-    } catch (error) {
-      if (!hasCode(error, 'CSRF_TOKEN_INVALID')) throw error;
-      await this.load();
-      return await request(this.tokenFor(started));
+  private expect({ generation, account }: Origin) {
+    const known = this.present;
+    const present = known?.status === 'authenticated' ? known.user.id : undefined;
+    if (this.generation !== generation || (account !== undefined && account !== present)) {
+      throw new SessionError('changed');
     }
   }
 
-  private tokenFor(started: number): string {
-    this.expect(started);
+  /** Under the lock. Repeats once, and only after the server has said that the first try had no effect. */
+  private async withToken<T>(origin: Origin, request: Request<T>): Promise<T> {
+    if (!this.hasOwnToken) await this.load();
+    try {
+      return await request(this.tokenFor(origin));
+    } catch (error) {
+      if (!hasCode(error, 'CSRF_TOKEN_INVALID')) throw error;
+      await this.load();
+      return await request(this.tokenFor(origin));
+    }
+  }
+
+  private tokenFor(origin: Origin): string {
+    this.expect(origin);
     const token = readCsrfToken();
     if (token === undefined || token !== this.token) throw new SessionError('no-token');
     return token;
   }
 
   /** Under the lock. Reads the user and replaces the state. */
-  private async load(): Promise<void> {
+  private async load(passwordChange?: PasswordChange): Promise<void> {
     let user = await getCurrentUser();
     // The first 401 for a session that has just been ended brings no token. The second one does.
     if (user === null && readCsrfToken() === undefined) user = await getCurrentUser();
-    this.follow(user);
+    this.follow(user, passwordChange);
   }
 
   /** Under the lock, after something that may have changed the session. An old state must not survive here. */
-  private async settle(isLogout: boolean) {
+  private async settle(isLogout: boolean, passwordChange: PasswordChange | undefined) {
     // So the same account counts as a new session too, whatever the cookies say.
     this.token = undefined;
     try {
-      await this.load();
+      await this.load(passwordChange);
     } catch {
-      this.end({ status: 'unavailable', logoutUnconfirmed: isLogout });
+      this.end({
+        status: 'unavailable',
+        logoutUnconfirmed: isLogout,
+        ...(passwordChange && { passwordChange }),
+      });
     }
     this.channel?.postMessage('changed');
   }
@@ -225,7 +311,7 @@ export class SessionCoordinator {
     }
   }
 
-  private follow(user: User | null) {
+  private follow(user: User | null, passwordChange = this.toldPasswordChange) {
     const token = readCsrfToken();
     const known = this.present;
     const knownId = known?.status === 'authenticated' ? known.user.id : undefined;
@@ -233,9 +319,19 @@ export class SessionCoordinator {
     const isSame =
       user === null ? knownId === undefined : user.id === knownId && token === this.token;
     this.token = token;
-    const session: Session = user ? { status: 'authenticated', user } : { status: 'anonymous' };
+    const session: Session = user
+      ? { status: 'authenticated', user }
+      : { status: 'anonymous', ...(passwordChange && { passwordChange }) };
     if (isSame) this.show(session);
     else this.end(session);
+  }
+
+  /** Until somebody logs in: checking again must not hide it. */
+  private get toldPasswordChange(): PasswordChange | undefined {
+    const known = this.present;
+    return known?.status === 'anonymous' || known?.status === 'unavailable'
+      ? known.passwordChange
+      : undefined;
   }
 
   /** The session of before is over: nothing of it may stay or come back. */
@@ -249,7 +345,13 @@ export class SessionCoordinator {
     };
     void this.queries.cancelQueries(isPrivate);
     this.queries.removeQueries(isPrivate);
-    this.show(next);
+    // Together, so that no page is drawn with the new number and the old user.
+    notifyManager.batch(() => {
+      this.show(next);
+      this.listeners.forEach((listener) => {
+        notifyManager.schedule(listener);
+      });
+    });
   }
 
   private show(session: Session) {
@@ -273,9 +375,4 @@ export class SessionCoordinator {
       throw progress.hasLock ? error : new SessionError('busy');
     }
   }
-}
-
-/** The server has said no, so nothing has changed. After an error of its own (5xx) that is not certain. */
-function isRefusal(error: unknown) {
-  return error instanceof ApiError && error.kind === 'problem' && (error.status ?? 500) < 500;
 }

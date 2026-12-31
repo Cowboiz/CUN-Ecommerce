@@ -11,11 +11,11 @@ import { PasswordField } from '../../../shared/ui/TextField';
 import { TextLink } from '../../../shared/ui/TextLink';
 import { resetPassword } from '../api/auth';
 import { useAuthContext } from '../lib/arrival';
-import { FailureAlert } from '../components/FailureAlert';
-import { field, showFieldErrors, useAction } from '../lib/form';
+import { FailureAlert } from '../../../shared/ui/FailureAlert';
+import { field, showFieldErrors, useAction } from '../../../shared/lib/form';
 import { forgetResetToken, isPresentLink, type ResetLink, useResetLink } from '../lib/resetLink';
 import { newPasswordSchema } from '../schemas/schemas';
-import { PASSWORD_HINT, PASSWORD_REFUSED } from '../lib/texts';
+import { PASSWORD_HINT, PASSWORD_REFUSED } from '../../../shared/lib/passwordTexts';
 
 /** SF-16. The token is already out of the address when this page is drawn (resetLink.ts). */
 export function ResetPasswordPage() {

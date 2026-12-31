@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { logIn, policyOfNginx, watch } from './site';
+import { logIn, logOut, policyOfNginx, showsProfile, watch } from './site';
 
 /*
  * One person from the registration to a new password, in the real system: nginx, backend, PostgreSQL and Mailpit. One journey and
@@ -13,10 +13,6 @@ function setting(name: string): string {
 
 const showsLogin = (page: Page) =>
   expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
-async function showsAccount(page: Page, email: string) {
-  await expect(page.getByRole('heading', { name: 'Tài khoản', exact: true })).toBeVisible();
-  await expect(page.getByRole('main')).toContainText(email);
-}
 
 test('registers, logs out in two tabs, resets the password and logs in', async ({ context }) => {
   const [url, mail, password, newPassword] = [
@@ -42,13 +38,13 @@ test('registers, logs out in two tabs, resets the password and logs in', async (
   await a.getByLabel('Email').fill(email);
   await a.getByLabel('Mật khẩu', { exact: true }).fill(password);
   await a.getByRole('button', { name: 'Tạo tài khoản' }).click();
-  await showsAccount(a, email);
+  await showsProfile(a, email);
 
   const session = (await context.cookies()).find(({ name }) => name === 'CUN_SESSION');
   expect(session).toMatchObject({ httpOnly: true, sameSite: 'Lax' });
   const b = await openTab('/account/profile');
-  await showsAccount(b, email);
-  await b.getByRole('button', { name: 'Đăng xuất' }).click();
+  await showsProfile(b, email);
+  await logOut(b);
   await showsLogin(b);
   await showsLogin(a);
   await b.close();
@@ -82,12 +78,12 @@ test('registers, logs out in two tabs, resets the password and logs in', async (
   await logIn(c, email, password);
   await expect(c.getByRole('alert')).toContainText('Email hoặc mật khẩu không đúng.');
   await logIn(c, email, newPassword);
-  await showsAccount(c, email);
+  await showsProfile(c, email);
   // The confirmation in this tab also names the address, so it proves nothing about the login.
   await a.goto(`${url}/account/profile`);
-  await showsAccount(a, email);
+  await showsProfile(a, email);
   // Leaves no session behind: a later check of the script counts them.
-  await c.getByRole('button', { name: 'Đăng xuất' }).click();
+  await logOut(c);
   await showsLogin(c);
   await showsLogin(a);
   expect(complaints.flat(), 'complaints of the browser').toEqual([]);

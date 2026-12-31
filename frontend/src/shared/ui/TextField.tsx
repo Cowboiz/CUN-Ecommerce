@@ -10,7 +10,7 @@ interface FieldProps extends Omit<ComponentProps<'input'>, 'id' | 'className' | 
 }
 
 const box =
-  'min-h-touch w-full rounded-sm border border-border-control bg-surface px-3 py-2 aria-invalid:border-error-text aria-invalid:outline-1 aria-invalid:-outline-offset-2 aria-invalid:outline-error-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+  'min-h-touch w-full rounded-sm border border-border-control bg-surface px-3 py-2 read-only:border-border read-only:bg-surface-muted read-only:text-text-on-muted aria-invalid:border-error-text aria-invalid:outline-1 aria-invalid:-outline-offset-2 aria-invalid:outline-error-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
 
 /** Label, hint, input and error as one unit, connected for screen readers. */
 export function TextField(props: FieldProps) {

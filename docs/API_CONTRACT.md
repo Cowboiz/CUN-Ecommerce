@@ -123,6 +123,8 @@ At login the password has no minimum length; it must only be present and have at
 
 Password change answers with 204, a new session cookie and without `XSRF-TOKEN`, so the client calls `GET /auth/me` afterwards here too. A 401 then means: the password is changed, log in with it. `PUT` of an address replaces all of it: a missing `isDefault` is `false`.
 
+**Limit: a lost update is possible.** `PUT` has no version, so the last one wins. The page reads the list again just before saving and refuses if the address has changed since it was opened. A change in the short time between this reading and the `PUT` is still lost. Closing the gap needs a version in the contract (`ETag` and `If-Match`), as for products in M3. One person changing one address on two devices in the same second does not justify it now.
+
 | Endpoint | Access | Requirement |
 |---|---|---|
 | `POST /auth/register` | Public | FR-ID-01 |

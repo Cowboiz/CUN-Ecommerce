@@ -10,11 +10,11 @@ import { PasswordField, TextField } from '../../../shared/ui/TextField';
 import { TextLink } from '../../../shared/ui/TextLink';
 import { login, register } from '../api/auth';
 import { useAuthContext } from '../lib/arrival';
-import { FailureAlert } from '../components/FailureAlert';
-import { field, showFieldErrors, useAction } from '../lib/form';
+import { FailureAlert } from '../../../shared/ui/FailureAlert';
+import { field, showFieldErrors, useAction } from '../../../shared/lib/form';
 import { nextParameter } from '../lib/returnPath';
 import { registerSchema } from '../schemas/schemas';
-import { PASSWORD_HINT, PASSWORD_REFUSED } from '../lib/texts';
+import { PASSWORD_HINT, PASSWORD_REFUSED } from '../../../shared/lib/passwordTexts';
 
 /** SF-14. Creates the account and logs in with the same data, as one piece of work for all tabs. */
 export function RegisterPage() {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FieldValues, Path, UseFormReturn } from 'react-hook-form';
-import { hasCode } from '../../../shared/api/client';
+import { hasCode } from '../api/client';
 
 /**
  * Connects a field: checked when it is left with a value, then while typing for as long as it is wrong, and at the submit.
@@ -71,5 +71,10 @@ export function useAction() {
     }
   }
 
-  return { run, failure };
+  return {
+    run,
+    failure,
+    /** False after the page was left. Its result may then neither lead anywhere nor say anything. */
+    isShown: () => isShown.current,
+  };
 }

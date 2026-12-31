@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Alert } from '../../../shared/ui/Alert';
+import { Alert } from './Alert';
 import { errorText } from '../lib/errorText';
 import type { Failure } from '../lib/form';
 

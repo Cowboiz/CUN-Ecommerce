@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { gate, PASSWORD, problem } from '../test/fakeBackend';
-import { expect, logIn, test } from './site';
+import { expect, logIn, logOut, showsProfile as shows, test } from './site';
 
 const AN = 'an@example.test';
 const BINH = 'binh@example.test';
@@ -8,10 +8,8 @@ const LOGIN = '/api/v1/auth/login';
 const LOGOUT = '/api/v1/auth/logout';
 const ME = '/api/v1/auth/me';
 
-const shows = (page: Page, email: string) => expect(page.getByRole('main')).toContainText(email);
 const showsLogin = (page: Page) =>
   expect(page.getByRole('heading', { name: 'Đăng nhập' })).toBeVisible();
-const logOut = (page: Page) => page.getByRole('button', { name: 'Đăng xuất' }).click();
 
 test('two logins at the same time: the second one is not sent, and both tabs show the same user', async ({
   site,
@@ -46,7 +44,7 @@ test('a logout and a login as somebody else reach the other tab', async ({ site,
 
   await shows(b, BINH);
   await shows(a, BINH);
-  await expect(a.getByRole('main')).not.toContainText(AN);
+  await expect(a.locator('body')).not.toContainText(AN);
   expect(site.backend.log.filter((line) => line.startsWith(`POST ${LOGOUT}`))).toEqual([
     `POST ${LOGOUT} an`,
   ]);

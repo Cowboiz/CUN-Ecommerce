@@ -9,7 +9,9 @@ import { parseUser } from './currentUser';
 const ME = '/api/v1/auth/me';
 const LOGIN = '/api/v1/auth/login';
 const LOGOUT = '/api/v1/auth/logout';
-const DATA = '/api/v1/me/addresses';
+/** No address of CUN. The model answers with the account of the session, so a test sees whose data it is. */
+const DATA = '/api/v1/me/anything';
+const PASSWORDS = { currentPassword: PASSWORD, newPassword: 'another horse battery' };
 
 const post = (path: `/api/${string}`, expected: number, body?: unknown) => (csrfToken: string) =>
   sendJson('POST', path, expected, {
@@ -20,6 +22,7 @@ const post = (path: `/api/${string}`, expected: number, body?: unknown) => (csrf
 
 let backend: FakeBackend;
 let jar: { session: string | undefined };
+let locks: LockManager;
 const tabs: SessionCoordinator[] = [];
 
 /** Two of these behave like two tabs: common cookies, locks and messages, but own memory. */
@@ -42,12 +45,15 @@ const count = (line: string) => backend.log.filter((entry) => entry.startsWith(l
 
 beforeEach(() => {
   ({ backend, jar } = startBrowser());
+  locks = navigator.locks;
 });
 
-afterEach(() => {
+afterEach(async () => {
   tabs.splice(0).forEach((tab) => {
     tab.close();
   });
+  // What a tab has heard just now is still being asked. It would reach the backend of the next test.
+  await locks.request('cun-session', {}, () => undefined);
   expect(backend.overlaps, 'requests about the session at the same time').toEqual([]);
 });
 
@@ -453,7 +459,6 @@ describe('two tabs', () => {
     expect(count(`POST ${LOGIN}`)).toBe(0);
   });
 
-  // The form for it follows in M2-09. This is the part that it will rely on.
   it('stay logged in when one of them changes the password, which replaces the session', async () => {
     const [a, b] = [openTab(), openTab()];
     await a.login('an@example.test');
@@ -461,7 +466,7 @@ describe('two tabs', () => {
     b.tab.close();
     const before = jar.session;
 
-    await a.tab.change((send) => send(post('/api/v1/me/password', 204, {})));
+    await a.tab.change((send) => send(post('/api/v1/me/password', 204, PASSWORDS)));
     expect(jar.session).not.toBe(before);
     await expect(b.tab.send(post(DATA, 204))).rejects.toMatchObject({ reason: 'changed' });
     await b.tab.send(post(DATA, 204));
@@ -471,7 +476,173 @@ describe('two tabs', () => {
   });
 });
 
-/** The rule for every private query of M2-09: no data without a check that has succeeded (ARCHITECTURE.md, section 6). */
+describe('work that belongs to an account', () => {
+  const AN = 'id-an@example.test';
+  const BINH = 'id-binh@example.test';
+
+  it('is not sent for another account, although the session is known and good', async () => {
+    const a = openTab();
+    await a.login('binh@example.test');
+    backend.log.length = 0;
+    const read = () => getJson(DATA, { parse: parseUser });
+    const refusal = { reason: 'changed' };
+
+    await expect(a.tab.send(post(DATA, 204), { account: AN })).rejects.toMatchObject(refusal);
+    await expect(a.tab.read(read, { account: AN })).rejects.toMatchObject(refusal);
+    await expect(
+      a.tab.change((send) => send(post(LOGOUT, 204)), { account: AN }),
+    ).rejects.toMatchObject(refusal);
+    expect(backend.log).toEqual([]);
+
+    await a.tab.send(post(DATA, 204), { account: BINH });
+    expect(backend.changed).toEqual(['binh@example.test']);
+  });
+
+  it('is read again by all tabs when it changes the user, without a new session', async () => {
+    const [a, b] = [openTab(), openTab()];
+    await a.login('an@example.test');
+    await b.tab.refresh();
+    const [numberA, numberB] = [a.tab.number, b.tab.number];
+
+    const rename = (csrfToken: string) =>
+      sendJson('PATCH', '/api/v1/me', 200, {
+        csrfToken,
+        body: { displayName: 'An Nhiên' },
+        parse: parseUser,
+      });
+    await a.tab.send(rename, { changesUser: true });
+
+    expect(a.who()).toBe('An Nhiên');
+    await vi.waitFor(() => {
+      expect(b.who()).toBe('An Nhiên');
+    });
+    expect([a.tab.number, b.tab.number]).toEqual([numberA, numberB]);
+  });
+
+  it('says that the user may be an old one when reading again fails, until a reading works', async () => {
+    const a = openTab();
+    await a.login('an@example.test');
+    const number = a.tab.number;
+    const user = { displayName: 'An' };
+    backend.beforeNext(ME, () => problem(500, 'INTERNAL_ERROR'));
+    await a.tab.send(post(DATA, 204), { changesUser: true });
+
+    expect(a.tab.present).toMatchObject({ status: 'authenticated', user, isOutdated: true });
+    await a.tab.refresh();
+    expect(a.tab.present).toMatchObject({ status: 'authenticated', user });
+    expect(a.tab.present).not.toHaveProperty('isOutdated');
+    expect(a.tab.number).toBe(number);
+  });
+
+  it('sends nothing about the user to the other tabs', async () => {
+    const heard: unknown[] = [];
+    const listener = new BroadcastChannel('cun-session');
+    listener.onmessage = ({ data }) => heard.push(data);
+    const a = openTab();
+    await a.login('an@example.test');
+    await a.tab.send(post(DATA, 204), { changesUser: true });
+
+    await vi.waitFor(() => {
+      expect(heard).toEqual(['changed', 'changed']);
+    });
+    listener.close();
+  });
+});
+
+describe('a password change', () => {
+  const change = ({ tab }: ReturnType<typeof openTab>) =>
+    tab.change((send) => send(post('/api/v1/me/password', 204, PASSWORDS)), {
+      isPasswordChange: true,
+    });
+  const PATH = '/api/v1/me/password';
+
+  async function loggedIn() {
+    const a = openTab();
+    await a.login('an@example.test');
+    return a;
+  }
+
+  it('keeps the lock until the new session is known', async () => {
+    const [a, b] = [await loggedIn(), openTab()];
+    const slow = gate();
+    backend.beforeNext(ME, async () => {
+      await slow.step();
+      return undefined;
+    });
+    const changing = change(a);
+    await slow.arrived;
+    backend.log.length = 0;
+    const check = b.tab.refresh();
+    await new Promise((done) => setTimeout(done, 30));
+
+    expect(backend.log).toEqual([]);
+    slow.open();
+    await Promise.all([changing, check]);
+    expect([a.who(), b.who()]).toEqual(['An', 'An']);
+  });
+
+  it('tells that it has worked although the login is lost, until somebody logs in', async () => {
+    const a = await loggedIn();
+    backend.afterNext(PATH, () => {
+      backend.endSessionsOf('an@example.test');
+    });
+
+    await change(a);
+
+    const told = { status: 'anonymous', passwordChange: 'done' };
+    expect(a.tab.present).toEqual(told);
+    await a.tab.refresh();
+    expect(a.tab.present).toEqual(told);
+    await a.tab.change((send) =>
+      send(post(LOGIN, 200, { email: 'an@example.test', password: PASSWORDS.newPassword })),
+    );
+    await a.logout();
+    expect(a.tab.present).toEqual({ status: 'anonymous' });
+  });
+
+  it('tells that it has worked although nobody knows whether the login goes on', async () => {
+    const a = await loggedIn();
+    backend.beforeNext(ME, () => problem(500, 'INTERNAL_ERROR'));
+
+    await change(a);
+
+    expect(a.tab.present).toEqual({
+      status: 'unavailable',
+      logoutUnconfirmed: false,
+      passwordChange: 'done',
+    });
+    await a.tab.refresh();
+    expect(a.who()).toBe('An');
+  });
+
+  it('claims nothing without an answer, and is not repeated', async () => {
+    const a = await loggedIn();
+    // The password is changed, but neither the answer nor its cookies arrive.
+    backend.afterNext(PATH, () => {
+      throw new LostAnswer();
+    });
+
+    await expect(change(a)).rejects.toMatchObject({ kind: 'unreachable' });
+
+    expect(a.tab.present).toEqual({ status: 'anonymous', passwordChange: 'unclear' });
+    expect(count(`POST ${PATH}`)).toBe(1);
+  });
+
+  it('that was refused says nothing about the password', async () => {
+    const a = await loggedIn();
+    backend.beforeNext(PATH, () => problem(400, 'CURRENT_PASSWORD_WRONG'));
+    const before = a.tab.number;
+
+    await expect(change(a)).rejects.toMatchObject({ code: 'CURRENT_PASSWORD_WRONG' });
+    expect(a.tab.number).toBe(before);
+
+    backend.endSessionsOf('an@example.test');
+    await expect(change(a)).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    expect(a.tab.present).toEqual({ status: 'anonymous' });
+  });
+});
+
+/** The rule for every private query: no data without a check that has succeeded (ARCHITECTURE.md, section 6). */
 describe('reading data of the user', () => {
   type Tab = ReturnType<typeof openTab>;
 
@@ -620,7 +791,7 @@ describe('reading data of the user', () => {
     a.queries.setQueryData(['addresses'], 'old');
     const b = openTab();
     await b.tab.refresh();
-    await b.tab.change((send) => send(post('/api/v1/me/password', 204, {})));
+    await b.tab.change((send) => send(post('/api/v1/me/password', 204, PASSWORDS)));
 
     // The address may be the same, but this work was started in a session that has ended.
     await expect(readData(a)).rejects.toMatchObject({ reason: 'changed' });

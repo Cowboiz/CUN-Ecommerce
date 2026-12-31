@@ -5,12 +5,23 @@ import type { User } from '../api/generated/types.gen';
  * Before the first answer there is no value yet: "initializing" (useSession).
  */
 export type Session =
-  | { status: 'anonymous' }
-  | { status: 'authenticated'; user: User }
+  | { status: 'anonymous'; passwordChange?: PasswordChange }
+  | {
+      status: 'authenticated';
+      user: User;
+      /** A change of the user was sent, but reading the user again has failed. Until the next reading, the name may be an old one. */
+      isOutdated?: true;
+    }
   /** No usable answer. Never treated as logged out. */
-  | { status: 'unavailable'; logoutUnconfirmed: boolean }
+  | { status: 'unavailable'; logoutUnconfirmed: boolean; passwordChange?: PasswordChange }
   /** This browser cannot keep its tabs from disturbing each other, so nobody can log in. */
   | { status: 'unsupported' };
+
+/**
+ * The password was changed here, but the login did not survive that, or nobody knows it. Stays until somebody logs in, because
+ * the page of the form is gone. `unclear`: no usable answer, so perhaps the old password is still the right one.
+ */
+export type PasswordChange = 'done' | 'unclear';
 
 /**
  * A change that fails with one of these was not sent. A reading may have been sent, but its answer was thrown away.

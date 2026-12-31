@@ -28,8 +28,19 @@ export interface FakeUser {
   roles: string[];
 }
 
+export interface FakeAddress {
+  id: string;
+  recipient: string;
+  phone: string;
+  province: string;
+  ward: string;
+  street: string;
+  isDefault: boolean;
+}
+
 type Step = (request: FakeRequest) => FakeAnswer | undefined | Promise<FakeAnswer | undefined>;
 
+const ADDRESSES = '/api/v1/me/addresses';
 const LINK_LENGTH = 43;
 export const REQUEST_ID = 'test-request-1';
 export const RESET_TOKEN = 'R'.repeat(LINK_LENGTH);
@@ -49,6 +60,7 @@ export class FakeBackend {
   readonly overlaps: string[] = [];
   /** Accounts that a change of data has reached. */
   readonly changed: string[] = [];
+  private readonly addresses = new Map<string, FakeAddress[]>();
   private readonly sessions = new Map<string, { email: string; csrf: string }>();
   private readonly links = new Map([
     [RESET_TOKEN, 'binh@example.test'],
@@ -70,6 +82,33 @@ export class FakeBackend {
     return user;
   }
 
+  /** The default first, then the newest, as in the backend. */
+  addressesOf(email: string): FakeAddress[] {
+    const all = this.addresses.get(email) ?? [];
+    return [...all.filter((it) => it.isDefault), ...all.filter((it) => !it.isDefault).reverse()];
+  }
+
+  addAddress(email: string, content: Partial<FakeAddress> = {}): FakeAddress {
+    const all = this.addresses.get(email) ?? [];
+    const address = {
+      recipient: 'Nguyễn Văn An',
+      phone: '0912345678',
+      province: 'Thành phố Ví Dụ',
+      ward: 'Phường Ví Dụ',
+      street: 'Số 12, đường Ví Dụ',
+      ...content,
+      isDefault: content.isDefault === true || all.length === 0,
+      id: `00000000-0000-7000-8000-${(++this.count).toString().padStart(12, '0')}`,
+    };
+    if (address.isDefault) this.clearDefault(email);
+    this.addresses.set(email, [...all, address]);
+    return address;
+  }
+
+  private clearDefault(email: string) {
+    for (const address of this.addresses.get(email) ?? []) address.isDefault = false;
+  }
+
   /** Runs once before the next request to this path. An answer replaces the one of the backend, which then does nothing. */
   beforeNext(path: string, step: Step) {
     this.before.push({ path, step });
@@ -82,15 +121,22 @@ export class FakeBackend {
 
   endSessionsOf(email: string) {
     for (const [id, session] of this.sessions)
-      if (session.email === email) this.sessions.delete(id);
+      if (session.email === email) {
+        this.sessions.delete(id);
+        this.revoked.add(id);
+      }
   }
+
+  /** Ended by something else than this browser, and not used since. */
+  private readonly revoked = new Set<string>();
 
   async handle(request: FakeRequest): Promise<FakeAnswer> {
     const { method, path } = request;
     const line = `${method} ${path}`;
     const actor = this.sessions.get(request.session ?? '')?.email.split('@')[0] ?? 'guest';
     this.log.push(`${line} ${actor}`);
-    const concernsSession = /\/(me|login|logout|register|password|password-resets)$/.test(path);
+    const concernsSession =
+      /\/(auth\/(me|login|logout|register|password-resets)|me\/password)$/.test(path);
     if (concernsSession) {
       if (this.running.size > 0) this.overlaps.push(`${line} during ${[...this.running].join()}`);
       this.running.add(line);
@@ -109,6 +155,9 @@ export class FakeBackend {
     const session = this.sessions.get(request.session ?? '');
     const account = session && this.accounts.get(session.email);
     if (request.method === 'GET') {
+      if (session && request.path === ADDRESSES) {
+        return { status: 200, body: { items: this.addressesOf(session.email) } };
+      }
       if (session && account) {
         return {
           status: 200,
@@ -116,8 +165,9 @@ export class FakeBackend {
           ...(request.csrfCookie === session.csrf ? {} : { csrfCookie: session.csrf }),
         };
       }
-      // An ended session only loses its cookie. The next request brings the token for a guest.
-      if (request.session !== undefined) return { ...unauthenticated, session: null };
+      // Never deletes the cookie: late, that would end the session after it (SessionCsrfTests.java). The first answer brings
+      // no token, the next one brings that of a guest.
+      if (this.revoked.delete(request.session ?? '')) return unauthenticated;
       return request.csrfCookie === undefined
         ? { ...unauthenticated, csrfCookie: this.secret('guest') }
         : unauthenticated;
@@ -155,14 +205,45 @@ export class FakeBackend {
         return { status: 204 };
       }
       case '/api/v1/me/password':
-        if (!session) return { ...unauthenticated, session: null };
+        if (!session || !account) return { ...unauthenticated, session: null };
+        if (body.currentPassword !== account.password) {
+          return problem(400, 'CURRENT_PASSWORD_WRONG');
+        }
+        account.password = body.newPassword ?? '';
         this.endSessionsOf(session.email);
         return { status: 204, ...this.newSession(session.email) };
       default:
         if (!session) return { ...unauthenticated, session: null };
         this.changed.push(session.email);
-        return { status: 204 };
+        if (request.path === '/api/v1/me' && account) {
+          account.user = { ...account.user, displayName: body.displayName ?? '' };
+          return { status: 200, body: account.user };
+        }
+        return request.path.startsWith(ADDRESSES)
+          ? this.changeAddress(request, session.email)
+          : { status: 204 };
     }
+  }
+
+  private changeAddress({ method, path, body }: FakeRequest, email: string): FakeAnswer {
+    const all = this.addresses.get(email) ?? [];
+    const content = body as Omit<FakeAddress, 'id'>;
+    if (method === 'POST') {
+      return all.length >= 20
+        ? problem(409, 'ADDRESS_LIMIT_REACHED')
+        : { status: 201, body: this.addAddress(email, content) };
+    }
+    const address = all.find(({ id }) => path === `${ADDRESSES}/${id}`);
+    if (!address) return problem(404, 'NOT_FOUND');
+    if (method === 'DELETE') {
+      this.addresses.set(
+        email,
+        all.filter((other) => other !== address),
+      );
+      return { status: 204 };
+    }
+    if (content.isDefault) this.clearDefault(email);
+    return { status: 200, body: Object.assign(address, content, { id: address.id }) };
   }
 
   private newSession(email: string) {
