@@ -33,6 +33,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
@@ -41,6 +42,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -95,9 +97,23 @@ public class ErrorEndpoints {
                 .exceptionHandling(errors ->
                         errors.authenticationEntryPoint(unauthenticated).accessDeniedHandler(denied))
                 .csrf(CsrfConfigurer::spa)
+                .headers(headers -> headers.withObjectPostProcessor(new EagerHeaders()))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .addFilterBefore(new HeaderFilter(), AnonymousAuthenticationFilter.class)
                 .build();
+    }
+
+    /**
+     * Only this chain has streaming endpoints. Normally Spring Security writes its headers when the chain returns, while
+     * the thread of a StreamingResponseBody may already send the same response. Tomcat's headers are not thread-safe, so
+     * headers were lost and sometimes the connection broke (spring-security#15510). Here they are written first.
+     */
+    private static class EagerHeaders implements ObjectPostProcessor<HeaderWriterFilter> {
+        @Override
+        public <O extends HeaderWriterFilter> O postProcess(O filter) {
+            filter.setShouldWriteHeadersEagerly(true);
+            return filter;
+        }
     }
 
     static class HeaderFilter extends OncePerRequestFilter {
@@ -211,6 +227,12 @@ public class ErrorEndpoints {
         @GetMapping("/test/stream")
         StreamingResponseBody stream() {
             return body -> body.write("part".getBytes(StandardCharsets.US_ASCII));
+        }
+
+        /** The headers that the response already has when a controller starts. */
+        @GetMapping("/test/headers")
+        List<String> headers(HttpServletResponse response) {
+            return List.copyOf(response.getHeaderNames());
         }
 
         @GetMapping("/test/conflict")

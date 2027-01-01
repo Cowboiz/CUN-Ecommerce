@@ -107,6 +107,13 @@ class ExceptionLogTests {
         assertThat(problems(output)).isEmpty();
     }
 
+    /** Otherwise the thread of /test/stream races with the thread that writes them, and the test above fails at times. */
+    @Test
+    void securityHeadersAreWrittenBeforeAStreamCanStart() {
+        assertThat(api.get("/test/headers").body())
+                .contains("X-Content-Type-Options", "X-XSS-Protection", "Cache-Control", "X-Frame-Options");
+    }
+
     @ParameterizedTest
     @CsvSource({"/test/conflict, 409", "/test/items/not-a-uuid, 400"})
     void mistakeOfTheClientIsNotLoggedAsAnError(String uri, int status, CapturedOutput output) {
