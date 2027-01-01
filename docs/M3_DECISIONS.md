@@ -27,6 +27,7 @@ The others fill open questions or details. The owning documents were changed wit
 | Final design approval, 2027-01-01 | All accepted, with the conditions below |
 | M3-00.2, 2027-01-01 | Corrections after the independent review, no new decision: the account of the owner is locked in its final mode (E5); the database does **not** prevent a grant in an old session, the application does (E4); attributes are saved in parts, quotas count after an exclusive lock (E15) |
 | Final review, 2027-01-01 | Merged as `36bb495`. Accepted in it: at most 50 values of an attribute in one request (L25), `sellerGrant` = `none` in every new session of a customer, 409 `LAST_VALUE` |
+| Review of M3-01, 2027-01-01 | Conditional go. Approved: V9 and the grant; `none`, also no right for sessions of M2; a password change keeps the old grant; the note in the transaction that `grantSeller` needs; lock modes and order of IDs; 64 KiB for all JSON; the changed tests of M2. [Conditions for later tasks](M3_PLAN.md#left-for-later-tasks) |
 
 | # | Chosen by the owner | Not chosen |
 |---|---|---|

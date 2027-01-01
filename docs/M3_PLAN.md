@@ -415,7 +415,30 @@ On 2027-01-01, on the machine of the owner, with PostgreSQL 18.7.
 
 **Deliberate faults:** 15 of 15 found, each alone on a copy ([list](TESTING_STRATEGY.md#break-it-on-purpose)).
 
-**Rollback, with both JARs on one database:** V9 changed no account, session, role or version. The JAR of M2 then ran on V9: health, login, name, address, password change, registration, and the INSERT of the first admin as `cun_app`. The limit is real: after SELLER was granted, an open **customer** session was a seller under the JAR of M2, and a customer again under the new one.
+**Rollback, with both JARs on one database:** V9 changed no account, session, role or version. The JAR of M2 then ran on V9: health, login, name, address, password change, registration, and the INSERT of the first admin as `cun_app`. The limit is real: after SELLER was granted, an open **customer** session was a seller under the JAR of M2, and a customer again under the new one. So the **database** is compatible, the **rights are not**: [steps for going back](DEVELOPMENT_WORKFLOW.md#back-to-a-version-before-m3-01).
+
+### Left for later tasks
+
+Required by the owner after the review of M3-01. None of it is proven yet.
+
+**M3-03, decisions about shops**
+
+- Approving the shop and granting SELLER happen in one transaction. Role, shop, history and audit entry are committed together or not at all.
+- Two admins approve one shop: one succeeds, the other gets 409.
+- No deadlock because a lock is made stronger later.
+- The approval does **not** call `requireAdmin` before `lockForGrant`. That would lock the admin first, whatever the order of the IDs, and two admins who approve each other could wait in a circle. `lockForGrant` checks the admin itself.
+- Nothing is granted if the admin has lost the role or the owner is not ACTIVE.
+- Nobody approves their own shop.
+- Suspending and reinstating follow E4: no open session gains a right by it.
+
+**M3-05, in a real browser**
+
+- A session from before the approval stays a customer.
+- The login afterwards gives a new session ID and a new CSRF token.
+- Two tabs never send an action with the wrong session or account.
+- No private data of one session appears in another.
+
+**M3-11:** the [checks before images are delivered](#before-images-are-delivered).
 
 ### Public API of `identity` (E5)
 
@@ -1346,9 +1369,9 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 |---|---|---|---|---|---|
 | M3-01 | Public API of `identity`: current user, check in the transaction, grant ID, seller rights only from a new login. Lock order. nginx limit for all JSON | `identity`, `common`, `config`, nginx, V9 | E4, E5 | SE-01 to SE-11 without shops, MO-01; lock order and deadlocks on real PostgreSQL; all tests of M2 green; only those change that stated the replaced rules (four values, SELLER at the next request) | M, **high** |
 | M3-02 | Table `shop`, application, own shop | `seller`, V10 | M3-01, E1, E2, E6 | SH-01, DB-01 | M, medium |
-| M3-03 | Four decisions, role, history, audit, event, guard for suspended shops | `seller`, `audit` | M3-02, E12 | SH-02 to SH-05, SH-08, AU-01 | M, **high** |
+| M3-03 | Four decisions, role, history, audit, event, guard for suspended shops | `seller`, `audit` | M3-02, E12 | SH-02 to SH-05, SH-08, AU-01; [conditions](#left-for-later-tasks) | M, **high** |
 | M3-04 | Profile, review of names, public shop | `seller` | M3-03, E7 | SH-04, SH-06, SH-07 | M, medium |
-| M3-05 | SF-17 with password, Seller Center frame, SC-02, SC-10 | `features/seller`, `app` | M3-04, E17 | SE-02, UI-01, UI-02 | M, medium |
+| M3-05 | SF-17 with password, Seller Center frame, SC-02, SC-10 | `features/seller`, `app` | M3-04, E17 | SE-02, UI-01, UI-02; [conditions](#left-for-later-tasks) | M, medium |
 | M3-06 | Admin frame, AD-02 | `features/admin` | M3-05 | UI-01; conflict shown | M, low |
 
 **Slice B: product and moderation**
@@ -1359,7 +1382,7 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 | M3-08 | AD-04 | `features/admin` | M3-06, M3-07 | UI-01 | M, low |
 | M3-09 | Product, options, variants, classification, versions | `catalog`, V12 | M3-07, E8, E11 | PR-01 to PR-05, LI-02 to LI-04; generated column, constraints and keys proven with real SQL | **L, high** |
 | M3-10 | Moderation, decisions, history, `shop_active` | `catalog` | M3-09, E13 | MS-01 to MS-10 without images, public pages, cart and checkout; PR-06, PR-07 | **L, high** |
-| M3-11 | Upload, storage, delivery, cleaning, volume | `catalog`, V13, infrastructure | M3-10, E9 | IM-01 to IM-04, LI-03; memory measured in the container with 1 GB | **L, high** |
+| M3-11 | Upload, storage, delivery, cleaning, volume | `catalog`, V13, infrastructure | M3-10, E9 | IM-01 to IM-04, LI-03; memory measured in the container with 1 GB; [checks before delivery](#before-images-are-delivered) | **L, high** |
 | M3-12 | SC-03, SC-04 | `features/seller` | M3-05, M3-11 | UI-01, UI-02, IM-05 | **L**, medium |
 | M3-13 | AD-03 | `features/admin` | M3-08, M3-11 | UI-01; conflict shown | M, medium |
 
