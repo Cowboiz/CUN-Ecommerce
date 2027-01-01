@@ -1,14 +1,14 @@
 # Screen Inventory
 
-Status: the list of screens follows the owner's direction of 2026-12-24. Routes and content are **Proposed**; no screen is
-designed in high fidelity or built. M1-07 has plain not-found and error pages (part of SF-18) and a technical page `/status`, to which `/` leads until SF-01 exists. SF-11 to SF-16 have an accepted [detailed design](design/M2_SCREENS.md) and are built. States every screen needs are in
+Status: the list of screens follows the owner's direction of 2026-12-24. Routes and content are **Proposed**; screens
+without a note here are neither designed in detail nor built. M1-07 has plain not-found and error pages (part of SF-18) and a technical page `/status`, to which `/` leads until SF-01 exists. SF-11 to SF-16 have an accepted [detailed design](design/M2_SCREENS.md) and are built. For M3 the **scope of 13 screens is accepted** (owner, 2027-01-01); their [detailed design](design/M3_SCREENS.md) is **Proposed** and approved before each screen is built. States every screen needs are in
 [UI_UX_GUIDELINES.md](UI_UX_GUIDELINES.md#5-ui-states).
 
 ## Storefront
 
 | ID | Screen | Route | Main content | Requirements | Milestone |
 |---|---|---|---|---|---|
-| SF-01 | Home | `/` | One editorial image, categories, newest products. No promotions | FR-CAT-01, FR-CAT-06 | M3 |
+| SF-01 | Home | `/` | Categories, newest products. No promotions. The editorial image comes later, with a licence (E14 of M3, 2027-01-01) | FR-CAT-01, FR-CAT-06 | M3 |
 | SF-02 | Category | `/c/:slug` | Subcategories, filters, product grid | FR-CAT-06 | M3 |
 | SF-03 | Search results | `/search` | Query, filters, sort, grid | FR-CAT-06 | M3 |
 | SF-04 | Product detail | `/p/:slug` | Gallery, variant picker, price, stock, seller, attributes | FR-CAT-03, FR-CAT-05, FR-CAT-09 | M3, cart button M4 |

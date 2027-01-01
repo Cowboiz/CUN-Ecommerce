@@ -66,6 +66,9 @@ Two separate questions, both answered on the server:
 | View all orders and payments, complete refunds, settings | | | | ✓ |
 | Edit a seller's product content or stock | | | ✓ own shop | |
 
+**From M3 (owner, 2027-01-01; not implemented):** a session gets the role SELLER only by a login after the shop was approved, never while it is open ([E4](M3_PLAN.md#6-seller-rights-and-sessions)). Accepted remaining risk: a session stolen **after** that login has seller rights until it ends.
+An admin cannot approve, reject or reinstate their own shop, its name or its products ([E12](M3_PLAN.md#own-shop-e12)).
+
 A suspended seller loses **every** seller operation. The shop's status is read on each request instead of being trusted from
 the session, so suspension works immediately. The user can still buy as a customer. An admin finishes open orders (BR-03).
 The first admin is made by an interactive command with two proofs of ownership, password and mailbox ([M2_PLAN.md](M2_PLAN.md#first-admin); owner, 2026-12-28). There is no default password, no secret in an environment variable and no address on the web for it.
@@ -82,7 +85,7 @@ The first admin is made by an interactive command with two proofs of ownership, 
 | Mass assignment | Request DTOs contain only fields the user may set |
 | Forged payment result | HMAC-SHA512 with constant-time comparison, amount and reference check; the browser return is ignored |
 | Unreviewed content made public | Visibility is enforced on the server and by a database constraint (BR-14); an approval names one content revision (BR-21); every seller-written public field is material, including alt text; images of hidden products are not served publicly |
-| Malicious upload | Size limit, content check, decode and re-encode, generated file name, served as an image only |
+| Malicious upload | Size and pixel limits in the backend before decoding, one image decoded at a time, type from the content and never from name or header, new JPEG without metadata ([design](M3_PLAN.md#11-images)), generated file name, served as an image only |
 | Password guessing | nginx rate limit by IP plus a failure limit by account |
 | Scraping and abuse | nginx rate limits, maximum page size, request size limits |
 | Clickjacking, sniffing, downgrade | `frame-ancestors 'none'`, `nosniff`, HSTS once HTTPS is stable |
@@ -110,11 +113,11 @@ The request ID is not in the audit log, because a client can put personal data i
 
 Two destinations: the **audit log** in the database holds completed business actions for admins to search (FR-ADM-05), and
 **application logs** hold technical events, such as failed logins and rejected IPNs, that could arrive in large numbers.
-Audit entries cover shop and product decisions (with reason and content revision), changes to controlled vocabularies, account locks, password changes and resets, admin order actions, refund
+Audit entries cover shop and product decisions (with the revision; the text of the reason is only in the history of the shop or product), changes to controlled vocabularies, account locks, password changes and resets, admin order actions, refund
 completion and setting changes.
 
 Since M2-04 the module `audit` writes the audit log ([table and rights](DATABASE_DESIGN.md#audit_log)). [AuditEvent](../backend/src/main/java/com/cun/ecommerce/audit/AuditEvent.java) lists what can be recorded.
-Its values are only IDs and fixed names; a test refuses any other type. The reason of a shop or product decision (M3) will be the first text: decide then what it may contain.
+Its values are only IDs and fixed names; a test refuses any other type. The reason of a shop or product decision is free text, so it is **not** here and in no technical log. It is in `shop_history` and `product_history`, written in the same transaction (owner, 2027-01-01, E6 of M3; [who may read and write it](M3_PLAN.md#reasons-and-history-e6)). Before, this section said "with reason".
 "Append-only" is a promise about the application, not about people: the owner of the table and the database administrator can change every entry.
 
 ## 6. Implemented baseline
@@ -254,7 +257,7 @@ Since M1-11, for the containers:
   other places. Secret scanning ([workflow](DEVELOPMENT_WORKFLOW.md#secret-scanning)) finds known patterns in files, not every secret. Not writing secrets into sources remains the duty of the developer.
 - Logs of nginx contain no query string, header, cookie or body. Its error log is limited to the level `alert`, because its messages quote the request line. The price: the reason of a
   502 is not logged, only the status.
-- Everything that nginx answers itself, also its errors, has `nosniff`, may not be framed and has the Content Security Policy. `'self'` allows files of CUN, so a file that users upload must never be served as a script from this origin (M3). The policy does not replace escaping. The API keeps the headers of Spring Security and is never cached by nginx.
+- Everything that nginx answers itself, also its errors, has `nosniff`, may not be framed and has the Content Security Policy. `'self'` allows files of CUN, so a file that users upload must never be served as a script from this origin (M3: only as `image/jpeg` from the backend). The policy does not replace escaping. The API keeps the headers of Spring Security and is never cached by nginx.
 - **Not yet:** HTTPS, `Secure` cookies, Content Security Policy, rate limits except for registration. Do not open this setup to a network.
 
 Other Actuator endpoints are blocked twice: they are not exposed, and the filter chain denies them if a setting exposes them by mistake.

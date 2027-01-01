@@ -1,7 +1,7 @@
 # Product Moderation
 
 Status: detailed design for [ADR-0012](adr/0012-product-moderation.md), **Accepted** by the owner on
-2026-12-24. **Not implemented.** State diagram: [diagrams/workflows.md](diagrams/workflows.md#5-product-moderation).
+2026-12-24, changed on 2027-01-01 by E7, E8, E12 and E13 of M3 ([why](M3_DECISIONS.md)). **Not implemented.** State diagram: [diagrams/workflows.md](diagrams/workflows.md#5-product-moderation).
 
 Three separate questions, three separate answers:
 
@@ -27,7 +27,7 @@ No seller operation can write `APPROVED`, `approved_content_revision` or `shop_a
 | Layer | Rule |
 |---|---|
 | Database | `CHECK (moderation_status <> 'APPROVED' OR approved_content_revision IS NOT DISTINCT FROM content_revision)`: an approved row with unreviewed content cannot be stored |
-| Public reads | One predicate in `catalog`, used by search, category, shop page and product detail. A hidden product returns 404 |
+| Public reads | One predicate in `catalog`, calculated by PostgreSQL as the column `visible` (E11), used by search, category, shop page and product detail. A hidden product returns 404 |
 | Buying | Adding to the cart and checkout ask `CatalogApi`, which applies the same predicate |
 | Cart | A line whose product is hidden shows a neutral "no longer available" text, never the current name or photo, because those may be unreviewed |
 | Images | Served through the backend. The public receives an image only when its product is visible; the owner and admins can always see it. Hidden products use no shared cache |
@@ -61,7 +61,9 @@ Every seller edit is classified **on the server** by comparing stored and submit
 | Add, replace, remove or reorder images | **Material** | The first image represents the product |
 | Link an image to a variant value, or change the link | **Material** | A buyer may choose by that image |
 | Image alt text | **Material** | Public text for screen reader users and search engines |
-| Add, rename or remove an option, such as "Colour" | **Material** | Public text and meaning |
+| Add or rename an option, such as "Colour" | **Material** | Public text and meaning |
+| Remove an option | **Material** before the first approval. **Refused afterwards** | Two variants could become equal, and later stock and orders would point to another article. Until 2027-01-01 it was allowed with a review (E8) |
+| Give an existing variant the value of a **new** option | **Material** | Part of adding the option. Any other change of its values is refused; ID, SKU and price stay |
 | Rename an existing option value | **Material** | "Red" to "Blue" changes what was approved, even when both are controlled |
 | New **free-text** option value | **Material** | Seller-written public text |
 | Anything not in this table | **Material** | Safe default (BR-19) |
@@ -86,7 +88,7 @@ are audited. A value in use can be retired but not deleted.
 
 | Field | Answers | Set by | Changes when |
 |---|---|---|---|
-| `version` | Is my copy of this **row** current? | Every write to the `product` row, including direct SQL updates | Any product row change: listing, moderation, shop suspension, material edit |
+| `version` | Is my copy of this **product** current? | Every write to the product or its options, variants and images, including direct SQL updates | Any change: price, SKU, listing, moderation, shop suspension, material edit. Not stock |
 | `content_revision` | Which **content** is this? | The material edit operation only | +1 per saved material edit, including changes in variant values and images |
 | `approved_content_revision` | Which content did an admin last approve? | The approve operation only | Set to the reviewed revision. Null before the first approval. Otherwise kept as evidence |
 
@@ -94,11 +96,10 @@ Why one field is not enough:
 
 - **`version` for approvals would be too sensitive.** A shop suspension or listing change during a review would refuse a valid approval.
 - **It would also miss changes.** Images, variants and prices are other tables. Changing them does not increase the product's `version`
-  by itself, and `inventory` belongs to another module and never touches it. A material edit must therefore change the `product` row
-  explicitly.
+  by itself, so **every** edit changes the `product` row explicitly, also of one price (E7; until 2027-01-01 only material edits did). `inventory` belongs to another module and never touches it: a change of stock raises neither number.
 - Every direct SQL update of `product` also adds 1 to `version`. Otherwise Hibernate, holding an older copy, could write back an old status.
 
-The editor sends `version` to avoid overwriting another tab's edit. Admin decisions send `contentRevision`.
+The editor sends `version` to avoid overwriting another tab's edit, also for a price alone. Admin decisions send `contentRevision`.
 
 ## 4. State machine
 
@@ -122,6 +123,8 @@ Every other transition returns 409.
   the first would lock the seller out of the rest. The editor offers "Save and submit" for the simple case.
 - **Suspended and changed:** reinstating returns 409 `REVIEW_REQUIRED`. The seller submits, and an admin reviews the new content.
 - **Suspended and unchanged:** the seller cannot send it to review again; only an admin can reinstate it.
+- **Archived (E13, 2027-01-01):** ARCHIVED is the end for the content too. Editing, submitting, approving, rejecting and reinstating return 409 `PRODUCT_ARCHIVED`; no address brings the product back.
+- **Own products (E12, 2027-01-01):** an admin cannot approve, reject or reinstate products of their own shop: 409 `OWN_SHOP`.
 - **Listing:** LISTED ↔ UNLISTED, and either → ARCHIVED (final). New products are LISTED, so approval publishes them.
 
 ## 5. Concurrency
@@ -188,7 +191,7 @@ decision operations.
 | Reinstate | Admin | Required | ✓ | ✓ |
 
 Each history entry stores actor, time, action, old and new status, `content_revision` and reason. It is written in the same transaction as the
-action and cannot be edited through the application. Refused attempts go to the application log.
+action and cannot be edited through the application. The audit log has the same facts without the reason (E6). Refused attempts go to the application log.
 
 The history records **which revision** was approved, not its full content. Older content cannot be displayed again in MVP.
 
@@ -201,7 +204,7 @@ saving, "Save and submit", and an oldest-first review queue.
 images, and a comparison screen for admins. The revision numbers above are a first step towards it.
 Trigger: reviews regularly take more than a day, or sellers avoid useful corrections (R-14).
 
-**Not covered:** price manipulation after approval, and a shop's own name and description, which are also seller-written public text (OQ-17).
+**Not covered:** price manipulation after approval. A shop's own name is reviewed, its description is not (OQ-17, E2 of M3; [rules](M3_PLAN.md#5-change-of-the-shop-name-oq-17)).
 
 ## 8. How the design was checked
 
@@ -212,6 +215,7 @@ from visibility), approving without checking the reviewed revision, and listing 
 
 **What this does not show**
 
+- The model was made before the changes of 2027-01-01 (E7, E8, E12, E13) and was not run again. They only refuse more.
 - Every action was treated as atomic. The SQL, locks, isolation level and future code are **not** verified.
 - More than 4 revisions, two admins at once, checkout, mixed reads on the review screen, images and change classification were not modelled.
 

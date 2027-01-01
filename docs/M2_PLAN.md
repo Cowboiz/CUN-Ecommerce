@@ -1,6 +1,6 @@
 # M2 Plan: Identity and Access Management
 
-Status: **D1 to D12 Accepted** (2026-12-31, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin), M2-06 (display name, password change, addresses), M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)), M2-07.2 (narrower rights on `user_account`). M2-08 (login screens). In review: M2-09. Everything else is a plan.
+Status: **D1 to D12 Accepted** (2026-12-31, [section 1](#1-decisions-for-the-owner)). Done: M2-01 (tables, grants, log settings), M2-02 (registration), M2-03 (login, sessions), M2-04 (rules for roles, audit), M2-05 (password reset, first admin), M2-06 (display name, password change, addresses), M2-07 ([privacy verification](M2_PRIVACY_VERIFICATION.md)), M2-07.2 (narrower rights on `user_account`), M2-08 and M2-09 (screens), M2-10 (acceptance). **M2 is complete.** M2-08 (login screens). In review: M2-09. Everything else is a plan.
 Accepted rules are not repeated: requirements in [REQUIREMENTS.md](REQUIREMENTS.md), sessions, passwords and reset in [SECURITY.md](SECURITY.md) and
 [ADR-0006](adr/0006-session-authentication.md). This file refines them and marks each addition. Screens: [design/M2_SCREENS.md](design/M2_SCREENS.md).
 
@@ -228,11 +228,11 @@ ADR-0006 stays: sessions remain in PostgreSQL through Spring Session. Two things
 | # | Rule |
 |---|---|
 | V1 | It changes only through `security_version = security_version + 1` inside an `UPDATE`, never by reading in Java and writing back |
-| V2 | It changes in the **same statement or transaction** as: password change, password reset, lock, unlock, removal of any role, new ADMIN role. A new SELLER role (M3) does not change it: V6 makes the role visible at the next request, and nobody is logged out for opening a shop. M3 must change the session ID instead ([below](#new-seller-role-requirement-for-m3)) |
+| V2 | It changes in the **same statement or transaction** as: password change, password reset, lock, unlock, removal of any role, new ADMIN role. A new SELLER role (M3) does not change it: nobody is logged out for opening a shop. Until 2027-01-01 this rule also said that the role is visible at the next request; E4 of M3 replaced that ([below](#new-seller-role-requirement-for-m3)) |
 | V3 | If that transaction is undone, the version is unchanged and all sessions continue |
 | V4 | Every request that needs a login compares it with the database, before any authority exists. No cache |
 | V5 | If the account cannot be read, the request ends with an error. It never continues as logged in, and never as a guest |
-| V6 | Roles and status come from the same query, never from the session. A removed role is therefore gone even if somebody forgot V2 |
+| V6 | Roles and status come from the same query, never from the session. A removed role is therefore gone even if somebody forgot V2. From M3-01 on, SELLER also needs the ID of the grant in the session (E4 of M3): this only takes rights away, it never adds them |
 | V7 | A session gets the version that was read **together with the password hash**, never one read later |
 | V8 | It never decreases and is never sent to a client |
 
@@ -290,13 +290,15 @@ Where that matters, the operation checks again **inside its own transaction**: i
 
 ### New SELLER role: requirement for M3
 
+**Replaced on 2027-01-01 by E4 of M3 ([design](M3_PLAN.md#6-seller-rights-and-sessions), owner).** The aim stays: an ID that was learned earlier must not become a seller session. The way changed, because a new session ID goes to whoever asks first, which can be the wrong person. Now an open session never gets seller rights; only a login after the approval does, and nobody is logged out. The text below is the old requirement, kept as history.
+
 **Mandatory for M3:** when a user gets the SELLER role, the ID of their session changes before the first request with seller rights is answered. An ID that somebody learned while the account was only a customer must not become a seller session. The roadmap contains this as an acceptance criterion.
 
 An admin approves the shop in another session, so the change has to happen at the next request of the user. M3 designs how, and must solve one detail: a page often sends several requests at once, and those with the old ID must not log the user out.
 
 ### Session details
 
-- The session holds four plain values: account ID, version, login time, CSRF token (the fourth accepted 2026-12-27). No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
+- The session holds four plain values: account ID, version, login time, CSRF token (the fourth accepted 2026-12-27). M3-01 adds a fifth, the ID of the seller grant (E4 of M3, accepted 2027-01-01, not implemented). Sessions without it stay valid. No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
 - The check costs one short query for each request with a login. M8 measures it. Public pages do not need it.
 - **New session** at login and after a password change; the second one keeps the time of the login. A session exists only after login, so nobody can prepare one for a victim.
 - **End:** logout; 30 minutes without a request; 12 hours after login; password change (other sessions); reset, lock, removed role or new ADMIN (all). Spring Session removes expired rows every minute.
@@ -989,4 +991,4 @@ Decided while building, **Accepted** by the owner on 2026-12-31:
 
 ### M2-10 evidence
 
-**M2-10 is in review.** Results, measurements and open items are in the [completion report](M2_COMPLETION_REPORT.md). ID-21 and the stop while a worker waits for a lock, which M2-05.1 left open, now have tests. Neither needed a change of the application. A request for a link that is lost at a stop still counts for RL-5c, because the count is committed before the worker waits for the lock.
+**M2-10 is done and M2 accepted** (2027-01-01). Results, measurements and open items are in the [completion report](M2_COMPLETION_REPORT.md). ID-21 and the stop while a worker waits for a lock, which M2-05.1 left open, now have tests. Neither needed a change of the application. A request for a link that is lost at a stop still counts for RL-5c, because the count is committed before the worker waits for the lock.

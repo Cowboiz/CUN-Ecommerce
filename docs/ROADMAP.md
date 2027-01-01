@@ -92,10 +92,11 @@ starts by validating their detailed design with the owner. Items below are addit
 | Requirements | FR-SEL-01 to 03, FR-CAT-01 to 06, FR-CAT-08 and 09, FR-ADM-02 |
 | Scope | Shop application and approval, categories with attributes, products, variants, images, product review, search |
 | Out of scope | Stock, customer reviews, filtering by attribute |
-| Dependencies | M2; OQ-11; ADR-0013 decided; OQ-17 answered; screens validated |
+| Plan | [M3_PLAN.md](M3_PLAN.md): design and tasks M3-01 to M3-16 **Accepted** (owner, 2027-01-01), limits and details of screens still to be confirmed. No task has started |
+| Dependencies | M2; OQ-11, OQ-17 and ADR-0013 (all decided on 2027-01-01); the screens of each slice validated before they are built |
 | Tasks | Shop state machine; category tree; product and variant model; attribute validation; moderation state machine with content revisions and change classification; protected image delivery; search; seller, admin and public pages |
 | Deliverables | Public catalog and seller product management |
-| Acceptance | All FR-SEL and FR-CAT criteria; suspending a shop hides its products and locks the seller out immediately; **the session ID changes when a user becomes SELLER**, before the first answer with seller rights, and parallel requests do not log the user out ([requirement](M2_PLAN.md#new-seller-role-requirement-for-m3)) |
+| Acceptance | All FR-SEL and FR-CAT criteria; suspending a shop hides its products and locks the seller out immediately; **an open session never gains seller rights: only a login after the approval does, and nobody is logged out** ([E4](M3_PLAN.md#conditions-of-the-approval-e4)). Until 2027-01-01 the criterion was a changed session ID; that would also have served somebody who knows the old one |
 | Testing | MS-01 to MS-10 (cart and checkout parts in M4 and M5), cross-shop isolation, upload attacks, query count to detect N+1 |
 | Quality gate | `EXPLAIN` recorded for the main search |
 | Risks | R-04, R-11, R-14, R-16, complex variant form. Largest milestone: deliver it as three slices, (a) shops, (b) products and review, (c) public catalog and search |
@@ -110,7 +111,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Requirements | FR-INV-01 to 03, FR-CART-01 and 02 |
 | Scope | Adjustments, history, reserve, release and deduct operations, cart |
 | Out of scope | Guest cart, warehouses |
-| Dependencies | M3 |
+| Dependencies | M3. Its decision E8 leaves two questions here: stock of a variant that got a value of a new option, and whether a buyer confirms a cart line whose option text changed |
 | Tasks | Inventory schema; atomic update; movements; cart API; seller stock and cart pages |
 | Deliverables | Tested inventory module ready for checkout |
 | Acceptance | All criteria; the 50-for-10 test passes 20 times in a row |
@@ -128,7 +129,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Requirements | FR-ORD-01 to 07, FR-SHP-01 and 02, FR-PAY-01 and 07, FR-SET-01 |
 | Scope | Checkout, split by shop, snapshots, idempotency, state machine, simulated delivery and COD collection, customer and seller order pages, admin actions for a suspended shop |
 | Out of scope | Online payment, returns |
-| Dependencies | M4; example commission and shipping values |
+| Dependencies | M4; example commission and shipping values. Orders copy name, options and price (BR-07), so later changes of a variant (E8 of M3) never reach them |
 | Tasks | Order schema; pricing; checkout transaction; transitions; cancellation; pages; first E2E tests |
 | Deliverables | Demonstrable marketplace with COD |
 | Acceptance | All criteria; totals always add up; forced failure at each checkout step leaves no data behind |

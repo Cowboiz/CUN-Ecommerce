@@ -1,6 +1,6 @@
 # Entity Relationship Diagram
 
-Logical model. In the database: `user_account` and `user_role` (M2-01), `auth_throttle` (M2-02), `spring_session` and `spring_session_attributes` (M2-03), `audit_log` (M2-04), `password_reset_token` (M2-05), `address` (M2-06). `audit_log` has the drawn relation only in meaning, without a foreign key. `auth_throttle` has no relation on purpose: it knows only hashes. A session names its account inside a value, so the database knows no relation. Everything else is not implemented. Only key columns are shown; full constraints are in
+Logical model. In the database: `user_account` and `user_role` (M2-01), `auth_throttle` (M2-02), `spring_session` and `spring_session_attributes` (M2-03), `audit_log` (M2-04), `password_reset_token` (M2-05), `address` (M2-06). `audit_log` has the drawn relation only in meaning, without a foreign key. `auth_throttle` has no relation on purpose: it knows only hashes. A session names its account inside a value, so the database knows no relation. Everything else is not implemented. The tables of M3 follow the design accepted on 2027-01-01, with all columns in [M3_PLAN.md](../M3_PLAN.md#8-domain-and-tables). Only key columns are shown; full constraints are in
 [DATABASE_DESIGN.md](../DATABASE_DESIGN.md#2-tables).
 
 ```mermaid
@@ -15,7 +15,10 @@ erDiagram
     category ||--o{ category_attribute : defines
     user_account ||--o{ password_reset_token : requests
     user_account |o--o{ audit_log : acts_in
-    product ||--o{ product_status_history : reviewed_in
+    product ||--o{ product_history : reviewed_in
+    shop ||--o{ shop_history : records
+    category_attribute ||--o{ category_attribute_value : allows
+    category_attribute_value |o--o{ product_option_value : names
     category ||--o{ product : classifies
     shop ||--o{ product : sells
     product ||--o{ product_option : defines
@@ -52,6 +55,7 @@ erDiagram
     user_role {
         uuid user_id PK, FK
         text role PK
+        uuid grant_id UK "designed, V9"
         timestamptz created_at
     }
     auth_throttle {
@@ -89,12 +93,37 @@ erDiagram
         text type
         boolean required
         boolean variant_option
+        boolean retired
+    }
+    category_attribute_value {
+        uuid category_attribute_id PK, FK
+        text code PK
+        text label
+        boolean retired
     }
     shop {
         uuid id PK
         uuid owner_user_id FK
         text slug UK
         text status
+        text proposed_name
+        int review_revision
+        bigint version
+    }
+    shop_history {
+        uuid id PK
+        uuid shop_id FK
+        text action
+        text reason
+        uuid actor_id FK
+    }
+    product_history {
+        uuid id PK
+        uuid product_id FK
+        text action
+        int content_revision
+        text reason
+        uuid actor_id FK
     }
     product {
         uuid id PK
@@ -105,17 +134,19 @@ erDiagram
         text listing_status
         int content_revision
         int approved_content_revision
+        boolean visible "calculated"
         bigint version
     }
     product_option {
-        uuid id PK
-        uuid product_id FK
+        uuid product_id PK, FK
+        smallint position PK
         uuid category_attribute_id FK
         text name
     }
     product_option_value {
         uuid id PK
-        uuid product_option_id FK
+        uuid product_id FK
+        smallint option_position FK
         text code
         text label
     }
