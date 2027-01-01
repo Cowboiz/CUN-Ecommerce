@@ -4,6 +4,8 @@ Status: PostgreSQL and the overall model are **Accepted**; column-level details 
 milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), since M2-01 the tables `user_account` and `user_role`
 ([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), since M2-04 [`audit_log`](#audit_log), since M2-05 [`password_reset_token`](#password_reset_token), and since M2-06 [`address`](#address). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
+The 11 tables of M3, one new column in `user_role`, and the migrations V9 to V14 are **Accepted as a design** (owner, 2027-01-01), not created. This file names them; columns, constraints, rights and the complete ERD are in [M3_PLAN.md](M3_PLAN.md#8-domain-and-tables) until each migration exists.
+
 ## 1. Conventions
 
 | Topic | Rule | Reason |
@@ -15,7 +17,7 @@ milestone. Since M1-04 the database has its roles and privileges ([section 8](#8
 | Enumerations | `text` plus `CHECK` | Easier to change than a PostgreSQL enum |
 | Names | `snake_case`, singular tables | `customer_order` also avoids the reserved word `order` |
 | Audit | `created_at` everywhere, `updated_at` on changeable rows; actor only where needed (stock, order status, refunds, shop decisions) | Useful evidence without noise |
-| Deletion | Archive business data; delete only cart lines and addresses | Orders keep their own copies |
+| Deletion | Archive business data. Delete only cart lines, addresses, rows of product images, empty categories, and options and variants of products that were never approved | Orders keep their own copies |
 
 ## 2. Tables
 
@@ -24,20 +26,22 @@ UQ = unique, FK = foreign key.
 | Owner | Table | Main columns and constraints |
 |---|---|---|
 | identity | `user_account` | email, password_hash, display_name, status, security_version. UQ (email), stored in normal form |
-| identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN |
+| identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN. V9 (M3-01) adds `grant_id` uuid UQ, random for each granted role |
 | identity | `auth_throttle` | PK (scope, key_hash); window_start, attempts. Counts for limits, see below |
 | identity | `address` | user_id FK, recipient, phone, province, ward, street, is_default. Partial UQ (user_id) where is_default |
 | identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
 | identity | `spring_session`, `spring_session_attributes` | Defined by Spring Session, created through Flyway, see below |
-| seller | `shop` | owner_user_id FK UQ, name, slug UQ, description, status, decision_reason, decided_by, decided_at |
-| catalog | `category` | parent_id FK, name, slug UQ, sort_order |
-| catalog | `category_attribute` | category_id FK, code, label, type (TEXT, NUMBER, BOOLEAN, SELECT), required, allowed_values (code, label, retired), variant_option, position. UQ (category_id, code) |
-| catalog | `product` | shop_id FK, category_id FK, name, slug UQ, description, attributes jsonb, moderation_status (DRAFT, PENDING_REVIEW, APPROVED, REJECTED, SUSPENDED), listing_status (LISTED, UNLISTED, ARCHIVED), shop_active, submitted_at, content_revision ≥ 1, approved_content_revision nullable, version. CHECK approved_content_revision ≤ content_revision; CHECK that an APPROVED row has equal revisions |
-| catalog | `product_status_history` | product_id FK, action, from_status, to_status, content_revision, actor_id, reason, created_at. Moderation and listing. Append-only |
-| catalog | `product_option` | product_id FK, name, category_attribute_id FK nullable (set when the option uses a controlled vocabulary), position. UQ (product_id, position), position 1–2 |
-| catalog | `product_option_value` | product_option_id FK, code nullable (controlled), label, position. UQ (product_option_id, normalised label) |
-| catalog | `product_variant` | product_id FK, shop_id FK, sku (letters, digits, `-`, `_`), option1_value_id FK, option2_value_id FK, price_vnd > 0, active, version. UQ (shop_id, sku); UQ NULLS NOT DISTINCT (product_id, option1_value_id, option2_value_id) |
-| catalog | `product_image` | product_id FK, option_value_id FK nullable (image for a variant value), storage_key UQ, alt_text, position. Files are never overwritten |
+| seller | `shop` | owner_user_id FK UQ, name, slug UQ, description, status, decision_reason, proposed_name, name_review, name_review_reason, review_revision, version |
+| seller | `shop_history` | shop_id FK, action, from_status, to_status, review_revision, name, reason, actor_id, created_at. Append-only |
+| catalog | `category` | parent_id and parent_level FK together, level 1–3, name, slug UQ, position, version. The key makes a fourth level and a circle impossible |
+| catalog | `category_attribute` | category_id FK, code, label, type (TEXT, NUMBER, BOOLEAN, SELECT), required, variant_option, position, retired. UQ (category_id, code) |
+| catalog | `category_attribute_value` | PK (category_attribute_id, code), label, position, retired. Never deleted, only retired |
+| catalog | `product` | shop_id FK, category_id FK, name, search_name, slug UQ, description, attributes jsonb, moderation_status (DRAFT, PENDING_REVIEW, APPROVED, REJECTED, SUSPENDED), listing_status (LISTED, UNLISTED, ARCHIVED), shop_active, `visible` (calculated, BR-14), min_price_vnd, max_price_vnd, submitted_at, published_at, content_revision ≥ 1, approved_content_revision nullable, version. CHECK approved_content_revision ≤ content_revision; CHECK that an APPROVED row has equal revisions |
+| catalog | `product_history` | product_id FK, action, from_status, to_status, content_revision, actor_id, reason, created_at. Moderation and listing. Append-only. Called `product_status_history` until M3 |
+| catalog | `product_option` | PK (product_id, position), position 1–2, name, category_attribute_id FK nullable (set when the option uses a controlled vocabulary) |
+| catalog | `product_option_value` | (product_id, option_position) FK, code nullable (controlled, FK to the vocabulary), label nullable (free text), position. Either code or label. UQ for each option on code and on lower(label) |
+| catalog | `product_variant` | (product_id, shop_id) FK, sku (letters, digits, `-`, `_`), option1_value_id and option2_value_id FK together with product and position, price_vnd > 0, active, position. No own version. UQ (shop_id, sku); UQ NULLS NOT DISTINCT (product_id, option1_value_id, option2_value_id) |
+| catalog | `product_image` | product_id FK, option_value_id FK nullable (image for a variant value), storage_key UQ, width, height, alt_text, position. Files are never overwritten |
 | inventory | `inventory_item` | variant_id PK FK, on_hand, reserved. CHECK 0 ≤ reserved ≤ on_hand |
 | inventory | `stock_movement` | variant_id FK, type, on_hand_delta, reserved_delta, seller_order_id, reason, actor_id. Append-only |
 | cart | `cart_item` | PK (user_id, variant_id), quantity > 0 |
@@ -101,7 +105,7 @@ Implemented by [V4](../backend/src/main/resources/db/migration/V4__create_sessio
 | Table | Content | The application may |
 |---|---|---|
 | `spring_session` | ID, times, end. `principal_name` stays empty | SELECT, INSERT, UPDATE, DELETE |
-| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime`, `csrfToken` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session |
+| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime`, `csrfToken` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session. INSERT can also add a **missing** value to a stored session: that no seller grant is added is a rule of the application ([M3](M3_PLAN.md#6-seller-rights-and-sessions)) |
 
 - No foreign key to `user_account`: the library does not know it. A session whose account is missing is refused.
 - Rollback: the application of M2-02 starts on this database and ignores both tables ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping them only logs everybody out.
@@ -176,7 +180,7 @@ The database creates this ID with `uuidv7()`, because Hibernate cannot express t
   on revisions means that an index condition does not need to repeat the comparison.
 - COD columns on `seller_order` allow one full collection per seller order. Partial collection would need its own table.
 - `refund.seller_order_id` is null when a whole payment must be returned (late or duplicate payment).
-- `option2_value_id` can be set only when a second option exists. This is checked by the application.
+- `option2_value_id` can be set only when a second option exists: the foreign key includes the position of the option ([M3_PLAN.md](M3_PLAN.md#foreign-keys-with-a-helper-column)).
 
 ## 3. Data ownership
 
@@ -189,11 +193,11 @@ Unique constraints already create indexes. In addition:
 
 | Index | Serves |
 |---|---|
-| `product (category_id, created_at desc)` where visible (BR-14) | Category pages |
-| `product (shop_id, moderation_status)` | Seller product list |
+| `product (category_id, published_at desc, id)` and similar ones, where `visible` | Public pages. Chosen from measured plans in M3-14 (V14) |
+| `product (shop_id, updated_at)` | Seller product list |
 | `product (submitted_at)` where PENDING_REVIEW | Admin review queue, oldest first |
 | `product_variant (product_id)` | Detail page, price filter |
-| `pg_trgm` GIN on an unaccented product name | Vietnamese keyword search with or without accents (validate in M3) |
+| None for keyword search | `LIKE` on `search_name` is measured first; `pg_trgm` only as a later decision (E10 of M3) |
 | `customer_order (customer_id, created_at desc)` | Order history |
 | `seller_order (shop_id, status, created_at desc)` | Seller order list |
 | `payment (expires_at)` where status is PENDING | Expiry job |
@@ -224,7 +228,7 @@ Isolation level: PostgreSQL's default, READ COMMITTED, plus explicit protection 
 | IPN and expiry at the same time | Both lock the same payment row; the second sees the first's result |
 | Payment after cancellation, or two successful attempts | A refund row, protected by its unique constraint |
 | IPN never arrives | Recovery job asks VNPay ([CHECKOUT_AND_PAYMENT.md](CHECKOUT_AND_PAYMENT.md#5-delayed-and-lost-results)) |
-| Two edits of one product | Optimistic locking through `version` |
+| Two edits of one product, also of a single price | Optimistic locking through the one `version` of the product |
 | Content changes during a review | Conditional update on the reviewed `content_revision` ([PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#5-concurrency)) |
 | Product suspended or edited during checkout | Checkout holds `FOR SHARE` on its product rows until commit |
 | One reset link used twice | Under the lock of the account: `UPDATE ... SET used_at = clock_timestamp() WHERE token_hash = ? AND user_id = ? AND used_at IS NULL AND expires_at > clock_timestamp()`; one row means success |
@@ -248,10 +252,18 @@ transaction can act between them. Reading in Java and then saving would allow an
 
 Every transaction takes locks in this order, which prevents deadlocks between them:
 
-1. `payment` (if the order uses VNPay)
-2. `seller_order`, ascending ID
-3. `shop`, then `product`, each in ascending ID
-4. `inventory_item`, ascending variant ID
+1. `user_account`, ascending ID (added for M3, E5)
+2. `payment` (if the order uses VNPay)
+3. `seller_order`, ascending ID
+4. `shop`
+5. The tree of categories, one advisory lock (added for M3)
+6. `category` (added for M3)
+7. `product`, ascending ID
+8. `inventory_item`, ascending variant ID
+
+**A row is locked once, in the strongest mode that the transaction will need.** Taking `FOR SHARE` first and more later deadlocks as soon as two transactions do it. A count that decides about an insert needs an exclusive lock before it: `FOR SHARE` lets both count.
+
+Kinds of locks in M3: [M3_PLAN.md](M3_PLAN.md#10-transactions-and-locks). The order is a design; M3-01 is the first task that tests it with two modules.
 
 Bulk changes, such as hiding all products of a suspended shop, first lock the rows with `SELECT ... ORDER BY id FOR UPDATE`, because an
 `UPDATE` alone does not guarantee an order.
@@ -263,7 +275,7 @@ Order and payment transactions T1–T7 are listed in
 
 | Use case | In one transaction |
 |---|---|
-| Suspend shop | Shop status, `shop_active` on its products, audit entry |
+| Decide on a shop or its name | Shop, `shop_active` on its products if the status changes, role SELLER at an approval, history with the reason, audit entry |
 | Decide on a product | Moderation status, approved revision, history, audit entry |
 | Material edit | Product row, options, values, images, `content_revision`, history if the product becomes hidden |
 | Reset password | Lock of the account, token use, password, `security_version` + 1, end of other links, audit entry. Session rows stay; the next request of each finds the old version and deletes its row ([M2_PLAN.md](M2_PLAN.md#4-sessions-and-authorization)) |
@@ -283,7 +295,7 @@ Order and payment transactions T1–T7 are listed in
 | Decision | Current proposal | Decide by |
 |---|---|---|
 | More than 2 options per product | Two is enough for fashion. A third can be added as another nullable column when a new category needs it | When such a category is approved |
-| Search relevance | Trigram matching; measure first | M3 |
+| Search relevance | `LIKE` without accents (E10); `pg_trgm` if the measurement asks for it | M3-14 |
 | Commission and shipping values | Set from configuration at first start, then by an admin; no default in code | Development examples in M5; real values in M9 |
 | Retention of personal data | Not defined | M9 (OQ-14) |
 

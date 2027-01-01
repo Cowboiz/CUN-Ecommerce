@@ -18,9 +18,11 @@ Changes to the first draft (38 MVP and 9 Post requirements), all caused by the o
 | FR-CAT-02, FR-ADM-02 | Reworded for moderation before first publication | Accepted |
 | FR-CAT-08 | New: product moderation | Accepted |
 | FR-PAY-07 | New: COD collection recorded separately from delivery | Accepted |
-| FR-CAT-09 | New: category-specific attributes, so the catalog is not tied to fashion | Proposed wording (OQ-11) |
-| FR-SEL-04 | New: seller dashboard | Proposed wording (OQ-11) |
-| FR-ADM-05 | New: audit trail for operators | Proposed wording (OQ-11) |
+| FR-CAT-09 | New: category-specific attributes, so the catalog is not tied to fashion | Accepted, wording unchanged (owner, 2027-01-01, OQ-11) |
+| FR-SEL-04 | New: seller dashboard | Accepted, wording unchanged (owner, 2027-01-01, OQ-11) |
+| FR-ADM-05 | New: audit trail for operators | Accepted, wording unchanged (owner, 2027-01-01, OQ-11) |
+
+Business rules BR-23 to BR-25 were added on 2027-01-01 with the design of M3 ([decisions](M3_DECISIONS.md) E2, E12, E13). FR-CAT-04 has the same text and a new [criterion](REQUIREMENTS_TRACEABILITY.md) (E9).
 
 Current total: **44 MVP, 9 Post**. No accepted requirement was removed.
 
@@ -160,7 +162,7 @@ Scope: **MVP** or **Post** (after MVP).
 | BR-12 | COD is simulated: the seller records that the cash was collected, so the seller owes the platform the commission. Real cash handling is undecided (OQ-12) |
 | BR-13 | Failed delivery does not restock automatically; the seller restocks after inspecting the goods |
 | BR-14 | A product is visible only if it is approved, its current content is exactly the approved content, it is listed by its seller, and its shop is active. The server enforces this |
-| BR-15 | A **material** change hides an approved product until an admin approves it again: name, description, category, attributes, images and their order, image alt text, option names, renamed option values, and new free-text option values. **Operational** changes do not: price, stock, SKU, listing, variant activation, and new variants that use reviewed or admin-controlled values. Full list: [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#2-change-classification) |
+| BR-15 | A **material** change hides an approved product until an admin approves it again: name, description, category, attributes, images and their order, image alt text, option names, added options, renamed option values, and new free-text option values. **Operational** changes do not: price, stock, SKU, listing, variant activation, and new variants that use reviewed or admin-controlled values. Full list: [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#2-change-classification) |
 | BR-16 | The flat shipping fee is charged **per seller order**, because each shop sends its own parcel. One fee for the whole checkout would need a rule for splitting it after a partial cancellation |
 | BR-17 | A seller order counts in settlement only when it is delivered **and** its money is confirmed: VNPay paid, or COD collected |
 | BR-18 | A password reset link works once, for 30 minutes; a newer link cancels older ones |
@@ -168,6 +170,9 @@ Scope: **MVP** or **Post** (after MVP).
 | BR-20 | A suspended product can be reinstated directly only if its content has not changed since its last approval; otherwise it needs a new review. A seller cannot list a suspended product |
 | BR-21 | An admin decision applies only to the content revision the admin reviewed |
 | BR-22 | An out-of-stock product stays visible and cannot be bought |
+| BR-23 | A new name of an approved shop is public only after an admin approves it; until then the old name stays. The description changes at once. The address of the shop never changes after its approval |
+| BR-24 | An admin cannot approve, reject or reinstate their own shop, its name or its products, also if they are the only admin |
+| BR-25 | An archived product cannot be edited, submitted, approved or brought back |
 
 ## 6. Main journeys
 

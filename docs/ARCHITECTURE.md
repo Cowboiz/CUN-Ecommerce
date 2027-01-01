@@ -1,6 +1,6 @@
 # Architecture
 
-Status: direction **Accepted** by the owner on 2026-12-24. Only the technical modules `common` and `config`, an empty database schema and a frontend skeleton with one technical page exist; no business module yet. Items marked Proposed still need a decision.
+Status: direction **Accepted** by the owner on 2026-12-24. The modules `common`, `config`, `identity` and `audit` and the pages for accounts exist; all others are designed. Items marked Proposed still need a decision.
 Reasons and alternatives are in [adr/](adr/README.md). Diagrams are in
 [diagrams/architecture.md](diagrams/architecture.md) and [diagrams/workflows.md](diagrams/workflows.md).
 
@@ -38,7 +38,7 @@ Base package `com.cun.ecommerce`.
 | `audit` | Append-only record of sensitive actions | — |
 | `identity` | Accounts, roles, addresses, login, password reset | audit |
 | `seller` | Shop applications, shop status and profile | identity, audit |
-| `catalog` | Categories and their attributes, products, variants, images, moderation, search | seller, audit |
+| `catalog` | Categories and their attributes, products, variants, images, moderation, search | identity, seller, audit |
 | `inventory` | Stock levels, reservations, stock history | catalog |
 | `cart` | Cart lines | catalog, inventory |
 | `payment` | Online payments, attempts, IPN, refunds | audit |
@@ -58,6 +58,8 @@ change together and share one table; `security` lives in `config`, with ownershi
 `settlement` follow from the marketplace decision. Administration is a role, not a module: admin endpoints belong to
 the module that owns the data. The seller dashboard and admin overview are combined by the frontend from
 endpoints of the owning modules, so no module has to depend on all the others.
+
+`catalog` → `identity` was added on 2027-01-01 (owner, E5 of M3): decisions about products check the rights of the admin again inside their transaction, and only `identity` knows accounts. `catalog` uses only its public API ([contract and proof without a cycle](M3_PLAN.md#public-api-of-identity-e5)). No code uses the arrow yet.
 
 ### Inside a module
 

@@ -1,6 +1,6 @@
 # ADR-0013: Category attributes as validated JSONB
 
-**Status:** Proposed (extensibility beyond fashion is Accepted; the storage model is Proposed) · **Date:** 2026-12-24
+**Status:** Accepted (owner, 2027-01-01, decision E3 of M3) · **Date:** 2026-12-24
 
 ## Context
 CUN starts with fashion but must support other categories without fashion-specific columns. Variants need prices and stock; descriptive properties such as material do not.
@@ -19,6 +19,8 @@ Admins add a category without a deployment. PostgreSQL can index `jsonb` if filt
 
 ## Consequences
 The database does not validate values, so one application component must. Changing a definition does not rewrite old products; they are checked at their next submission.
+
+Details accepted with it: controlled values have their own table with code, label and a mark for retired ones; codes never change; attributes are not inherited between categories ([M3_PLAN.md](../M3_PLAN.md#7-category-attributes-adr-0013)). Not implemented yet.
 
 ## Trade-offs
 Weaker database guarantees for descriptive data only. Price, stock and SKU remain ordinary constrained columns.
