@@ -1,6 +1,6 @@
 # M3 Plan: Sellers and Catalog
 
-Status: design **Accepted** by the owner on 2027-01-01 (E1 to E17, [section 1](#1-decisions-for-the-owner)), with two parts still open: the numbers of [section 14](#14-limits) and the detailed design of each screen. Accepted means approved. **Nothing here is implemented or verified, and no SQL below was run.**
+Status: design **Accepted** by the owner on 2027-01-01 (E1 to E17, [section 1](#1-decisions-for-the-owner)), corrected after the independent review (M3-00.2). Still open: the detailed design of each screen. Accepted means approved. **Nothing here is implemented or verified, and no SQL below was run.**
 Screens: [design/M3_SCREENS.md](design/M3_SCREENS.md).
 
 | State | What |
@@ -8,7 +8,7 @@ Screens: [design/M3_SCREENS.md](design/M3_SCREENS.md).
 | **Accepted** earlier, not repeated here | [ADR-0012](adr/0012-product-moderation.md) and [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md), business rules BR-01 to BR-22, module style, conventions of [DATABASE_DESIGN.md](DATABASE_DESIGN.md#1-conventions) and [API_CONTRACT.md](API_CONTRACT.md#1-standards), the three slices of the [roadmap](ROADMAP.md#m3--sellers-and-catalog) |
 | **Implemented** in M2 and used here | Session with version check, CSRF token in the session, one rule for each endpoint, `AuditApi`, session coordinator, narrow database rights |
 | **Accepted** with this plan | E1 to E17, ADR-0013, OQ-11, OQ-17 |
-| **Proposed** | Limits of [section 14](#14-limits) that are marked so, and the details of [M3_SCREENS.md](design/M3_SCREENS.md) |
+| **Proposed** | The details of [M3_SCREENS.md](design/M3_SCREENS.md), and OQ-19 |
 
 The documents that own a rule were changed with this approval and name what was replaced. This file holds the details until a task builds them; then the owning document describes what exists.
 
@@ -34,7 +34,7 @@ Accepted by the owner on 2027-01-01. "Conditions" are in the section named.
 | E12 | An admin does not approve their own shop ([scope](#own-shop-e12)) | Yes, also with a single admin | **Yes**, one more condition | M3-03 |
 | E13 | Archived products: no edit, approval or way back | Yes | **Yes**, one more condition | M3-10 |
 | E14 | Home page without the editorial image (OQ-16) | Yes | **Yes**, screen list | M3-15 |
-| E15 | Limits on numbers and sizes ([section 14](#14-limits)) | **In principle.** The numbers wait for the review of this document | No | Task of each row |
+| E15 | Limits on numbers and sizes ([section 14](#14-limits)) | Yes, with the numbers. 500 products can be configured | No | Task of each row |
 | E16 | Tasks M3-01 to M3-16 ([section 16](#16-tasks)) | Yes. Each one starts only with its own brief | No | M3-01 |
 | E17 | 13 screens ([M3_SCREENS.md](design/M3_SCREENS.md)) | **Scope only.** The details of a screen are approved before the task that builds it | No | M3-05, 06, 08, 12, 13, 15 |
 
@@ -100,13 +100,13 @@ Every other transition is 409 `INVALID_TRANSITION`. One account has at most one 
 |---|---|---|---|---|
 | Apply | CUSTOMER | Account active and version unchanged; no shop, or REJECTED. Otherwise 409 `SHOP_EXISTS` | None | History |
 | Approve | ADMIN | `reviewRevision` is the present one, else 409 `REVISION_CONFLICT`; owner active, else 409 `OWNER_LOCKED`; not the own shop (E12) | **SELLER granted.** New grant ID, `security_version` unchanged. Open sessions stay customer sessions (E4) | History; audit `SHOP_APPROVED` and `ROLE_GRANTED` |
-| Reject | ADMIN | As approve, and a reason | None | History; audit `SHOP_REJECTED` |
+| Reject | ADMIN | `reviewRevision` as above; not the own shop; a reason | None | History; audit `SHOP_REJECTED` |
 | Suspend | ADMIN | ACTIVE, reason. Also the own shop, see below. No revision: it must work on what is public now | Role stays. Access ends with the **state of the shop**, at the next request of every device | History; audit `SHOP_SUSPENDED`; `shop_active = false` on all products |
 | Reinstate | ADMIN | SUSPENDED, reason; not the own shop | None: the old seller sessions work again | History; audit `SHOP_REINSTATED`; `shop_active = true` |
 
 - **One transaction each.** Status, role, products, history and audit commit together or not at all. The database starts nothing that could be half done after a restart.
 - **`review_revision`** counts what an admin has to look at: +1 for each application and each proposed name. Without it, an admin could approve an application that was rejected by somebody else and sent again with another text.
-- **Two admins at once:** each decision is one conditional `UPDATE`; the second finds no row and gets 409.
+- **Two admins at once:** each decision is one conditional `UPDATE`; the second finds no row and gets 409. Two approvals meet at the account of the owner, other decisions at the shop, and neither holds what the other still needs ([locks](#account-locks-and-modes)).
 - **The role stays after a suspension.** Taking it away would change the version, log the person out as a buyer too, and need a new right on `user_role`.
 - **No email** is sent (section 9 of the requirements). The owner sees the result on SF-17.
 
@@ -121,7 +121,9 @@ An admin who owns a shop cannot decide in its favour. The server compares the ow
 | Review of an own product | `/admin/products/{id}/approve`, `/reject` |
 | Reinstating the own shop or an own product | `/admin/shops/{id}/reinstate`, `/admin/products/{id}/reinstate` |
 
-**Not covered, because nobody decided it:** suspending the own shop or product stays allowed as before, and decisions of later milestones (refunds, actions on orders, settings, vocabularies that the own products use) are open as OQ-19 in the [risk register](RISK_REGISTER.md#open-questions).
+**Allowed (owner, 2027-01-01):** an admin may suspend their own shop or product; that only takes away. Another admin has to reinstate it.
+
+**Not decided:** refunds, actions on orders and admin settings of later milestones are open as OQ-19 in the [risk register](RISK_REGISTER.md#open-questions).
 
 ### Reasons and history (E6)
 
@@ -130,7 +132,7 @@ An admin who owns a shop cannot decide in its favour. The server compares the ow
 | Holds | Action, states, revision, actor ID, **reason** | Action, target and actor IDs, revision. Never free text |
 | Reason | 10 to 500 characters after trimming, plain text, CHECK in the database too | Not there, and in no technical log |
 | Written by | Only the use case of the decision, in the **same transaction** as the decision and its audit entry. If one of the three fails, none remains | The same |
-| Read by | Admins: everything. Seller: reasons about the own shop and products, without the identity of the admin. Nobody else | Admins, from M7 |
+| Read by | Admins: everything. Seller: reasons about the own shop and products, **never who the admin was** (owner, 2027-01-01). Nobody else | Admins, from M7 |
 | Changed or deleted by | Nobody through the application: `cun_app` gets SELECT and INSERT only | The same |
 
 The columns `shop.decision_reason` and `name_review_reason` are copies of the last reason, for the page of the seller. How long reasons are kept is part of OQ-14.
@@ -144,8 +146,10 @@ sequenceDiagram
     participant P as PostgreSQL
     A->>S: POST /admin/shops/{id}/approve, reviewRevision 3
     S->>P: Begin
-    S->>I: Is this admin still valid?
-    I->>P: Lock both accounts FOR SHARE, lower ID first
+    S->>P: Read the owner ID of the shop, which never changes
+    S->>I: Lock for a grant: is this admin still valid, is the owner active?
+    I->>P: Lower ID first: admin FOR SHARE, owner FOR NO KEY UPDATE
+    S->>P: Lock shop FOR NO KEY UPDATE
     S->>P: UPDATE shop where PENDING and revision is 3
     alt No row
         S-->>A: 409, nothing changed
@@ -232,11 +236,36 @@ The first version of this plan (M3-00) compared the time of the login with the t
 | The query starts **after** the commit | It sees role and ID together. The password was checked in this login |
 | Anything in between | Does not exist: one query sees one state |
 
-No clock is part of this. **The database also prevents a later change:** `cun_app` has only SELECT and INSERT on `spring_session_attributes`, so no code can write a grant into a session that is stored already.
+No clock is part of this.
+
+**Who prevents that a grant reaches an old session?** Until M3-00.2 this file said that the database does. That was wrong: `cun_app` may INSERT into `spring_session_attributes`, and Spring Session 4.2.0 adds a new value to a stored session with exactly such an `INSERT`. Only changing a value that exists is refused.
+
+| Layer | Prevents | Does not prevent |
+|---|---|---|
+| **Application (the real guard)** | `sellerGrant` is written in one private method that creates a session, and it refuses a session that is not new. Only a login passes a grant that was read from the database | A program error that writes it elsewhere. Tests SE-09 and SE-10 look for it |
+| Database, right | UPDATE and DELETE of an attribute that exists | INSERT of an attribute that is missing |
+| Database, primary key (session, name) | A second `sellerGrant` in a session that has one. So a new session **always** stores the attribute, with the text `none` for somebody without the role | Sessions of M2, which have no such attribute. They end at most 12 hours after the login |
+
+The value `none` needs no trigger, right, migration or dependency. It is a second line behind the application: code that can create sessions can always create a wrong one.
+
+**Every way in which a session comes into being or is stored**
+
+| Way | Today (M2) | Rule for the grant |
+|---|---|---|
+| `start`, login | Old session ended, new one created | The grant of the one query of this login, or `none` |
+| `renew`, password change | Old session ended, new one created with the old login time | **Copies the value of the old session**, never one from the database. No value or `none` stays `none`, also if the shop was approved meanwhile |
+| Password reset, lock, removed role | No session is created; all end by the version | Nothing |
+| `loadContext`, every request | Reads; deletes the row of a useless session | Only compares. Never writes, never repairs |
+| `GET /auth/me`, CSRF token | A guest has no session; with one, the token is read | Only reads |
+| Spring Session at the end of a request | Stores the last access; attributes only if changed | The code changes none |
+| Two requests with the same session | Each has its own copy and writes only what it changed | Nothing to write |
+| Late request after the session was deleted | Attributes refer to the row by a foreign key | Cannot bring the session back |
+
+**Password change and approval together:** both take the account of the owner `FOR NO KEY UPDATE`, so one waits. In both orders the renewed session has what the old one had: no grant. If the copied grant is no longer the present one, the session is a customer.
 
 The password belongs to the same state: M2 reads the hash with the version before the check, and the query after it must find the **same** `security_version`, otherwise the login fails. So hash, version, roles and grant ID all describe one account state.
 
-**What this replaced in accepted rules:** the session gets a fifth value (accepted were four), the role SELLER is no longer visible at the next request (rule V6 of M2), and "the session ID changes when a user becomes SELLER" becomes "rights only after a new login". Sessions from M2 have no such value and are customers.
+**What this replaced in accepted rules:** the session gets a fifth value, always present in new sessions (accepted were four), the role SELLER is no longer visible at the next request (rule V6 of M2), and "the session ID changes when a user becomes SELLER" becomes "rights only after a new login". Sessions from M2 have no such value and are customers.
 
 ### Options
 
@@ -306,7 +335,7 @@ sequenceDiagram
 | 7 | Role removed, granted again (M7 at the earliest) | Removal changes `security_version`: all sessions end. The new grant has another ID, so nothing old fits, even if the version was forgotten |
 | 8 | Password entered again | The normal `POST /auth/login`: completely new session, ID and CSRF token |
 | 9 | Old session ID and CSRF token of this browser | The row is deleted, its values go with it (CASCADE). Old ID: 401 for a login endpoint. Old token: 403, because it is compared with the new session |
-| 10 | Limit of 12 hours | Starts again, as with every login, because the password was proven. The old session is not extended. A password change keeps `loginTime` **and** the grant, so it neither extends nor elevates |
+| 10 | Limit of 12 hours | Starts again, as with every login, because the password was proven. The old session is not extended. A password change copies `loginTime` **and** the grant of the old session, also if that is none, so it neither extends nor elevates |
 | 11 | `GET /auth/me` | `roles` are the rights of **this session**, never the list in the database. No field contains or hints at the grant ID |
 | 12 | Page | Shop ACTIVE and no SELLER in `roles`: SF-17 asks for the password. A seller address opened directly leads there too. Wrong password and limits as SF-13 |
 | 13 | Two tabs | The login runs alone in the coordinator of M2; the other tabs then read `/auth/me` again and show the seller pages |
@@ -329,7 +358,7 @@ The grant ID **adds** to `security_version` and never replaces it: a request nee
 | C4 | Login together with a grant or a removal never gives more than was granted | One snapshot; a removal raises the version, so a session from before it is refused | SE-05, SE-06 |
 | C5 | Role removed and granted again: a new grant ID | New row, new random value | SE-06 |
 | C6 | New login: new session ID and CSRF token | Normal login | SE-02 |
-| C7 | The grant in an open session is never changed in place | No code for it, and no right to UPDATE | SE-07 |
+| C7 | The grant of an open session is never changed or added | Application: one method, new sessions only. Database: no UPDATE; no second INSERT where the attribute exists | SE-07, SE-09, SE-10 |
 | C8 | A late answer of the old session does not delete the new one | M2 deletes only the row of the old session and leaves cookies alone | SE-02 |
 | C9 | SELLER is never shown as effective for a session that does not fulfil this | `roles` of `/auth/me` and the authorities come from one place | SE-07 |
 | C10 | The grant ID is in no answer, document of the API, or technical log | Not in any DTO; `toString` of `CurrentUser` leaves it out | SE-08 |
@@ -342,7 +371,7 @@ Accepted too: after suspending and reinstating a shop, a valid seller session wo
 - **T keeps customer rights** with a stolen ID until logout, 30 minutes without use, or 12 hours, as today. If T has the ID of the browser in which the owner logs in again, it ends then.
 - **Accepted remaining risk (R-22): a session stolen after the seller login has seller rights** until logout, 30 minutes without use, 12 hours, or a change of the password, also after a suspension and reinstatement. Protection is that of M2: HttpOnly, Secure, SameSite, Content Security Policy, short life.
 - Somebody who knows the password is not stopped.
-- **Not proven yet:** everything above is design. SE-01 to SE-08 must show it with real PostgreSQL.
+- **Not proven yet:** everything above is design. SE-01 to SE-11 must show it with real PostgreSQL.
 
 ### Public API of `identity` (E5)
 
@@ -376,8 +405,9 @@ interface IdentityApi {
     void requireCustomer(CurrentUser user);
     void requireSeller(CurrentUser user);
     void requireAdmin(CurrentUser admin);
-    /** Locks both accounts, lower ID first. False if the owner is not active. */
-    boolean requireAdminAndLock(CurrentUser admin, UUID ownerId);
+    /** Before the shop is locked. Lower ID first: admin FOR SHARE, owner FOR NO KEY UPDATE. False if the owner is not active. */
+    boolean lockForGrant(CurrentUser admin, UUID ownerId);
+    /** Only after lockForGrant in the same transaction. Takes no new lock on the account. */
     void grantSeller(UUID ownerId);
     Map<UUID, String> displayNames(Set<UUID> accountIds);
 }
@@ -391,7 +421,34 @@ interface IdentityApi {
 | Users | `seller`: all methods. `catalog`: only `requireAdmin`. A seller's write in `catalog` calls `SellerApi`, which checks account and shop together |
 | Refusals | Version or status: 401. Role or grant: 403 |
 
-**How a race is prevented.** `require…` locks the row of the account `FOR SHARE` until the end of the transaction. Every change of password, status, version or role first takes the same row `FOR NO KEY UPDATE` (M2). The two exclude each other:
+**How a race is prevented.** `require…` locks the row of the account `FOR SHARE` until the end of the transaction. Every change of password, status, version or role first takes the same row `FOR NO KEY UPDATE` (M2). The two exclude each other.
+
+#### Account locks and modes
+
+**Rule: each row is locked once in a transaction, at its place in the order, in the strongest mode that the transaction will need. Never `FOR SHARE` first and stronger later.**
+
+| Operation | Account of the caller | Other account |
+|---|---|---|
+| Approve a shop (grants SELLER) | Admin `FOR SHARE` | **Owner `FOR NO KEY UPDATE`** |
+| Reject, suspend, reinstate, decide on a name | Admin `FOR SHARE` | None: no account changes |
+| Decide on a product, change categories | Admin `FOR SHARE` | None |
+| Every write of a seller, application for a shop | Seller `FOR SHARE` | None |
+| Password change, addresses (M2) | `FOR NO KEY UPDATE` | None |
+| Reset, lock, unlock, role removed or given (M2, M7) | Admin, if there is one, `FOR SHARE` | **The account that changes `FOR NO KEY UPDATE`** |
+
+Two accounts are locked one after the other, lower ID first, **each in its own mode**. The ID of the owner is read from the shop before, without a lock: `cun_app` has no right to change that column. IDs are compared as PostgreSQL does it, without a sign; `UUID.compareTo` in Java gives another order. If both accounts are the same, the answer is 409 `OWN_SHOP` and nothing is locked twice.
+
+**What was wrong until M3-00.2.** The approval locked both accounts `FOR SHARE`, then the shop, and then needed `FOR NO KEY UPDATE` on the owner for the role:
+
+| Step | Admin 1 | Admin 2 |
+|---|---|---|
+| 1 | Owner `FOR SHARE` | Owner `FOR SHARE`, allowed together |
+| 2 | Shop locked | Waits for the shop |
+| 3 | Needs the owner `FOR NO KEY UPDATE`: waits for admin 2 | Still waits for admin 1 |
+
+PostgreSQL would end one of them with error `40P01`. Now admin 2 waits at the account of the owner and holds nothing that admin 1 needs. Evidence so far: a small model of row locks, outside this repository, tried every order of steps. It finds the deadlock in the old design. In the new one it finds none in all 1,520 combinations of two and three out of 19 operations. **A model is not PostgreSQL**: SE-11 and SH-08 must show it.
+
+Reads of both sides:
 
 | First | Second | Result |
 |---|---|---|
@@ -412,8 +469,9 @@ interface IdentityApi {
 | Controlled values | Own table `category_attribute_value`: `code`, `label`, `position`, `retired` |
 | Fixed after creation | `code` and `type` of an attribute, `code` of a value. Another type is a new attribute |
 | Changeable | Label, position, required, retired |
-| Removing | Attributes and values are retired, never deleted. No search through products is needed |
-| Inheritance | None: each category has its own list. So moving a category never changes a product. Price: "Chất liệu" is defined again in several categories; AD-04 can copy a list into its form |
+| Removing | Attributes and values are retired, never deleted. No search through products is needed. A SELECT attribute that is in use keeps at least one active value (409 `LAST_VALUE`), otherwise nobody could fill it in |
+| Saving | One attribute, or up to 50 of its values, in one request. What is not named stays as it is ([API](#attributes-in-parts)) |
+| Inheritance | None: each category has its own list. So moving a category never changes a product. Price: "Chất liệu" is defined again in several categories; AD-04 can fill the form from an attribute of another category |
 | Variant vocabulary | A SELECT attribute with `variant_option = true` is offered for product options, not as a descriptive field |
 
 **When values are checked**
@@ -736,7 +794,7 @@ The state machine is in [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#4-state-ma
 
 `version` covers the whole aggregate: **no** write goes around it, also not the quick change of one price, which sends and raises the same number. Changing stock in M4 is another aggregate in `inventory`: it changes neither `version` nor `content_revision`, so it is never a material change.
 
-**Archived products (E13).** ARCHIVED is the end. No edit, listing, submission, approval, rejection or reinstatement: 409 `PRODUCT_ARCHIVED`. There is no address that brings a product back, and it is not in the queue. An admin can still suspend it; that only adds a fact.
+**Archived products (E13).** ARCHIVED is the end. No edit, listing, submission, approval, rejection or reinstatement: 409 `PRODUCT_ARCHIVED`. There is no address that brings a product back, and it is not in the queue. An admin can still suspend an approved one (owner, 2027-01-01): it becomes SUSPENDED, `listing_status` stays ARCHIVED, and there is no way back, because reinstating is refused.
 
 **Material or operational.** The complete table is in [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#2-change-classification). Fields that M3 adds:
 
@@ -771,6 +829,8 @@ The state machine is in [PRODUCT_MODERATION.md](PRODUCT_MODERATION.md#4-state-ma
 
 ID, SKU and price of a variant stay. The product becomes DRAFT and hidden until the review.
 
+In the request, options, values and variants are lists in their order, and a variant names its values by their **place in the list**, not by ID. So a new value needs no ID yet, and the request is smaller.
+
 The ID of a variant is never used again for another combination, also not after a deletion in a draft: each new variant gets a new ID.
 
 | Later data | Rule for the milestone that adds it |
@@ -802,7 +862,7 @@ sequenceDiagram
     participant K as catalog
     participant P as PostgreSQL
     S->>K: PUT product, version 12
-    K->>P: Lock account and shop FOR SHARE, product FOR UPDATE
+    K->>P: Lock account, shop and category FOR SHARE, product FOR UPDATE
     K->>K: Compare values, classify: material
     K->>P: Content, content_revision 7, version 13, commit
     S->>K: POST submit, version 13
@@ -824,12 +884,44 @@ sequenceDiagram
 
 New complete order. Every transaction takes what it needs in this order, never backwards:
 
-1. `user_account` `FOR SHARE`, ascending ID (new)
+1. `user_account`, ascending ID ([modes](#account-locks-and-modes), new)
 2. `payment`, 3. `seller_order` (as designed)
-4. `shop` (sellers `FOR SHARE`, decisions `FOR NO KEY UPDATE`)
-5. `category` `FOR SHARE` (new; an admin changing its attributes takes `FOR NO KEY UPDATE`)
-6. `product`, ascending ID
-7. `inventory_item`
+4. `shop`
+5. The tree of categories: one advisory lock (new)
+6. `category` (new)
+7. `product`, ascending ID
+8. `inventory_item`
+
+| Operation | `shop` | Tree | `category` | `product` |
+|---|---|---|---|---|
+| Decisions about a shop or its name; seller changes the shop | `FOR NO KEY UPDATE` | — | — | Suspend and reinstate: all, `FOR UPDATE` |
+| **Create a product** | **`FOR NO KEY UPDATE`**, because it counts | — | `FOR SHARE` | New row |
+| Edit, submit, price, images of a product | `FOR SHARE` | — | `FOR SHARE`, if attributes are read | `FOR UPDATE` |
+| Decide on a product | — | — | — | `FOR NO KEY UPDATE`, by the conditional `UPDATE` |
+| Create, change, move a category | — | Yes | `FOR NO KEY UPDATE` | — |
+| Delete a category | — | Yes | `FOR UPDATE` | The foreign key refuses |
+| Change attributes or values | — | — | `FOR NO KEY UPDATE` | — |
+
+### Quotas with parallel requests
+
+**Counting and then inserting is only safe if nobody else can do the same in between.** `FOR SHARE` does not give that: two requests hold it together, both count 499, and both insert. So each quota has one row, or one advisory lock, that is taken **exclusively before** counting. The count is a statement of its own **after** the lock: at READ COMMITTED it then sees what the one before has committed.
+
+| Quota | Exclusive lock | Counted | Refusal |
+|---|---|---|---|
+| Products of a shop, 500 | `shop` `FOR NO KEY UPDATE` | All rows, archived ones too | 409 `LIMIT_REACHED` |
+| Categories, 300 | Tree lock: there is no common row | All rows | The same |
+| Attributes of a category, 30 | `category` `FOR NO KEY UPDATE` | Retired ones too | The same |
+| Values of an attribute, 100 | The same row of the category | Retired ones too | The same |
+| Options of a product, 2 | `product` `FOR UPDATE`, and the key allows only places 1 and 2 | The list of the request | 400 |
+| Values of an option, 30; variants, 100 | `product` `FOR UPDATE` | The complete list after the change, switched off ones too | 400 |
+| Images of a product, 8 | `product` `FOR UPDATE` | Rows, after the picture was processed | 409 `LIMIT_REACHED`, files deleted |
+| Uploads of an account, 100 in an hour | Counter in one atomic statement, as in M2 | Attempts | 429 |
+| Shops of an account, 1 | Unique key | — | 409 `SHOP_EXISTS` |
+
+- Attributes, values, variants and images also send a `version`, so a parallel request usually loses with 409 `VERSION_CONFLICT` before it reaches the quota. The quota does not rely on that.
+- A check before the lock, such as for images before decoding, only saves work. It decides nothing.
+- Lowering a configured limit below what exists deletes nothing: the existing rows stay, new ones are refused.
+- **Cost:** while a product is created, other writes of the same shop wait for that short transaction.
 
 | Operation | Checks again in the transaction | Why |
 |---|---|---|
@@ -839,14 +931,14 @@ New complete order. Every transaction takes what it needs in this order, never b
 
 | Race | Result |
 |---|---|
-| Create a product, suspend the shop | Creation holds the shop `FOR SHARE`. The suspension waits and then finds the product, or the creation is refused |
+| Create a product, suspend the shop | Creation holds the shop `FOR NO KEY UPDATE`. The suspension waits and then finds the product, or the creation is refused |
 | Approve a product, suspend its shop | Different columns of the same row, one after the other. `visible` is false in both orders |
 | Approve, edit | [Accepted table](PRODUCT_MODERATION.md#interleavings) |
 | Admin changes attributes, seller submits | The category lock puts them in order; the submission sees the old or the new definition, never a mixture |
 | Two sellers' tabs | Same row; the second has an old `version`: 409 |
 | Password reset, seller write | The reset waits for the `FOR SHARE`, or the write sees the new version and gets 401 |
 
-`ShopStatusChanged` is handled in the same transaction: `catalog` locks all products of the shop in the order of their IDs and adds 1 to each `version`. No queue, no distributed lock. Deadlocks are tested with real parallel transactions. `lock_timeout` stays a decision of M4.
+`ShopStatusChanged` is handled in the same transaction: `catalog` locks all products of the shop in the order of their IDs and adds 1 to each `version`. No queue, no distributed lock. Bulk locks use `ORDER BY id` in PostgreSQL. Deadlocks are tested with real parallel transactions. `lock_timeout` stays a decision of M4.
 
 **Forgotten check.** The use cases of a seller take a `SellerShop`, which only `SellerApi` can create after checking owner and state. A test calls **every** endpoint with the rule SELLER for a suspended shop and expects 403 `SHOP_SUSPENDED`.
 
@@ -1015,11 +1107,28 @@ Base `/api/v1`. Extends the [table of M3](API_CONTRACT.md#m3--sellers-and-catalo
 | Endpoint | Access | Request | Success | Own errors | Tx, audit |
 |---|---|---|---|---|---|
 | `GET /categories` | PUBLIC | — | 200 whole tree, at most 300 | — | — |
-| `POST /admin/categories` | ADMIN | `parentId`, `name`, `position` | 201 | 409 `CATEGORY_DEPTH`, `CATEGORY_NAME_TAKEN` | A C, audit |
+| `POST /admin/categories` | ADMIN | `parentId`, `name`, `position` | 201 | 409 `CATEGORY_DEPTH`, `CATEGORY_NAME_TAKEN`, `LIMIT_REACHED` | A C, audit |
 | `PUT /admin/categories/{id}` | ADMIN | V, same fields | 200 | also 409 `VERSION_CONFLICT` | A C, audit |
 | `DELETE /admin/categories/{id}` | ADMIN | — | 204 | 409 `CATEGORY_IN_USE` | A C, audit |
 | `GET /categories/{id}/attributes` | PUBLIC | — | 200 list with values, retired marked | 404 | — |
-| `PUT /admin/categories/{id}/attributes` | ADMIN | V, complete list. A missing entry is 400: retire it instead | 200 | 409 `VERSION_CONFLICT` | A C, audit |
+| `POST /admin/categories/{id}/attributes` | ADMIN | V, `code`, `label`, `type`, `required`, `variantOption`, `position`; for SELECT 1 to 50 `values` | 201 attribute, new version | 409 `VERSION_CONFLICT`, `CODE_TAKEN`, `LIMIT_REACHED` | A C, audit |
+| `PATCH /admin/categories/{id}/attributes/{attributeId}` | ADMIN | V, any of `label`, `position`, `required`, `retired` | 200, new version | 404; 409 `VERSION_CONFLICT`, `LAST_VALUE` | A C, audit |
+| `PATCH /admin/categories/{id}/attributes/{attributeId}/values` | ADMIN | V, `add` and `change`, together 1 to 50 entries | 200 all values of this attribute, new version | 404; 400 for an unknown code in `change`; 409 `VERSION_CONFLICT`, `CODE_TAKEN`, `LIMIT_REACHED`, `LAST_VALUE` | A C, audit |
+
+#### Attributes in parts
+
+Until M3-00.2 one `PUT` carried all attributes with all values. At the accepted limits its labels alone need 129,001 bytes, and the complete list up to 774,073 bytes with unescaped text: twelve times the limit of 65,536. So there are three small requests.
+
+| Question | Answer |
+|---|---|
+| Two admins at once | `version` of the **category** in each request, raised by each. The second gets 409 and nothing of it is stored |
+| Half a change | One request is one transaction with one audit entry: all of its up to 50 entries, or none |
+| Definitions lost by a forgotten entry | Not possible: what a request does not name stays. There is no replacing and no `DELETE` |
+| Retiring | `retired: true` in a `change`; `false` takes it back. Code and type cannot be sent for something that exists |
+| More than 50 values | Several requests, each with the version that the last one returned. After each one the attribute is complete and usable, only its list is still shorter |
+| A later request fails | What was saved stays. The page shows which values are missing and repeats only those |
+
+The reading side has no such limit. `GET /categories/{id}/attributes` can be large (30 × 100 values), is not compressed today (`gzip_types` in nginx has no JSON), and is measured in M3-07.
 
 ### Products of a seller (`catalog`)
 
@@ -1030,7 +1139,7 @@ All: SELLER, only products of the own shop (otherwise 404), 403 `SHOP_SUSPENDED`
 | `GET /seller/products` | `moderationStatus`, `listingStatus`, `q`, page | 200 list | — | — |
 | `POST /seller/products` | `name`, `categoryId`, `sku`, `priceVnd` | 201 draft with one variant | 409 `LIMIT_REACHED`, `SKU_TAKEN` | A S C P |
 | `GET /seller/products/{id}` | — | 200 complete, last decision with reason | — | — |
-| `PUT /seller/products/{id}` | V, name, description, category, attributes, options with values, variants | 200 complete, with `materialChange`, `moderationStatus`, `visible` | 409 `VERSION_CONFLICT`, `EDIT_LOCKED_IN_REVIEW`, `OPTIONS_FIXED`, `SKU_TAKEN`, `PRODUCT_ARCHIVED` | A S C P |
+| `PUT /seller/products/{id}` | V, name, description, category, attributes, options with values, variants that name values by place | 200 complete, with `materialChange`, `moderationStatus`, `visible` | 409 `VERSION_CONFLICT`, `EDIT_LOCKED_IN_REVIEW`, `OPTIONS_FIXED`, `SKU_TAKEN`, `PRODUCT_ARCHIVED` | A S C P |
 | `PATCH /seller/products/{id}/variants/{variantId}` | V, `priceVnd`, `sku`, `active` | 200, never material | 409 `VERSION_CONFLICT`, `SKU_TAKEN` | A S P |
 | `POST .../submit` | V | 200 | 409 `PRODUCT_INCOMPLETE` with `errors`, `INVALID_TRANSITION`, `VERSION_CONFLICT` | A S C P |
 | `POST .../withdraw`, `/list`, `/unlist`, `/archive` | V | 200 | 409 `PRODUCT_SUSPENDED`, `INVALID_TRANSITION`, `VERSION_CONFLICT` | A S P |
@@ -1056,42 +1165,63 @@ All: SELLER, only products of the own shop (otherwise 404), 403 `SHOP_SUSPENDED`
 
 **Old copies (E7).** `version` or `contentRevision` missing: 400. Old: 409 with the present number. Reasons against `ETag` and `If-Match`: the admin already sends a revision in the body, types and errors are the same everywhere, and nothing between browser and backend compares versions. `DELETE` and the upload have no JSON body, so they carry the number in the address; it is not secret.
 
-New codes: `SHOP_EXISTS`, `SHOP_SUSPENDED` (403), `OWNER_LOCKED`, `OWN_SHOP`, `CATEGORY_DEPTH`, `CATEGORY_NAME_TAKEN`, `CATEGORY_IN_USE`, `LIMIT_REACHED`, `SKU_TAKEN`, `OPTIONS_FIXED`, `PRODUCT_INCOMPLETE`, `PRODUCT_ARCHIVED`, `IMAGE_NOT_ACCEPTED` (400); 409 unless noted. Already in the contract: `REVISION_CONFLICT`, `VERSION_CONFLICT`, `REVIEW_REQUIRED`, `PRODUCT_SUSPENDED`, `EDIT_LOCKED_IN_REVIEW`, `INVALID_TRANSITION`.
+New codes: `SHOP_EXISTS`, `SHOP_SUSPENDED` (403), `OWNER_LOCKED`, `OWN_SHOP`, `CATEGORY_DEPTH`, `CATEGORY_NAME_TAKEN`, `CATEGORY_IN_USE`, `LIMIT_REACHED`, `SKU_TAKEN`, `OPTIONS_FIXED`, `CODE_TAKEN`, `LAST_VALUE`, `PRODUCT_INCOMPLETE`, `PRODUCT_ARCHIVED`, `IMAGE_NOT_ACCEPTED` (400); 409 unless noted. Already in the contract: `REVISION_CONFLICT`, `VERSION_CONFLICT`, `REVIEW_REQUIRED`, `PRODUCT_SUSPENDED`, `EDIT_LOCKED_IN_REVIEW`, `INVALID_TRANSITION`.
 
 **New audit names:** `SHOP_APPROVED`, `SHOP_REJECTED`, `SHOP_SUSPENDED`, `SHOP_REINSTATED`, `SHOP_NAME_APPROVED`, `SHOP_NAME_REJECTED`, `CATEGORY_CREATED`, `CATEGORY_CHANGED`, `CATEGORY_DELETED`, `CATEGORY_ATTRIBUTES_CHANGED`, `PRODUCT_APPROVED`, `PRODUCT_REJECTED`, `PRODUCT_SUSPENDED`, `PRODUCT_REINSTATED`; targets SHOP, CATEGORY, PRODUCT. The reason is in the history (E6): there the seller reads it, and one day it can be cleaned under a rule for personal data (OQ-14).
 
 ## 14. Limits
 
-That there are limits is **Accepted** (E15). **The numbers are Proposed until the owner confirms them** in the review of this document; two are accepted already with E9. "Setting" can be changed by configuration, "Schema" needs a migration, "Code" a release. None was measured.
+**Accepted by the owner on 2027-01-01 (E15).** "Setting" can be changed by configuration, "Schema" needs a migration, "Code" a release. None was measured. A character is a Unicode code point, as `char_length` in PostgreSQL counts; `String.length()` in Java counts an emoji twice.
 
 | # | What | Limit | Checked where | Changed by | State |
 |---|---|---|---|---|---|
 | L1 | Shops for each account | 1 | Unique key | Schema | Accepted (FR-SEL-01) |
-| L2 | Shop name; description | 3–60; 0–1000 characters | Request, database | Schema | Proposed |
-| L3 | Reason of a decision | 10–500 characters | Request, database | Schema | Proposed |
-| L4 | Category levels; categories in total | 3; 300 | Database; service | Schema; setting | 3 Accepted (FR-CAT-01); 300 Proposed |
-| L5 | Category name; label of an attribute; label of a value | 60; 60; 40 characters | Request, database | Schema | Proposed |
-| L6 | Attributes of a category; values of one | 30; 100 | Service | Setting | Proposed |
-| L7 | TEXT value; NUMBER value | 100 characters; 0 to 999,999,999.999 | Service | Code | Proposed |
-| L8 | Products of a shop, archived ones included | 500 | Service, under the lock of the shop | Setting | Proposed |
-| L9 | Product name; description | 3–120; 0–4000 characters | Request, database | Schema | Proposed |
+| L2 | Shop name; description | 3–60; 0–1000 characters | Request, database | Schema | Accepted |
+| L3 | Reason of a decision | 10–500 characters | Request, database | Schema | Accepted |
+| L4 | Category levels; categories in total | 3; 300 | Database; service | Schema; setting | Accepted |
+| L5 | Category name; label of an attribute; label of a value | 60; 60; 40 characters | Request, database | Schema | Accepted |
+| L6 | Attributes of a category; values of one | 30; 100 | Service | Setting | Accepted |
+| L7 | TEXT value; NUMBER value | 100 characters; 0 to 999,999,999.999 | Service | Code | Accepted |
+| L8 | Products of a shop, archived ones included | 500 | Service, under the exclusive lock of the shop | **Setting**, default 500 | Accepted |
+| L9 | Product name; description | 3–120; 0–4000 characters | Request, database | Schema | Accepted |
 | L10 | Options of a product | 2 | Key | Schema | Accepted (FR-CAT-03) |
-| L11 | Values of an option; variants of a product | 30; 100 | Service | Setting | Proposed |
-| L12 | Option name; free-text value; SKU | 30; 40; 40 characters | Request, database | Schema | Proposed |
-| L13 | Price | 1 to 1,000,000,000 VND | Request, database | Schema | Proposed |
-| L14 | Images of a product; alt text | 8; 200 characters | Service; request, database | Setting; schema | Proposed |
+| L11 | Values of an option; variants of a product | 30; 100 | Service | Setting, only downwards | Accepted |
+| L12 | Option name; free-text value; SKU | 30; 40; 40 characters | Request, database | Schema | Accepted |
+| L13 | Price | 1 to 1,000,000,000 VND | Request, database | Schema | Accepted |
+| L14 | Images of a product; alt text | 8; 200 characters | Service; request, database | Setting; schema | Accepted |
 | L15 | One uploaded file | 5 MiB | nginx and backend | Setting | **Accepted (E9)** |
 | L16 | Pixels of an image | 16 megapixels, before decoding | Backend | Setting | **Accepted (E9)** |
-| L17 | Side of an image | 200–6000 px | Backend | Setting | Proposed |
-| L18 | Uploads received at once; decoded at once; waiting | 6; 1; 4, up to 5 seconds | nginx; backend | Setting | Proposed |
-| L19 | Uploads of an account | 100 in one hour | PostgreSQL counter | Setting | Proposed |
-| L20 | Search words | 1–100 characters, at most 8 words | Request | Code | Proposed |
-| L21 | Public list: page size; page number | 24, at most 60; at most 200 | Request | Code | Proposed |
-| L22 | `GET /products` | 10 a second for each address, burst 20 | nginx | Setting | Proposed |
-| L23 | JSON body | 64 KiB, for all of `/api` | nginx and backend | Setting | Accepted (M2-02); the wider address is part of E15 |
+| L17 | Side of an image | 200–6000 px | Backend | Setting | Accepted |
+| L18 | Uploads received at once; decoded at once; waiting | 6; 1; 4, up to 5 seconds | nginx; backend | Setting | Accepted |
+| L19 | Uploads of an account | 100 in one hour | PostgreSQL counter | Setting | Accepted |
+| L20 | Search words | 1–100 characters, at most 8 words | Request | Code | Accepted |
+| L21 | Public list: page size; page number | 24, at most 60; at most 200 | Request | Code | Accepted |
+| L22 | `GET /products` | 10 a second for each address, burst 20 | nginx | Setting | Accepted |
+| L23 | JSON body | 64 KiB, for all of `/api` | nginx and backend | Setting | Accepted (M2-02, E15) |
 | L24 | Lists for sellers and admins: page size | 20, at most 100 | Request | Code | Accepted ([contract](API_CONTRACT.md#lists)) |
+| L25 | Values of an attribute in one request | 50 | Request | Code | Designed in M3-00.2, for the final review |
 
-**L23 and the largest product.** With every limit used and only Vietnamese letters of three bytes, one `PUT` has 61,134 bytes of 65,536 (calculated with a script, 2027-01-01; an earlier version of this file said 52 KiB, which was wrong). Characters of four bytes, such as emoji, could pass it: the answer is then 413 and nothing is lost. Raising L9, L11 or L12 therefore needs a look at L23.
+### Largest JSON bodies
+
+Calculated with a script on 2027-01-01, every field at its limit, compact JSON as a browser writes it. Limit: 65,536 bytes. **Bold** is over it.
+
+| Body | ASCII | Vietnamese, 3 bytes | Emoji, 4 bytes | Emoji escaped, 12 bytes |
+|---|---|---|---|---|
+| Before: PUT attributes, labels only (3000 x 40) | **129,001** | **369,001** | **489,001** | **1,449,001** |
+| Before: PUT attributes, complete list 30 x 100 | **408,673** | **652,273** | **774,073** | **1,748,473** |
+| Before: one attribute with 100 values | 13,647 | 21,767 | 25,827 | 58,307 |
+| Now: POST attribute with 50 values | 6,131 | 10,251 | 12,311 | 28,791 |
+| Now: PATCH attribute | 147 | 267 | 327 | 807 |
+| Now: PATCH values, 50 changes | 6,748 | 10,748 | 12,748 | 28,748 |
+| Before: PUT product, variants name value IDs | 38,347 | 57,507 | **67,087** | **143,727** |
+| Now: PUT product, variants name list places | 31,147 | 50,307 | 59,887 | **136,527** |
+| PATCH seller/shop | 1,115 | 3,235 | 4,295 | 12,775 |
+| Decision with reason | 540 | 1,540 | 2,040 | 6,040 |
+
+- **The default of 64 KiB stays, without an exception.** Every body that the pages of CUN send fits, because `JSON.stringify` writes letters and emoji unescaped, with at most 4 bytes for a character. The largest is the product with 59,887 bytes.
+- **Valid fields, but too large:** JSON also allows `\ud83d\ude00` for one emoji, 12 bytes instead of 4, and any number of spaces. Another client can therefore build a product whose fields are all valid and whose body is too large. The answer is 413 `CONTENT_TOO_LARGE`, before any field is read; nothing is stored. The way out is to send the text unescaped. The page counts the bytes before sending and keeps the input.
+- Control characters, except the line break in descriptions, and broken halves of an emoji are refused, because they would be escaped too.
+- The margin of the product is about 5 KB. L9, L11 and L12 are therefore not free settings: the application accepts smaller values from the configuration, never larger ones. LI-04 calculates the sizes again from the limits in the code.
 
 ## 15. Tests
 
@@ -1101,6 +1231,7 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 |---|---|---|---|---|---|
 | SH-01 | FR-SEL-01 | One shop for each account, 10 applications at once | C | M3-02 | Drop the unique constraint |
 | SH-02 | FR-SEL-02, E12 | Every pair of shop states; each row of the table for the own shop, also with a single admin; suspending the own shop still works | D | M3-03, M3-04, M3-10 | Remove the comparison with the owner |
+| SH-08 | FR-SEL-02, E5 | Two admins approve the same shop at once, 50 times, also approve against reject, suspend and a new application: one 200, one 409, one role, one history entry; never `40P01` or 500 | C | M3-03 | Lock the owner `FOR SHARE` first |
 | SH-03 | FR-SEL-02 | Status, role, products, history and audit together or not at all | D | M3-03 | Audit fails: nothing remains |
 | SH-04 | BR-21 | Old application or name cannot be approved; two admins: one wins | C | M3-03, M3-04 | Remove the revision from the condition |
 | SH-05 | BR-03 | Every SELLER endpoint: 403 at the next request; a write that began earlier commits before, or is refused | C | M3-03, then each task | Remove the shop lock |
@@ -1113,9 +1244,13 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 | SE-05 | E4 | Login and approval held at each step, in all orders: the session equals what its one query saw. Clock of Java set back: no effect | C | M3-01 | Compare times as in M3-00: must fail with the clock set back |
 | SE-06 | E4 | Role removed and granted again, version **not** changed on purpose: new grant ID, old session stays without rights | D | M3-01 | Store only "seller: yes" |
 | SE-08 | E4 | The grant ID is in no answer, in no OpenAPI schema and in no log, also in errors | D | M3-01 | Put it into `toString` |
+| SE-09 | C7 | A session is created in one place: `sellerGrant` is written nowhere else, and the method refuses a session that is not new. A new customer session stores `none`. Password change before, during and after an approval: still a customer, `none` copied; a seller stays a seller | U, C | M3-01 | `renew` reads the grant from the database |
+| SE-10 | C7 | Direct SQL as `cun_app`: a grant into a session of M2 **is accepted by PostgreSQL** (known limit), into a new session it is refused by the key, a change by the right. 50 parallel requests with an old session, during an approval: no attribute is added | D, C | M3-01 | `loadContext` adds the missing grant to an open session: must turn SE-01 and SE-10 red |
+| SE-11 | E5 | `lockForGrant` by two admins for one owner; two admins who each own a shop and approve each other; against reset, password change and removal of a role. No `40P01`, no waiting for ever. The modes are read from a second connection with `NOWAIT` | C | M3-01 | Owner `FOR SHARE` first: must give `40P01`. IDs in descending order |
 | SE-07 | E4 | Suspended, reinstated, password changed: rights as in the table of section 6. `/auth/me` shows those of the session. `cun_app` cannot UPDATE a stored session value | D | M3-01, M3-03 | — |
 | MO-01 | E5 | Module table and code agree; `identity.internal` cannot be reached from `catalog`; no cycle | U | M3-01 | Class that uses a repository of `identity` |
 | CA-01 | FR-CAT-01 | Fourth level, circle, two moves at once; direct SQL too | C | M3-07 | — |
+| CA-03 | FR-CAT-09, E15 | Attributes in parts: two admins, one 409 and nothing of it stored; an entry that is not named stays; a failure at the last of 50 entries stores none; code and type cannot change; the last active value stays | D, C | M3-07 | Treat a missing entry as removed |
 | CA-02 | FR-CAT-09 | Table of [section 7](#7-category-attributes-adr-0013), each row; new category without code | D | M3-07, M3-09 | Validator skips one type |
 | PR-01 | FR-CAT-03 | Equal combinations, foreign values, SKU twice; direct SQL too | D, C | M3-09 | — |
 | PR-02 | NFR-03 | Every seller and image address with the product of another shop: 404 | D | M3-09, M3-11 | Remove the shop from one query |
@@ -1132,6 +1267,9 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 | IM-03 | — | Failed transaction and crash leave no row without a file and no `.part` under a real key; cleaning keeps young files | D | M3-11 | — |
 | PU-01 | BR-02, BR-14 | All 16 combinations of the four conditions, on each public read | D | M3-14 | Leave one condition out |
 | PU-02 | FR-CAT-06 | Filters together, accents, `%` and `_`, stable pages with equal values | D | M3-14 | No ID in the sorting |
+| LI-02 | E15, L8 | Shop with 499 products, one of them archived, 20 requests at once: exactly one 201, 19 times 409, 500 rows. Limit changed by configuration, also below the present number | C | M3-09 | Shop `FOR SHARE` instead: more than 500 |
+| LI-03 | E15 | The same for categories (299), attributes (29), values (99), variants (99) and images (7), also with a correct `version` in each request | C | M3-07, M3-09, M3-11 | Count before the lock |
+| LI-04 | L23 | Sizes of the table, calculated from the limits in the code; the largest product of the page is accepted by nginx and the backend; the same text escaped: 413, nothing stored | U, D | M3-07, M3-09 | Raise one limit |
 | LI-01 | E15 | Each row of section 14: the limit works, one more is refused | D | Task of the row | — |
 | PU-03 | NFR-02, E10 | `LIKE` measured with 10,000 products and 50,000 variants. Same number of queries for 1 and 60 results; plans recorded | D | M3-14 | — |
 | PR-07 | E13 | Every address that changes or decides on an archived product, except suspending: 409; not in the queue | D | M3-10 | — |
@@ -1151,9 +1289,9 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 
 | Task | Goal and scope | Main places | Depends on | Accepted when | Effort, risk |
 |---|---|---|---|---|---|
-| M3-01 | Public API of `identity`: current user, check in the transaction, grant ID, seller rights only from a new login. Lock order. nginx limit for all JSON | `identity`, `common`, `config`, nginx, V9 | E4, E5 | SE-01 to SE-08 without shops, MO-01; lock order and deadlocks on real PostgreSQL; all tests of M2 unchanged and green | M, **high** |
+| M3-01 | Public API of `identity`: current user, check in the transaction, grant ID, seller rights only from a new login. Lock order. nginx limit for all JSON | `identity`, `common`, `config`, nginx, V9 | E4, E5 | SE-01 to SE-11 without shops, MO-01; lock order and deadlocks on real PostgreSQL; all tests of M2 unchanged and green | M, **high** |
 | M3-02 | Table `shop`, application, own shop | `seller`, V10 | M3-01, E1, E2, E6 | SH-01, DB-01 | M, medium |
-| M3-03 | Four decisions, role, history, audit, event, guard for suspended shops | `seller`, `audit` | M3-02, E12 | SH-02 to SH-05, AU-01 | M, **high** |
+| M3-03 | Four decisions, role, history, audit, event, guard for suspended shops | `seller`, `audit` | M3-02, E12 | SH-02 to SH-05, SH-08, AU-01 | M, **high** |
 | M3-04 | Profile, review of names, public shop | `seller` | M3-03, E7 | SH-04, SH-06, SH-07 | M, medium |
 | M3-05 | SF-17 with password, Seller Center frame, SC-02, SC-10 | `features/seller`, `app` | M3-04, E17 | SE-02, UI-01, UI-02 | M, medium |
 | M3-06 | Admin frame, AD-02 | `features/admin` | M3-05 | UI-01; conflict shown | M, low |
@@ -1162,11 +1300,11 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 
 | Task | Goal and scope | Main places | Depends on | Accepted when | Effort, risk |
 |---|---|---|---|---|---|
-| M3-07 | Category tree, attributes, values | `catalog`, V11 | M3-03, E3 | CA-01, CA-02 | M, medium |
+| M3-07 | Category tree, attributes, values | `catalog`, V11 | M3-03, E3 | CA-01 to CA-03, LI-03, LI-04 | M, medium |
 | M3-08 | AD-04 | `features/admin` | M3-06, M3-07 | UI-01 | M, low |
-| M3-09 | Product, options, variants, classification, versions | `catalog`, V12 | M3-07, E8, E11 | PR-01 to PR-05; generated column, constraints and keys proven with real SQL | **L, high** |
+| M3-09 | Product, options, variants, classification, versions | `catalog`, V12 | M3-07, E8, E11 | PR-01 to PR-05, LI-02 to LI-04; generated column, constraints and keys proven with real SQL | **L, high** |
 | M3-10 | Moderation, decisions, history, `shop_active` | `catalog` | M3-09, E13 | MS-01 to MS-10 without images, public pages, cart and checkout; PR-06, PR-07 | **L, high** |
-| M3-11 | Upload, storage, delivery, cleaning, volume | `catalog`, V13, infrastructure | M3-10, E9 | IM-01 to IM-04; memory measured in the container with 1 GB | **L, high** |
+| M3-11 | Upload, storage, delivery, cleaning, volume | `catalog`, V13, infrastructure | M3-10, E9 | IM-01 to IM-04, LI-03; memory measured in the container with 1 GB | **L, high** |
 | M3-12 | SC-03, SC-04 | `features/seller` | M3-05, M3-11 | UI-01, UI-02, IM-05 | **L**, medium |
 | M3-13 | AD-03 | `features/admin` | M3-08, M3-11 | UI-01; conflict shown | M, medium |
 
@@ -1191,4 +1329,4 @@ New risks R-22 to R-26 are in [RISK_REGISTER.md](RISK_REGISTER.md#risks). Accept
 - An option cannot be removed after the first approval; the way out is a new product.
 - Old text of a changed description cannot be shown.
 
-**Not verified:** any SQL, especially moving a branch and the column `visible`; the order of login and approval; all times and sizes; memory and quality of images; the canvas in every browser, Firefox and Safari above all. Each is named in the task that must prove it.
+**Not verified:** any SQL, every lock mode and the absence of deadlocks on real PostgreSQL, the quotas with parallel requests, especially moving a branch and the column `visible`; the order of login and approval; all times and sizes; memory and quality of images; the canvas in every browser, Firefox and Safari above all. Each is named in the task that must prove it.

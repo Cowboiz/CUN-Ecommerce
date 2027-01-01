@@ -1,6 +1,6 @@
 # M3 Decisions: Complete File
 
-Status: **E1 to E17 Accepted** by the owner on 2027-01-01, E15 in principle and E17 for the scope only. Accepted means approved: **nothing is implemented or verified.** The design itself is in [M3_PLAN.md](M3_PLAN.md); this file keeps what was decided, what it replaced and why. Test IDs: [section 15](M3_PLAN.md#15-tests).
+Status: **E1 to E17 Accepted** by the owner on 2027-01-01, E17 for the scope only. Accepted means approved: **nothing is implemented or verified.** The design itself is in [M3_PLAN.md](M3_PLAN.md); this file keeps what was decided, what it replaced and why. Test IDs: [section 15](M3_PLAN.md#15-tests).
 
 ## What changes something that is accepted
 
@@ -25,6 +25,7 @@ The others fill open questions or details. The owning documents were changed wit
 | M3-00, 2027-01-01 | First design. Withdrawn from it: rights by comparing times (E4), a fixed number of options (E8), "nothing accepted changes" |
 | M3-00.1, 2027-01-01 | Clarified. Conditional go |
 | Final design approval, 2027-01-01 | All accepted, with the conditions below |
+| M3-00.2, 2027-01-01 | Corrections after the independent review, no new decision: the account of the owner is locked in its final mode (E5); the database does **not** prevent a grant in an old session, the application does (E4); attributes are saved in parts, quotas count after an exclusive lock (E15) |
 
 | # | Chosen by the owner | Not chosen |
 |---|---|---|
@@ -39,14 +40,14 @@ The others fill open questions or details. The owning documents were changed wit
 |---|---|---|
 | E4 | Adds to `security_version`; old sessions stay valid without SELLER; consistent login; no ID in answers or logs; no fallback; remaining risk is written down | [C1 to C11](M3_PLAN.md#conditions-of-the-approval-e4) |
 | E5 | Only the public API; locks, deadlocks and races on real PostgreSQL in the task | [Public API](M3_PLAN.md#public-api-of-identity-e5), SE-04, MO-01 |
-| E6 | Limit of length; rights to read, write and change; same transaction | [Reasons and history](M3_PLAN.md#reasons-and-history-e6) |
+| E6 | The seller reads the reason, never who the admin was; limit of length; rights to read, write and change; same transaction | [Reasons and history](M3_PLAN.md#reasons-and-history-e6) |
 | E7 | No way around `version`, also for a price; stock in M4 is no material change | [Section 9](M3_PLAN.md#9-product-moderation-and-changes), PR-03 |
 | E8 | ID, SKU and price stay; adding is material; no ID used twice; M4 and M5 handle stock and cart; orders keep copies | [Section 9](M3_PLAN.md#9-product-moderation-and-changes), [roadmap](ROADMAP.md#m4--inventory-and-cart) |
 | E9 | 5 MiB and 16 megapixels, in the backend; memory measured; Firefox and Safari not called supported | [Section 11](M3_PLAN.md#11-images), IM-01 to IM-05 |
 | E10, E11 | Measure `LIKE`; BR-14 always holds; real SQL proves the column | PU-01 to PU-03, PR-06 |
-| E12 | Only application, name, review and reinstating. Everything else is open as OQ-19 | [Own shop](M3_PLAN.md#own-shop-e12) |
-| E13 | No edit, approval or way back | PR-07 |
-| E15 | Numbers are confirmed in the review of this document | [Section 14](M3_PLAN.md#14-limits) |
+| E12 | Application, name, review and reinstating are refused; suspending is allowed. Orders, refunds and settings stay open as OQ-19 | [Own shop](M3_PLAN.md#own-shop-e12) |
+| E13 | No edit, approval or way back. An admin may still suspend; the listing stays ARCHIVED | PR-07 |
+| E15 | Numbers accepted; 500 products of a shop, archived ones included, for the MVP and configurable; quotas hold with parallel requests; 64 KiB stays the limit of JSON | [Section 14](M3_PLAN.md#14-limits), [quotas](M3_PLAN.md#quotas-with-parallel-requests), LI-01 to LI-04 |
 | E16 | Each task needs its own brief | [Section 16](M3_PLAN.md#16-tasks) |
 | E17 | Each screen is approved before its task | [M3_SCREENS.md](design/M3_SCREENS.md) |
 
@@ -116,7 +117,7 @@ The others fill open questions or details. The owning documents were changed wit
 | Trade-off | The owner enters the password once on each device. One more value in the session |
 | Security | A learned customer session never becomes a seller session. A session stolen after the seller login stays a risk |
 | Effect on M4–M9 | M7: removing a role must lock the account and raise the version. M9: no dependence on exact clocks. Rights of ADMIN are not changed |
-| Accepted when, tests | All 19 cases and conditions C1 to C11 of section 6. SE-01 to SE-08 |
+| Accepted when, tests | All 19 cases and conditions C1 to C11 of section 6. SE-01 to SE-11 |
 
 ## E5 `catalog` may call `identity`
 
@@ -133,7 +134,7 @@ The others fill open questions or details. The owning documents were changed wit
 | Trade-off | One more dependency |
 | Security | A decision of an admin whose rights just ended is refused. Repositories stay hidden |
 | Effect on M4–M9 | `order` has this arrow already. M7 can use the same check |
-| Accepted when, tests | Graph without cycle, 19 arrows. MO-01, SE-04 |
+| Accepted when, tests | Graph without cycle, 19 arrows. MO-01, SE-04, SE-11 |
 
 ## E6 Text of a reason
 
@@ -292,7 +293,7 @@ The others fill open questions or details. The owning documents were changed wit
 
 | | |
 |---|---|
-| State | **Accepted** in principle; numbers open (owner, 2027-01-01). Not implemented |
+| State | **Accepted** (owner, 2027-01-01). Not implemented |
 | Changes something accepted | No |
 | Decision | Numbers of [section 14](M3_PLAN.md#14-limits), configurable |
 | Related | NFR-02, SECURITY section 4 |

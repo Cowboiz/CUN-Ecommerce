@@ -57,19 +57,19 @@ Planned, **none written or run**. The tests are in [M3_PLAN.md](M3_PLAN.md#15-te
 
 | Requirement | Decisions | Tests | Tasks | Screens |
 |---|---|---|---|---|
-| FR-SEL-01 | E2, E4 | SH-01, SH-04, SH-06, SE-01 to SE-08 | M3-01, 02, 04, 05 | SF-17, SC-02 |
-| FR-SEL-02 | E4, E5, E6, E12 | SH-02 to SH-05, SE-04, AU-01 | M3-03, 06 | AD-02, SC-10 |
+| FR-SEL-01 | E2, E4 | SH-01, SH-04, SH-06, SE-01 to SE-11 | M3-01, 02, 04, 05 | SF-17, SC-02 |
+| FR-SEL-02 | E4, E5, E6, E12 | SH-02 to SH-05, SH-08, SE-04, SE-11, AU-01 | M3-03, 06 | AD-02, SC-10 |
 | FR-SEL-03 | E2 | SH-07, PU-01 | M3-04, 14, 15 | SF-05 |
-| FR-CAT-01 | E3 | CA-01 | M3-07, 08 | AD-04, SF-01, SF-02 |
-| FR-CAT-02 | E7, E13 | PR-02, PR-03, PR-07 | M3-09, 10, 12 | SC-03, SC-04 |
-| FR-CAT-03 | E8 | PR-01, PR-05 | M3-09, 12 | SC-04, SF-04 |
-| FR-CAT-04 | E9 | IM-01 to IM-05 | M3-11, 12 | SC-04 |
+| FR-CAT-01 | E3, E15 | CA-01, LI-03 | M3-07, 08 | AD-04, SF-01, SF-02 |
+| FR-CAT-02 | E7, E13, E15 | PR-02, PR-03, PR-07, LI-02 | M3-09, 10, 12 | SC-03, SC-04 |
+| FR-CAT-03 | E8, E15 | PR-01, PR-05, LI-03 | M3-09, 12 | SC-04, SF-04 |
+| FR-CAT-04 | E9, E15 | IM-01 to IM-05, LI-03 | M3-11, 12 | SC-04 |
 | FR-CAT-05 | E11 | PU-01, IM-02 | M3-11, 14, 15 | SF-04 |
 | FR-CAT-06 | E10, E14 | PU-02, PU-03 | M3-14, 15 | SF-01, SF-02, SF-03 |
 | FR-CAT-08 | E6, E7, E8, E12, E13 | MS-01 to MS-10, PR-04, PR-06 | M3-10, 13 | SC-04, AD-03 |
-| FR-CAT-09 | E1, E3 | CA-02 | M3-07, 08, 09 | AD-04, SC-04 |
+| FR-CAT-09 | E1, E3, E15 | CA-02, CA-03, LI-03, LI-04 | M3-07, 08, 09 | AD-04, SC-04 |
 | FR-ADM-02 | E11, E12 | MS-01 to MS-03, PR-06 | M3-10, 13 | AD-03 |
-| NFR-02 to NFR-05 | E5, E15, E16, E17 | PU-03, PR-02, MO-01, LI-01, UI-01, UI-02, E2E-3 | Each task, M3-16 | All 13 |
+| NFR-02 to NFR-05 | E5, E15, E16, E17 | PU-03, PR-02, MO-01, LI-01 to LI-04, UI-01, UI-02, E2E-3 | Each task, M3-16 | All 13 |
 
 Non-functional requirements: NFR-01 M5–M6; NFR-02 M8; NFR-03 every milestone; NFR-04 and NFR-05 every
 UI milestone and M8; NFR-06 M1 and M8; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.

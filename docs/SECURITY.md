@@ -67,7 +67,7 @@ Two separate questions, both answered on the server:
 | Edit a seller's product content or stock | | | ✓ own shop | |
 
 **From M3 (owner, 2027-01-01; not implemented):** a session gets the role SELLER only by a login after the shop was approved, never while it is open ([E4](M3_PLAN.md#6-seller-rights-and-sessions)). Accepted remaining risk: a session stolen **after** that login has seller rights until it ends.
-An admin cannot approve, reject or reinstate their own shop, its name or its products ([E12](M3_PLAN.md#own-shop-e12)).
+An admin cannot approve, reject or reinstate their own shop, its name or its products ([E12](M3_PLAN.md#own-shop-e12)). Suspending them is allowed. A seller reads the reason of a decision, never who the admin was.
 
 A suspended seller loses **every** seller operation. The shop's status is read on each request instead of being trusted from
 the session, so suspension works immediately. The user can still buy as a customer. An admin finishes open orders (BR-03).

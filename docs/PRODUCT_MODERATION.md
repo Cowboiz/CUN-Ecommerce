@@ -99,7 +99,13 @@ Why one field is not enough:
   by itself, so **every** edit changes the `product` row explicitly, also of one price (E7; until 2027-01-01 only material edits did). `inventory` belongs to another module and never touches it: a change of stock raises neither number.
 - Every direct SQL update of `product` also adds 1 to `version`. Otherwise Hibernate, holding an older copy, could write back an old status.
 
-The editor sends `version` to avoid overwriting another tab's edit, also for a price alone. Admin decisions send `contentRevision`.
+| Who changes the product | Must match | Raises `version` |
+|---|---|---|
+| Seller: any edit, price, image, listing, submission | `version` of the request | Yes |
+| Admin approves, rejects | `contentRevision` of the request, and PENDING_REVIEW | Yes |
+| Admin reinstates | `contentRevision`, SUSPENDED, and equal to the approved revision | Yes |
+| Admin suspends | APPROVED. No number: it must work on what is public now | Yes |
+| System, when a shop is suspended or reinstated | Nothing from a client; the shop is locked | Yes, on every product of the shop |
 
 ## 4. State machine
 
@@ -112,8 +118,8 @@ The editor sends `version` to avoid overwriting another tab's edit, also for a p
 | PENDING_REVIEW | REJECTED | Admin | Same condition, and a reason |
 | APPROVED | DRAFT | System | A seller saved a material edit. Hidden at once |
 | APPROVED | SUSPENDED | Admin | Reason |
-| SUSPENDED | APPROVED | Admin | Reinstate: `content_revision = approved_content_revision`, and a reason |
-| SUSPENDED | PENDING_REVIEW | Seller | Only if `content_revision` differs from the approved one |
+| SUSPENDED | APPROVED | Admin | Reinstate: `content_revision = approved_content_revision`, not ARCHIVED, and a reason |
+| SUSPENDED | PENDING_REVIEW | Seller | Only if `content_revision` differs from the approved one, and not ARCHIVED |
 
 Every other transition returns 409.
 
@@ -123,8 +129,9 @@ Every other transition returns 409.
   the first would lock the seller out of the rest. The editor offers "Save and submit" for the simple case.
 - **Suspended and changed:** reinstating returns 409 `REVIEW_REQUIRED`. The seller submits, and an admin reviews the new content.
 - **Suspended and unchanged:** the seller cannot send it to review again; only an admin can reinstate it.
-- **Archived (E13, 2027-01-01):** ARCHIVED is the end for the content too. Editing, submitting, approving, rejecting and reinstating return 409 `PRODUCT_ARCHIVED`; no address brings the product back.
-- **Own products (E12, 2027-01-01):** an admin cannot approve, reject or reinstate products of their own shop: 409 `OWN_SHOP`.
+- **Archived (E13, 2027-01-01):** ARCHIVED is the end for the content too. Editing, submitting, approving, rejecting and reinstating return 409 `PRODUCT_ARCHIVED`; no address brings the product back. **Suspending an approved one stays possible** (owner, 2027-01-01): `moderation_status` becomes SUSPENDED, `listing_status` stays ARCHIVED, and there is no way out of it.
+- **Own products (E12, 2027-01-01):** an admin cannot approve, reject or reinstate products of their own shop: 409 `OWN_SHOP`. Suspending them is allowed; another admin has to reinstate them.
+- **Reasons:** the seller reads the reason of a decision, never who the admin was.
 - **Listing:** LISTED ↔ UNLISTED, and either → ARCHIVED (final). New products are LISTED, so approval publishes them.
 
 ## 5. Concurrency
@@ -164,7 +171,7 @@ Reject and reinstate have the same form. Reinstate also requires `approved_conte
 | Two admins decide | The first wins; the second gets 409 |
 | Suspend during a material edit | Whichever is second sees the first. Hidden in both orders |
 | Checkout during a suspension or edit | Checkout holds a shared lock on its product rows until commit. The order comes completely before the change, or is refused |
-| Shop suspended while a product is being created | Creation holds a shared lock on the shop row, so the product cannot miss the change to `shop_active` |
+| Shop suspended while a product is being created | Creation holds an exclusive lock on the shop row (`FOR NO KEY UPDATE`, also for the limit of products), so the product cannot miss the change to `shop_active` |
 
 ### Two easy mistakes
 

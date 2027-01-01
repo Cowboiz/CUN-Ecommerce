@@ -70,7 +70,7 @@ Design: [M3_PLAN.md](M3_PLAN.md), decisions: [M3_DECISIONS.md](M3_DECISIONS.md).
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
-| M3-00 | Design review and plan, with M3-00.1 | IN REVIEW. Design approved, pull request with the documents open. To confirm: numbers of [E15](M3_PLAN.md#14-limits) | M2 |
+| M3-00 | Design review and plan, with M3-00.1 and the corrections of M3-00.2 | IN REVIEW. Design approved, with the numbers of [E15](M3_PLAN.md#14-limits). The pull request with the documents waits for the final review | M2 |
 | M3-01 | Public API of `identity`, grant ID, seller rights from a new login, lock order | TODO | M3-00 merged |
 | M3-02 | Table `shop`, application, own shop | TODO | M3-01 |
 | M3-03 | Decisions about shops, role, history, audit, suspended shops | TODO | M3-02 |

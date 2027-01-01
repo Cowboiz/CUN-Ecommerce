@@ -88,7 +88,7 @@ test, review the difference, and copy `backend/target/openapi.json` over the fil
 
 ### Request body
 
-- **JSON bodies have at most 64 KiB (65,536 bytes)**, accepted by the owner on 2026-12-26. Counted is everything that is sent, also spaces after the JSON.
+- **JSON bodies have at most 64 KiB (65,536 bytes)**, accepted by the owner on 2026-12-26. Counted is everything that is sent, also spaces after the JSON and escapes such as `\ud83d`. So a body can be too large although each of its fields is valid: 413 `CONTENT_TOO_LARGE`, before the fields are read, and nothing is stored. [Largest bodies of M3](M3_PLAN.md#largest-json-bodies).
 - The backend applies this to every parameter with `@RequestBody`. It does **not** cover uploads (multipart), forms, or a controller that reads the stream itself. Such an endpoint gets its own limit when it is designed, in nginx and in the backend.
 - nginx applies it to every endpoint with a JSON body, by exact address. Other addresses have nginx's own limit of 1 MiB, whose answer does not have the error format; an endpoint with a body gets its rule together with its limits.
 - A text in the contract must be a JSON string. Numbers and `true` or `false` are not converted. A boolean must be `true` or `false`, not a text or a number. Unknown fields of any type are ignored.
@@ -148,7 +148,7 @@ Password change answers with 204, a new session cookie and without `XSRF-TOKEN`,
 | `GET /shops/{slug}` | Public | FR-SEL-03 |
 | `GET /categories` | Public | FR-CAT-01 |
 | `POST /admin/categories`; `PUT, DELETE /admin/categories/{id}` | Admin | FR-CAT-01 |
-| `GET /categories/{id}/attributes`; `PUT /admin/categories/{id}/attributes` | Public, Admin | FR-CAT-09 |
+| `GET /categories/{id}/attributes`; `POST /admin/categories/{id}/attributes`; `PATCH /admin/categories/{id}/attributes/{attributeId}`, `.../{attributeId}/values` (at most 50 in a request; [why in parts](M3_PLAN.md#attributes-in-parts)) | Public, Admin | FR-CAT-09 |
 | `GET, POST /seller/products`; `GET, PUT /seller/products/{id}`; `PATCH /seller/products/{id}/variants/{variantId}` (price, SKU, active, with the `version` of the product); `POST /seller/products/{id}/submit`, `/withdraw`, `/list`, `/unlist`, `/archive` | Seller | FR-CAT-02, FR-CAT-03, FR-CAT-08 |
 | `GET /admin/products?moderationStatus=`; `GET /admin/products/{id}`; `POST /admin/products/{id}/approve`, `/reject`, `/suspend`, `/reinstate` | Admin | FR-CAT-08, FR-ADM-02 |
 | `GET /media/{imageId}` | Public if the product is visible; otherwise owner and Admin; else 404 | FR-CAT-04, FR-CAT-05 |
@@ -221,6 +221,7 @@ Reject, suspend and reinstate also need `reason`. Suspend needs no revision: it 
 | `INVALID_TRANSITION` | Any other transition that is not allowed |
 | `VERSION_CONFLICT` | The page holds an old copy. One `version` counts for the product with its options, variants and images, and is sent with every change, also of one price |
 | `OPTIONS_FIXED` | Removing an option, or giving a variant another value, after the first approval |
+| `LIMIT_REACHED` | The [limit](M3_PLAN.md#14-limits) of products, categories, attributes, values or images is reached |
 | `PRODUCT_ARCHIVED` | Any change or decision on an archived product, except suspending it |
 | `OWN_SHOP` | An admin approves, rejects or reinstates their own shop, its name or its products |
 

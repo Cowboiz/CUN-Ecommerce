@@ -3245,6 +3245,7 @@ Thiết kế: [M3_PLAN.md](M3_PLAN.md), được duyệt ngày 2027-01-01. **Đ�
 - **Cơ chế hoạt động:** thường đổi session ID để ID cũ, nếu đã lộ, không có quyền mới. Nhưng **ai gửi request trước sẽ nhận ID mới**.
 - **Tại sao CUN cần nó:** kẻ biết ID của khách trước khi shop được duyệt chỉ cần gửi request sớm hơn chủ shop.
 - **Ví dụ thực tế:** mỗi lần cấp quyền SELLER có một ID. Phiên chỉ có quyền nếu lúc đăng nhập đã đọc được ID đó. Kẻ kia không có mật khẩu nên mãi là khách. Bản nháp đầu so **giờ** đăng nhập với giờ cấp quyền và đã bị bỏ: Java và PostgreSQL có hai đồng hồ, và giờ được ghi trước khi commit.
+- **Ai thật sự chặn:** ứng dụng, không phải database. Database không cho **sửa** giá trị đã có trong phiên, nhưng quyền `INSERT` vẫn cho **thêm** giá trị còn thiếu. Bản thiết kế đầu viết rằng database chặn tuyệt đối, và review đã bác câu đó. Bài học: với mỗi quyền, hãy hỏi nó cho phép làm gì, đừng chỉ hỏi nó cấm gì.
 - **Trade-off:** chủ shop nhập mật khẩu thêm một lần trên mỗi thiết bị. Phiên bị lấy sau bước đó vẫn là rủi ro.
 - **Câu hỏi phỏng vấn:** "Đổi session ID chống được session hijacking không?" **Đáp án:** "Không. Nó chống session fixation và làm ID cũ hết giá trị. Nó không chứng minh ai đang cầm ID mới. Việc đó cần xác thực lại." **Hỏi thêm:** "Sao không so timestamp?" **Đáp:** "Timestamp không chứng minh thứ tự giữa các transaction. Thứ thấy được trong một snapshot đã commit thì có."
 
@@ -3301,3 +3302,31 @@ Thiết kế: [M3_PLAN.md](M3_PLAN.md), được duyệt ngày 2027-01-01. **Đ�
 - **Ví dụ thực tế:** [M3_DECISIONS.md](M3_DECISIONS.md) có cột "Old design" và "New design" cho từng quyết định.
 - **Trade-off:** tài liệu dài hơn, đổi lại người mới không đề xuất lại phương án đã bị loại.
 - **Câu hỏi phỏng vấn:** "Kể một lần bạn đổi thiết kế." **Đáp án:** "So sánh giờ đăng nhập với giờ cấp quyền. Em bỏ nó vì hai đồng hồ và giờ ghi trước commit không chứng minh được thứ tự, rồi thay bằng ID của lần cấp quyền."
+
+### 36.19 Nâng khoá và deadlock
+
+- **Khái niệm:** transaction giữ khoá nhẹ trên một dòng rồi xin khoá mạnh hơn trên chính dòng đó.
+- **Cơ chế hoạt động:** `FOR SHARE` cho nhiều người giữ cùng lúc. Hai người cùng giữ rồi cùng xin `FOR NO KEY UPDATE` thì mỗi người chờ người kia nhả. PostgreSQL huỷ một bên với lỗi `40P01`.
+- **Tại sao CUN cần nó:** duyệt shop phải khoá chủ shop để cấp quyền SELLER. Bản đầu khoá `FOR SHARE`, khoá shop, rồi mới nâng. Hai admin cùng duyệt một shop là kẹt.
+- **Ví dụ thực tế:** nay transaction nào sẽ đổi quyền thì khoá chủ shop `FOR NO KEY UPDATE` ngay từ đầu. Admin thứ hai chờ ở đó mà không giữ thứ gì admin thứ nhất cần.
+- **Dễ nhầm:** "mọi transaction khoá cùng thứ tự" chưa đủ. Nâng khoá là quay lại một dòng đã đi qua, tức là phá thứ tự.
+- **Trade-off:** khoá mạnh sớm thì chủ shop phải chờ lâu hơn nếu đang lưu việc khác. Với một transaction ngắn, chấp nhận được.
+- **Câu hỏi phỏng vấn:** "Làm sao tránh deadlock?" **Đáp án:** "Khoá theo một thứ tự chung, mỗi dòng một lần, ở mức mạnh nhất sẽ cần. Rồi thử bằng transaction song song thật."
+
+### 36.20 Đếm rồi mới thêm
+
+- **Khái niệm:** kiểm tra giới hạn bằng `count`, còn chỗ thì `insert`. Đây là lỗi check-then-act nếu không có khoá độc quyền.
+- **Cơ chế hoạt động:** shop có 499 sản phẩm. Hai request cùng đếm được 499, cùng thêm, thành 501. `FOR SHARE` không giúp gì vì cả hai cùng giữ được.
+- **Tại sao CUN cần nó:** mọi giới hạn ở M3 đều có dạng này: sản phẩm, danh mục, đặc điểm, ảnh.
+- **Ví dụ thực tế:** tạo sản phẩm khoá dòng shop `FOR NO KEY UPDATE`, **sau đó** mới đếm bằng một câu lệnh riêng. Ở READ COMMITTED, câu đó thấy cả sản phẩm mà người trước vừa commit.
+- **Trade-off:** một shop chỉ tạo được từng sản phẩm một. Cột đếm sẵn nhanh hơn nhưng có thể lệch với thực tế.
+- **Câu hỏi phỏng vấn:** "Unique key có thay được khoá không?" **Đáp án:** "Có khi giới hạn là 1, như một tài khoản một shop. Giới hạn 500 thì không có khoá duy nhất nào diễn đạt được."
+
+### 36.21 Giới hạn từng trường và giới hạn cả request
+
+- **Khái niệm:** mọi trường đều hợp lệ nhưng cả request vẫn quá lớn.
+- **Cơ chế hoạt động:** giới hạn trường đếm **ký tự**, giới hạn request đếm **byte**. Chữ "ế" là 3 byte, emoji là 4, viết dạng `\ud83d\ude00` là 12.
+- **Tại sao CUN cần nó:** lưu một lần cả 30 đặc điểm × 100 giá trị cần tới 774.073 byte, trong khi giới hạn là 65.536.
+- **Ví dụ thực tế:** API tách thành từng đặc điểm và từng nhóm 50 giá trị. Mỗi request vẫn là một transaction và gửi `version`. Mục không được gửi thì giữ nguyên, nên quên một mục không làm mất nó.
+- **Trade-off:** nhiều request hơn, và request sau có thể lỗi khi request trước đã lưu. Nâng giới hạn cho cả hệ thống thì dễ hơn, nhưng mở thêm chỗ cho request lớn ở mọi địa chỉ.
+- **Câu hỏi phỏng vấn:** "Nên tính kích thước khi nào?" **Đáp án:** "Ngay khi đặt giới hạn cho từng trường: nhân tất cả lên, với ký tự tốn byte nhất."

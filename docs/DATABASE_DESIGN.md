@@ -105,7 +105,7 @@ Implemented by [V4](../backend/src/main/resources/db/migration/V4__create_sessio
 | Table | Content | The application may |
 |---|---|---|
 | `spring_session` | ID, times, end. `principal_name` stays empty | SELECT, INSERT, UPDATE, DELETE |
-| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime`, `csrfToken` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session |
+| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime`, `csrfToken` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session. INSERT can also add a **missing** value to a stored session: that no seller grant is added is a rule of the application ([M3](M3_PLAN.md#6-seller-rights-and-sessions)) |
 
 - No foreign key to `user_account`: the library does not know it. A session whose account is missing is refused.
 - Rollback: the application of M2-02 starts on this database and ignores both tables ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping them only logs everybody out.
@@ -256,9 +256,12 @@ Every transaction takes locks in this order, which prevents deadlocks between th
 2. `payment` (if the order uses VNPay)
 3. `seller_order`, ascending ID
 4. `shop`
-5. `category` (added for M3)
-6. `product`, ascending ID
-7. `inventory_item`, ascending variant ID
+5. The tree of categories, one advisory lock (added for M3)
+6. `category` (added for M3)
+7. `product`, ascending ID
+8. `inventory_item`, ascending variant ID
+
+**A row is locked once, in the strongest mode that the transaction will need.** Taking `FOR SHARE` first and more later deadlocks as soon as two transactions do it. A count that decides about an insert needs an exclusive lock before it: `FOR SHARE` lets both count.
 
 Kinds of locks in M3: [M3_PLAN.md](M3_PLAN.md#10-transactions-and-locks). The order is a design; M3-01 is the first task that tests it with two modules.
 

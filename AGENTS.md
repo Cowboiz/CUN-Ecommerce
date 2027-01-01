@@ -12,8 +12,9 @@ Rules for people and AI agents working on CUN. This is the only copy; `CLAUDE.md
 
 ## Approval gates
 
-- **Do not start a milestone until the owner has approved the previous one.** M0 is
-  closed, M1 too. M2 is designed ([docs/M2_PLAN.md](docs/M2_PLAN.md)): start each of its tasks only when the owner asks.
+- **Do not start a milestone until the owner has approved the previous one.** M0, M1
+  and M2 are closed. The design of M3 is accepted ([docs/M3_PLAN.md](docs/M3_PLAN.md), [decisions](docs/M3_DECISIONS.md)): start each of its tasks only when the
+  owner gives a brief for it.
 - Ask before: changing approved requirements, adding a dependency or paid service, changing an Accepted ADR,
   committing, pushing, or creating remote resources.
 - `Proposed` means not approved. `Accepted` means approved, not implemented. `Verified` needs evidence and must say how it
@@ -43,12 +44,17 @@ Rules for people and AI agents working on CUN. This is the only copy; `CLAUDE.md
   [docs/PRODUCT_MODERATION.md](docs/PRODUCT_MODERATION.md) says otherwise. Approve by content revision, in one conditional update.
 - Commission rate and shipping fee come from settings, never from constants in code.
 - Every seller or customer query includes the owner, taken from the session.
+- An open session never gains seller rights by itself. Write the seller grant only while creating a new session, never into a stored one.
+- Every change of a product, its options, variants or images raises the one `version` of the product in the same transaction. A seller's
+  change must send and check that `version`. A moderation decision checks the content revision or the precondition of its transition instead. Suspending
+  or reinstating a shop raises the `version` of its products and needs none from a client.
+- Free text, such as the reason of a decision, never goes into the audit log or a technical log.
 - Never edit a merged Flyway migration.
 
 ## Interface
 
 - Follow [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) and [docs/UI_UX_GUIDELINES.md](docs/UI_UX_GUIDELINES.md). Use semantic tokens, never raw colours.
-- Do not build a screen before the owner has validated its detailed design. Do not copy an existing shop's design.
+- Do not build a screen before the owner has validated its detailed design. An accepted scope is not enough. Do not copy an existing shop's design.
 - Every screen handles loading, empty, error and no-permission states, and works with a keyboard.
 
 ## Quality

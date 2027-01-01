@@ -233,10 +233,10 @@ The rules of [M2_SCREENS.md](M2_SCREENS.md#rules-for-all-six) for fields, saving
 |---|---|
 | Goal | Build the tree and say what sellers must fill in |
 | Components | Nested list with buttons to open and close; order and parent through the form, no drag and drop |
-| Flow | Category at the left, attributes at the right, one save for the whole list. "Chép từ danh mục khác" fills the form, nothing is linked |
+| Flow | Category at the left, attributes at the right, each attribute is saved on its own. Its values are sent in groups of at most 50; if a later group fails, the page names the values that are missing. "Chép từ danh mục khác" fills the form of one attribute, nothing is linked |
 | Fixed | Code and type after the first save. Attributes and values are retired, never deleted |
 | Warnings | Renaming a label works at once on approved products. A new required attribute only applies to the next submission |
-| Errors | `CATEGORY_IN_USE`, `CATEGORY_DEPTH` "Tối đa 3 cấp.", `CATEGORY_NAME_TAKEN` |
+| Errors | `CATEGORY_IN_USE`, `CATEGORY_DEPTH` "Tối đa 3 cấp.", `CATEGORY_NAME_TAKEN`, `LIMIT_REACHED`, `LAST_VALUE` "Cần còn ít nhất một giá trị." Another admin was faster: the input stays, as in AD-02 |
 
 ## Differences between the pictures and this text
 
