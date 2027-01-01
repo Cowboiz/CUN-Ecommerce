@@ -26,6 +26,7 @@ The others fill open questions or details. The owning documents were changed wit
 | M3-00.1, 2027-01-01 | Clarified. Conditional go |
 | Final design approval, 2027-01-01 | All accepted, with the conditions below |
 | M3-00.2, 2027-01-01 | Corrections after the independent review, no new decision: the account of the owner is locked in its final mode (E5); the database does **not** prevent a grant in an old session, the application does (E4); attributes are saved in parts, quotas count after an exclusive lock (E15) |
+| Final review, 2027-01-01 | Merged as `36bb495`. Accepted in it: at most 50 values of an attribute in one request (L25), `sellerGrant` = `none` in every new session of a customer, 409 `LAST_VALUE` |
 
 | # | Chosen by the owner | Not chosen |
 |---|---|---|

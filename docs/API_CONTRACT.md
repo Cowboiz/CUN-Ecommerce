@@ -90,7 +90,7 @@ test, review the difference, and copy `backend/target/openapi.json` over the fil
 
 - **JSON bodies have at most 64 KiB (65,536 bytes)**, accepted by the owner on 2026-12-26. Counted is everything that is sent, also spaces after the JSON and escapes such as `\ud83d`. So a body can be too large although each of its fields is valid: 413 `CONTENT_TOO_LARGE`, before the fields are read, and nothing is stored. [Largest bodies of M3](M3_PLAN.md#largest-json-bodies).
 - The backend applies this to every parameter with `@RequestBody`. It does **not** cover uploads (multipart), forms, or a controller that reads the stream itself. Such an endpoint gets its own limit when it is designed, in nginx and in the backend.
-- nginx applies it to every endpoint with a JSON body, by exact address. Other addresses have nginx's own limit of 1 MiB, whose answer does not have the error format; an endpoint with a body gets its rule together with its limits.
+- nginx applies it to **every** address, so no endpoint can be forgotten (L23, M3-01). Below `/api` the 413 has the error format. Its `instance` is the path, or only `/api` if the path contains anything but letters, digits and `/ . _ -`. An endpoint for uploads gets a location of its own.
 - A text in the contract must be a JSON string. Numbers and `true` or `false` are not converted. A boolean must be `true` or `false`, not a text or a number. Unknown fields of any type are ignored.
 
 ### Lists

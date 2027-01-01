@@ -2,7 +2,6 @@ package com.cun.ecommerce.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
@@ -123,7 +122,7 @@ class PasswordChangeTests extends PasswordResetTestBase {
         assertThat(change(PASSWORD, NEW_PASSWORD).status()).isEqualTo(204);
 
         assertThat(sql.queryForList("SELECT attribute_name FROM spring_session_attributes ORDER BY 1", String.class))
-                .containsExactly("accountId", "csrfToken", "loginTime", "securityVersion");
+                .containsExactly("accountId", "csrfToken", "loginTime", "securityVersion", "sellerGrant");
         assertThat(sessionValue("loginTime")).isEqualTo(almost);
         assertThat(sessionValue("securityVersion")).isEqualTo(1);
         assertLoggedIn(browser.me());
@@ -531,7 +530,7 @@ class PasswordChangeTests extends PasswordResetTestBase {
                 })
                 .doCallRealMethod()
                 .when(logins)
-                .accountOfSession(any(), anyInt());
+                .accountOfSession(any());
         var late = CompletableFuture.supplyAsync(old::me);
         assertThat(running.await(20, TimeUnit.SECONDS)).isTrue();
 

@@ -110,9 +110,9 @@ Exit code 0 means that the role was granted, 1 that nothing was changed, 2 an un
 
 | Address | Answer |
 |---|---|
-| `/api` and below | From the backend, unchanged: path, status, body, cookies, CSRF header, request ID |
-| `/api/v1/auth/register` | The same, but at most 6 requests at once and then one every 12 seconds per address. Bodies have at most 64 KiB. Over that, nginx answers 429 or 413 itself, in the [error format](../docs/API_CONTRACT.md#errors) |
-| `/api/v1/auth/login` | The same, but at most 11 requests at once and then one every 6 seconds per address. Same limit for the body |
+| `/api` and below | From the backend, unchanged: path, status, body, cookies, CSRF header, request ID. Bodies have at most 64 KiB |
+| `/api/v1/auth/register` | The same, but at most 6 requests at once and then one every 12 seconds per address. Over that, nginx answers 429 itself, in the [error format](../docs/API_CONTRACT.md#errors) |
+| `/api/v1/auth/login` | The same, but at most 11 requests at once and then one every 6 seconds per address |
 | `/api/v1/auth/password-reset-requests` | As for registration |
 | `/api/v1/auth/password-resets` | As for login |
 | `/assets/...` | File with a hash in its name; browsers keep it for a year. Missing: 404 |
@@ -121,7 +121,7 @@ Exit code 0 means that the role was granted, 1 that nothing was changed, 2 an un
 
 - **502** without `X-Request-ID` comes from nginx: the backend is not running. The page itself still opens.
 - **429** comes from nginx (`Retry-After: 12` for registration and requests for a link, `6` for login and use of a link) or from the backend, which counts registrations, failed logins and requests for a link. In the access log, `upstreamStatus` is empty if it was nginx. nginx forgets its counts at a restart, the backend does not.
-- **413** for these four addresses comes from nginx, before the backend is asked. The limit is set only for these addresses. An address for uploads gets its own `client_max_body_size` and its own answer; without one, nginx refuses over 1 MiB with an HTML page.
+- **413** comes from nginx for every address of the API, before the backend is asked. The limit is set once for the whole server. An address for uploads gets its own location with its own `client_max_body_size`.
 - In Docker Desktop all browsers of this computer have the same address, so they share the limits of nginx and those per address in the backend.
 - **Cookies.** This setup uses plain HTTP on this computer, so `app.yaml` activates the profile `local-http`: cookie `CUN_SESSION` without `Secure`. A server must not use this profile (M9).
 - nginx replaces `X-Forwarded-For`, and the backend trusts it. Never publish a port of the backend, and do not put another proxy in front without changing both.

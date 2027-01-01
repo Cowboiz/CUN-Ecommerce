@@ -3330,3 +3330,171 @@ Thiết kế: [M3_PLAN.md](M3_PLAN.md), được duyệt ngày 2027-01-01. **Đ�
 - **Ví dụ thực tế:** API tách thành từng đặc điểm và từng nhóm 50 giá trị. Mỗi request vẫn là một transaction và gửi `version`. Mục không được gửi thì giữ nguyên, nên quên một mục không làm mất nó.
 - **Trade-off:** nhiều request hơn, và request sau có thể lỗi khi request trước đã lưu. Nâng giới hạn cho cả hệ thống thì dễ hơn, nhưng mở thêm chỗ cho request lớn ở mọi địa chỉ.
 - **Câu hỏi phỏng vấn:** "Nên tính kích thước khi nào?" **Đáp án:** "Ngay khi đặt giới hạn cho từng trường: nhân tất cả lên, với ký tự tốn byte nhất."
+
+## 37. Identity API và quyền người bán (M3-01)
+
+Thiết kế: [M3_PLAN.md, mục 6](M3_PLAN.md#6-seller-rights-and-sessions). Code: [IdentityApi](../backend/src/main/java/com/cun/ecommerce/identity/IdentityApi.java), [V9](../backend/src/main/resources/db/migration/V9__identify_role_grants.sql).
+
+> **Đã làm và đã thử** trên PostgreSQL và nginx thật, kèm 15 lỗi cố ý ([kết quả](M3_PLAN.md#results-of-m3-01)). **Chưa chứng minh:** mọi phần có shop, vì shop chưa tồn tại và test đóng vai việc duyệt. Khi phỏng vấn, hãy nói rõ giới hạn này.
+
+### 37.1 Identity Public API
+
+- **Khái niệm:** một interface nhỏ mà module khác được phép gọi, che toàn bộ phần bên trong của `identity`.
+- **Cơ chế hoạt động:** `IdentityApi` nằm ở package gốc của module, còn `AccountRights` và repository nằm trong `internal`. Spring Modulith và `ModuleArchitectureTests` làm build đỏ nếu module khác chạm vào `internal`.
+- **Tại sao CUN cần nó:** module `seller` và `catalog` cần hỏi "người này còn quyền không?" mà không được đọc bảng `user_account`.
+- **Trade-off:** thêm một lớp gián tiếp, và phải cân nhắc mỗi lần mở rộng. Đổi lại, cách lưu tài khoản có thể thay đổi mà module khác không biết.
+- **Ví dụ thực tế:** `identity.requireAdmin(user)` trả lời bằng im lặng hoặc exception, không trả về entity, email hay version.
+- **Câu hỏi phỏng vấn:** "Sao không cho catalog dùng thẳng repository?" **Đáp án:** "Vì khi đó luật kiểm tra quyền bị chép ra nhiều nơi, và mỗi nơi có thể quên một điều kiện. Một API thì chỉ có một chỗ để đúng hoặc sai."
+
+### 37.2 Effective authority
+
+- **Khái niệm:** quyền có hiệu lực của *phiên này*, có thể ít hơn danh sách role của *tài khoản*.
+- **Cơ chế hoạt động:** `AccountDetails.of` lấy role từ database rồi bỏ SELLER nếu grant trong phiên không khớp. `/auth/me` và rule của endpoint đều dùng kết quả đó.
+- **Tại sao CUN cần nó:** nếu hai nơi tự tính, giao diện có thể hiện Seller Center trong khi API từ chối, hoặc ngược lại và nguy hiểm hơn.
+- **Trade-off:** người đọc code phải nhớ "role trong bảng" khác "role của phiên".
+- **Ví dụ thực tế:** shop vừa được duyệt: bảng có SELLER, phiên cũ vẫn chỉ hiện CUSTOMER.
+- **Câu hỏi phỏng vấn:** "Role trong database và authority khác nhau thế nào?" **Đáp án:** "Role là điều hệ thống đã cấp cho tài khoản. Authority là điều phiên này được làm ngay bây giờ, sau khi kiểm tra mọi điều kiện."
+
+### 37.3 Role grant identity
+
+- **Khái niệm:** mỗi *lần cấp* role có một ID riêng, không phải mỗi loại role.
+- **Cơ chế hoạt động:** `user_role.grant_id` là UUID ngẫu nhiên do PostgreSQL sinh. Gỡ rồi cấp lại là một dòng mới, nên là ID mới.
+- **Tại sao CUN cần nó:** chỉ lưu "seller: có" thì phiên cũ sẽ sống lại khi role được cấp lại.
+- **Trade-off:** thêm một cột và một giá trị trong phiên. Cột này là bí mật của server, phải giữ nó khỏi log và response.
+- **Ví dụ thực tế:** grant G1 bị gỡ, cấp lại thành G2. Phiên giữ G1 không khớp, nên vẫn là khách.
+- **Câu hỏi phỏng vấn:** "Sao không dùng thời điểm cấp role?" **Đáp án:** "Vì đồng hồ của Java và PostgreSQL không có thứ tự được chứng minh, và thời điểm được ghi trước khi commit. So sánh ID thì không cần đồng hồ nào."
+
+### 37.4 Session privilege elevation
+
+- **Khái niệm:** một phiên đang mở nhận thêm quyền mà không có bằng chứng mới về người dùng.
+- **Cơ chế hoạt động:** CUN cấm việc này: chỉ `AccountSession.create` ghi grant, và nó từ chối phiên không mới. Đổi mật khẩu chép giá trị cũ, không đọc grant mới từ database.
+- **Tại sao CUN cần nó:** kẻ đã chép session ID từ trước chỉ cần chờ shop được duyệt là thành người bán.
+- **Trade-off:** người bán phải đăng nhập lại một lần trên mỗi thiết bị.
+- **Ví dụ thực tế:** khách đăng nhập, admin duyệt shop, khách đổi mật khẩu: vẫn là khách. Đăng nhập bằng mật khẩu mới mới thành người bán.
+- **Câu hỏi phỏng vấn:** "Đổi mật khẩu cũng nhập mật khẩu, sao không cấp quyền luôn?" **Đáp án:** "Vì thiết kế đã chốt một đường duy nhất để nâng quyền. Hai đường thì phải chứng minh cả hai an toàn khi chạy song song với việc duyệt."
+
+### 37.5 Session fixation và session hijacking
+
+- **Khái niệm:** fixation là ép nạn nhân dùng session ID mà kẻ tấn công biết trước. Hijacking là lấy trộm ID đang dùng.
+- **Cơ chế hoạt động:** đăng nhập luôn tạo phiên hoàn toàn mới và xoá phiên cũ, nên ID biết trước trở nên vô dụng. Cookie HttpOnly, Secure, SameSite làm việc lấy trộm khó hơn.
+- **Tại sao CUN cần nó:** đổi ID khi cấp quyền chỉ chống fixation. Với hijacking, ai gửi request trước sẽ nhận ID mới, có thể là kẻ trộm.
+- **Trade-off:** CUN không ngăn được phiên bị trộm *sau* khi người bán đăng nhập. Rủi ro này được chấp nhận và ghi ở R-22.
+- **Ví dụ thực tế:** test `newLoginGivesTheRoleToANewSessionOnly` giữ bản sao cookie cũ: nó nhận 401.
+- **Câu hỏi phỏng vấn:** "Đổi session ID có giải quyết được hijacking không?" **Đáp án:** "Không. Nó kết thúc ID cũ, nhưng không chứng minh ai là người nhận ID mới. Chỉ bằng chứng mới, như mật khẩu, mới làm được."
+
+### 37.6 Reauthentication
+
+- **Khái niệm:** yêu cầu chứng minh lại danh tính trước khi có quyền cao hơn, dù đang đăng nhập.
+- **Cơ chế hoạt động:** CUN dùng lại chính `POST /auth/login`: kiểm tra mật khẩu, giới hạn số lần thử, phiên mới, CSRF token mới.
+- **Tại sao CUN cần nó:** người ngồi trước màn hình lúc shop được duyệt có thể không phải chủ tài khoản.
+- **Trade-off:** bất tiện một lần, nhưng không phải viết và kiểm chứng thêm một luồng riêng.
+- **Ví dụ thực tế:** SF-17 (M3-05) sẽ hỏi mật khẩu khi shop đã ACTIVE mà phiên chưa có SELLER.
+- **Câu hỏi phỏng vấn:** "Khi nào nên bắt đăng nhập lại?" **Đáp án:** "Khi quyền tăng hoặc hành động khó đảo ngược, và phiên cũ có thể đã nằm trong tay người khác."
+
+### 37.7 Snapshot consistency
+
+- **Khái niệm:** mọi giá trị dùng chung một quyết định phải mô tả cùng một thời điểm.
+- **Cơ chế hoạt động:** sau bcrypt, một câu SQL đọc trạng thái, version, role và grant. Một câu lệnh nhìn đúng một snapshot, không thể thấy role mà thiếu grant.
+- **Tại sao CUN cần nó:** đọc bằng hai câu thì việc duyệt có thể commit ở giữa và tạo ra tổ hợp chưa từng tồn tại.
+- **Trade-off:** câu lệnh dài hơn một chút, dùng subquery qua `@Formula` của Hibernate.
+- **Ví dụ thực tế:** hash và version đọc trước bcrypt, version đọc lại sau bcrypt phải bằng nhau. Khác nhau thì từ chối đăng nhập.
+- **Câu hỏi phỏng vấn:** "Sao không mở transaction suốt quá trình đăng nhập?" **Đáp án:** "Vì bcrypt chậm. Giữ kết nối database trong lúc tính sẽ làm cạn connection pool khi nhiều người đăng nhập cùng lúc."
+
+### 37.8 READ COMMITTED
+
+- **Khái niệm:** mức cô lập mặc định của PostgreSQL: mỗi *câu lệnh* thấy dữ liệu đã commit khi nó bắt đầu.
+- **Cơ chế hoạt động:** hai câu trong cùng transaction có thể thấy hai trạng thái khác nhau. Câu lấy khoá dòng thì chờ, rồi đọc lại giá trị mới nhất của dòng đó.
+- **Tại sao CUN cần nó:** `require…` khoá tài khoản trước rồi mới đọc role. Đọc role trước thì thông tin có thể đã cũ khi có khoá.
+- **Trade-off:** rẻ và ít lỗi phải thử lại, nhưng lập trình viên phải tự nghĩ về khoá.
+- **Ví dụ thực tế:** `actionSeesARoleThatIsRemovedMeanwhile`: hành động chờ khoá, sau đó thấy role đã mất.
+- **Câu hỏi phỏng vấn:** "Mở transaction có làm mọi lần đọc nhất quán không?" **Đáp án:** "Ở READ COMMITTED thì không. Chỉ từng câu lệnh nhất quán. Muốn hơn thì dùng khoá hoặc REPEATABLE READ."
+
+### 37.9 Propagation.MANDATORY
+
+- **Khái niệm:** method bắt buộc chạy trong transaction có sẵn của người gọi, không có thì ném lỗi.
+- **Cơ chế hoạt động:** Spring ném `IllegalTransactionStateException` ngay, trước khi chạy SQL.
+- **Tại sao CUN cần nó:** khoá chỉ có ý nghĩa đến hết transaction. Với `REQUIRED`, gọi quên transaction vẫn chạy, và khoá được thả trước khi kết quả được dùng.
+- **Trade-off:** người gọi phải nghĩ về transaction. Đó chính là mục đích.
+- **Ví dụ thực tế:** `REQUIRES_NEW` sẽ tệ hơn: việc kiểm tra và thay đổi nằm ở hai transaction khác nhau.
+- **Câu hỏi phỏng vấn:** "MANDATORY khác REQUIRED thế nào?" **Đáp án:** "REQUIRED tự mở transaction nếu thiếu, nên che mất lỗi. MANDATORY biến lỗi thiết kế thành lỗi nhìn thấy ở test đầu tiên."
+
+### 37.10 Row locking
+
+- **Khái niệm:** giữ một dòng để transaction khác không sửa nó cho đến khi mình xong.
+- **Cơ chế hoạt động:** `SELECT … FOR …` lấy khoá, `COMMIT` hoặc `ROLLBACK` thả khoá. Người đến sau chờ rồi đọc giá trị mới.
+- **Tại sao CUN cần nó:** kiểm tra quyền xong mà quyền bị thu hồi trước khi ghi thì lần kiểm tra vô nghĩa.
+- **Trade-off:** giao dịch chờ nhau. Vì vậy không được gọi hệ thống ngoài hay tính bcrypt khi giữ khoá.
+- **Ví dụ thực tế:** admin đang duyệt thì yêu cầu reset mật khẩu của chính admin đó phải chờ. Duyệt xong, reset chạy và phiên kết thúc.
+- **Câu hỏi phỏng vấn:** "Vì sao kiểm tra trong controller là chưa đủ?" **Đáp án:** "Vì giữa lúc kiểm tra và lúc commit có khoảng trống. Khoá trong cùng transaction lấp khoảng đó."
+
+### 37.11 FOR SHARE và FOR NO KEY UPDATE
+
+- **Khái niệm:** hai mức khoá dòng: "đừng ai sửa" và "tôi sắp sửa, nhưng không sửa khoá chính".
+- **Cơ chế hoạt động:** nhiều `FOR SHARE` cùng tồn tại được, nhưng loại trừ `FOR NO KEY UPDATE`. Cả hai đều cho phép `FOR KEY SHARE` mà foreign key dùng.
+- **Tại sao CUN cần nó:** nhiều thao tác của một người bán có thể kiểm tra quyền cùng lúc, còn đổi mật khẩu hay cấp role thì phải đứng riêng.
+- **Trade-off:** `FOR SHARE` vẫn là một lần ghi xuống dòng trong PostgreSQL, không miễn phí như đọc thường.
+- **Ví dụ thực tế:** test dùng kết nối thứ hai với `NOWAIT` để xem khoá nào đang được giữ, thay vì đoán.
+- **Câu hỏi phỏng vấn:** "Sao không dùng FOR UPDATE cho chắc?" **Đáp án:** "Vì nó chặn cả việc thêm địa chỉ hay reset link tham chiếu đến tài khoản, dù việc đó không liên quan."
+
+### 37.12 Lock ordering
+
+- **Khái niệm:** mọi transaction lấy nhiều khoá theo cùng một thứ tự.
+- **Cơ chế hoạt động:** khi duyệt shop, tài khoản có ID nhỏ hơn được khoá trước, dù đó là admin hay chủ shop, mỗi bên ở đúng mức của mình.
+- **Tại sao CUN cần nó:** hai admin duyệt shop của nhau: nếu ai cũng khoá mình trước thì họ chờ nhau thành vòng.
+- **Trade-off:** thứ tự là luật bằng lời, compiler không kiểm tra được. Phải có một chỗ duy nhất viết nó và test canh chừng.
+- **Ví dụ thực tế:** `grantLocksEachAccountInItsOwnModeAndTheLowerFirst` giữ ID nhỏ và chứng minh ID lớn vẫn còn trống.
+- **Câu hỏi phỏng vấn:** "Làm sao tránh deadlock?" **Đáp án:** "Sắp thứ tự khoá cố định, lấy mức mạnh nhất ngay từ đầu, và giữ transaction ngắn."
+
+### 37.13 Lock upgrade deadlock
+
+- **Khái niệm:** hai transaction cùng giữ khoá yếu rồi cùng đòi khoá mạnh hơn trên một dòng.
+- **Cơ chế hoạt động:** A và B cùng có `FOR SHARE`. A muốn `FOR NO KEY UPDATE` phải chờ B, B cũng chờ A. PostgreSQL huỷ một bên với mã `40P01`.
+- **Tại sao CUN cần nó:** thiết kế đầu của M3-00 mắc đúng lỗi này khi hai admin duyệt cùng một shop.
+- **Trade-off:** lấy khoá mạnh sớm làm giảm song song một chút, đổi lại không có lỗi ngẫu nhiên.
+- **Ví dụ thực tế:** `postgresEndsTwoTransactionsThatAskForMoreLater` cố ý tạo ra lỗi này trên PostgreSQL thật.
+- **Câu hỏi phỏng vấn:** "Cùng một dòng, cùng thứ tự, sao vẫn deadlock?" **Đáp án:** "Vì thứ tự chỉ nói về các dòng khác nhau. Nâng mức khoá trên một dòng cũng tạo ra vòng chờ."
+
+### 37.14 UUID ordering
+
+- **Khái niệm:** thứ tự của UUID phụ thuộc vào cách so sánh bit đầu.
+- **Cơ chế hoạt động:** PostgreSQL so 16 byte không dấu. `UUID.compareTo` của Java so hai số `long` có dấu, nên ID bắt đầu từ 8 đến f đứng trước ID bắt đầu từ 0 đến 7.
+- **Tại sao CUN cần nó:** nếu một phần code sắp xếp bằng Java và phần khác bằng `ORDER BY id`, hai bên khoá ngược chiều nhau.
+- **Trade-off:** phải tự viết so sánh bằng `Long.compareUnsigned`. UUID v7 hiện nay bắt đầu bằng 0 nên lỗi sẽ ngủ yên rất lâu.
+- **Ví dụ thực tế:** `f193…` lớn nhất trong PostgreSQL nhưng nhỏ hơn `0193…` với Java.
+- **Câu hỏi phỏng vấn:** "Sao phải test điều mà dữ liệu hiện tại chưa gặp?" **Đáp án:** "Vì ràng buộc chỉ bảo đảm version 7, không bảo đảm bit đầu. Và sắp sai thứ tự khoá chỉ lộ ra khi tải cao."
+
+### 37.15 SQLState và test đồng thời có thứ tự
+
+- **Khái niệm:** SQLState là mã lỗi chuẩn năm ký tự. Test đồng thời tốt ép thứ tự, không chờ may rủi.
+- **Cơ chế hoạt động:** `40P01` là deadlock, `55P03` là không lấy được khoá ngay, `23505` là trùng khoá, `42501` là thiếu quyền. Test giữ khoá, chờ đến khi `pg_stat_activity` báo bên kia đang chờ, rồi mới đi tiếp.
+- **Tại sao CUN cần nó:** hết thời gian chờ không chứng minh deadlock: có thể máy chỉ chậm.
+- **Trade-off:** viết khó hơn `Thread.sleep`, nhưng không lúc xanh lúc đỏ.
+- **Ví dụ thực tế:** `waitFor(1)` nghĩa là "đúng một câu lệnh đang chờ khoá", không phải "chờ một giây".
+- **Câu hỏi phỏng vấn:** "Vì sao không bắt message của exception?" **Đáp án:** "Message đổi theo ngôn ngữ và phiên bản. SQLState thì ổn định."
+
+### 37.16 Defence in depth với quyền database
+
+- **Khái niệm:** nhiều lớp bảo vệ độc lập, và biết rõ mỗi lớp chặn được gì.
+- **Cơ chế hoạt động:** `cun_app` không được UPDATE hay DELETE thuộc tính phiên. Phiên mới luôn có `sellerGrant`, nên INSERT lần hai vướng khoá chính.
+- **Tại sao CUN cần nó:** lớp chính là code: chỉ một method ghi grant. Database là lớp thứ hai khi code có lỗi.
+- **Trade-off:** không được nói quá: phiên của M2 chưa có giá trị này, nên INSERT vào đó **thành công**. Test ghi lại đúng giới hạn đó.
+- **Ví dụ thực tế:** `databaseIsOnlyTheSecondGuard` kiểm tra cả ba trường hợp, kể cả trường hợp lọt.
+- **Câu hỏi phỏng vấn:** "Database đã chặn UPDATE, vậy phiên có bất biến không?" **Đáp án:** "Không hẳn. Ai INSERT được thì vẫn thêm được giá trị còn thiếu, hoặc tạo phiên mới sai. Vì vậy lớp ứng dụng vẫn là chính."
+
+### 37.17 Migration tương thích ngược
+
+- **Khái niệm:** thay đổi schema sao cho phiên bản cũ của ứng dụng vẫn chạy được.
+- **Cơ chế hoạt động:** V9 chỉ thêm cột, có `DEFAULT` và `NOT NULL`. Câu `INSERT INTO user_role (user_id, role)` cũ vẫn đúng. Giá trị mặc định ngẫu nhiên nên PostgreSQL tính riêng cho từng dòng cũ.
+- **Tại sao CUN cần nó:** khi bản mới có lỗi, ta quay lại ứng dụng cũ mà không phải sửa database.
+- **Trade-off:** khởi động được chưa chắc là an toàn: bản M2 không hiểu grant, nên coi role SELLER là đủ. Sau khi có người bán, quay lại phải kết thúc mọi phiên trước.
+- **Ví dụ thực tế:** ba việc khác nhau: quay lại ứng dụng, quay lại migration (CUN không làm), và chạy lẫn hai phiên bản (không an toàn khi đã có SELLER).
+- **Câu hỏi phỏng vấn:** "Thêm cột có default có luôn an toàn không?" **Đáp án:** "Về cú pháp thì thường có. Nhưng default thay đổi theo dòng buộc PostgreSQL ghi lại cả bảng và khoá nó. Bảng nhỏ thì được, bảng lớn phải chia bước."
+
+### 37.18 Giới hạn body và cách proxy chọn location
+
+- **Khái niệm:** chặn body quá lớn ở nginx và ở backend, mỗi lớp tự đứng được.
+- **Cơ chế hoạt động:** nginx giải mã đường dẫn rồi chọn `location`: khớp chính xác trước, sau đó regex theo thứ tự trong file. `client_max_body_size` đặt ở `server` được mọi `location` kế thừa.
+- **Tại sao CUN cần nó:** trước đây giới hạn đặt theo từng địa chỉ. M3 thêm khoảng 25 endpoint, quên một cái là nó nhận 1 MiB.
+- **Trade-off:** endpoint upload ở M3-11 phải xin ngoại lệ một cách rõ ràng. Đó là điều tốt.
+- **Ví dụ thực tế:** câu trả lời 413 chứa đường dẫn. `$uri` đã giải mã có thể chứa dấu ngoặc kép hay xuống dòng, nên chỉ đường dẫn "sạch" mới được lặp lại.
+- **Câu hỏi phỏng vấn:** "Backend đã giới hạn, sao nginx còn phải làm?" **Đáp án:** "nginx chặn trước khi tốn tài nguyên của backend. Backend vẫn giữ giới hạn vì nginx có thể bị cấu hình sai hoặc bị đi vòng."

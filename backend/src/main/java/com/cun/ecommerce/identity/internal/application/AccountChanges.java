@@ -3,6 +3,7 @@ package com.cun.ecommerce.identity.internal.application;
 import com.cun.ecommerce.audit.AuditActor;
 import com.cun.ecommerce.audit.AuditApi;
 import com.cun.ecommerce.audit.AuditEvent;
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.common.Role;
 import com.cun.ecommerce.identity.internal.domain.AccountStatus;
 import com.cun.ecommerce.identity.internal.persistence.AccountSecurity;
@@ -61,7 +62,7 @@ class AccountChanges {
      * @throws LoginEndedException if the account is locked, or another change has ended the login. Nothing has changed then.
      */
     @Transactional
-    public int changePassword(ActiveLogin login, String passwordHash) {
+    public int changePassword(CurrentUser login, String passwordHash) {
         var accountId = login.accountId();
         if (!security.lockIfUnchanged(accountId, login.securityVersion())) {
             throw new LoginEndedException();

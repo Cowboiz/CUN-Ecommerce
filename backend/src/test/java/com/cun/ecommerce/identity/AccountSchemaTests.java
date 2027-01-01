@@ -10,8 +10,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -181,7 +183,16 @@ class AccountSchemaTests {
                 account("user_account_updated_at_not_null", "updated_at", "NULL"),
                 role("user_role_role_known", AN, "'OWNER'"),
                 role("user_role_pkey", AN, "'CUSTOMER'"),
-                role("user_role_user_id_fkey", "'0193f0a1-0000-7000-8000-000000000404'", "'CUSTOMER'"));
+                role("user_role_user_id_fkey", "'0193f0a1-0000-7000-8000-000000000404'", "'CUSTOMER'"),
+                grant("user_role_grant_id_not_null", "NULL"),
+                grant("user_role_grant_id_key", "(SELECT grant_id FROM user_role)"));
+    }
+
+    private static Arguments grant(String constraint, String value) {
+        return Arguments.of(
+                "user_role",
+                constraint,
+                "INSERT INTO user_role (user_id, role, grant_id) VALUES (" + AN + ", 'SELLER', " + value + ")");
     }
 
     /**
@@ -193,7 +204,9 @@ class AccountSchemaTests {
     void brokenRules(String table, String constraint, String insert) {
         var error = catchThrowableOfType(DataAccessException.class, () -> app.update(insert));
 
-        assertThat(error).hasMessageContaining("\"" + constraint.replaceFirst(".*_not_null$", "user_account") + "\"");
+        assertThat(error)
+                .hasMessageContaining(
+                        "\"" + constraint.replaceFirst("^(user_account|user_role)_.*_not_null$", "$1") + "\"");
         assertThat(((SQLException) error.getMostSpecificCause()).getSQLState()).startsWith("23");
 
         asOwner.executeWithoutResult(status -> {
@@ -369,6 +382,7 @@ class AccountSchemaTests {
                         + " '{bcrypt}a', 'An') ON CONFLICT (email) DO UPDATE SET email = 'other@example.test'",
                 "DELETE FROM user_role",
                 "UPDATE user_role SET role = 'ADMIN'",
+                "UPDATE user_role SET grant_id = gen_random_uuid()",
                 "TRUNCATE user_account CASCADE",
                 "TRUNCATE user_role",
                 "ALTER TABLE user_account DROP CONSTRAINT user_account_password_hash_encoded",
@@ -463,13 +477,14 @@ class AccountSchemaTests {
     @Test
     void databaseOfRegistrationCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) throws Exception {
         owner.execute("DROP TABLE spring_session, spring_session_attributes, audit_log, password_reset_token, address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5', '6', '7', '8')");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('4', '5', '6', '7', '8', '9')");
         // What V8 took away. Without this, the state would be newer than the history says.
         owner.execute("GRANT UPDATE ON user_account TO cun_app");
+        withoutGrants();
         app.update("INSERT INTO auth_throttle VALUES ('A', sha256('a'), now(), 1)");
         var before = owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id");
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(6);
 
         assertThat(owner.queryForMap("SELECT a.*, r.role FROM user_account a JOIN user_role r ON r.user_id = a.id"))
                 .isEqualTo(before);
@@ -477,45 +492,47 @@ class AccountSchemaTests {
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
 
-        assertThatCode(() -> startOlder(older, "[123]", 8)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[123]", 9)).doesNotThrowAnyException();
     }
 
     /** From the state of M2-03, with somebody logged in. Then the migrations of M2-03 again, which do not know V5. */
     @Test
     void databaseOfLoginCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
         owner.execute("DROP TABLE audit_log, password_reset_token, address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('5', '6', '7', '8')");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('5', '6', '7', '8', '9')");
         owner.execute("GRANT UPDATE ON user_account TO cun_app");
+        withoutGrants();
         app.update("INSERT INTO spring_session VALUES (uuidv7(), uuidv7(), 1, 1, 1, 1, NULL)");
-        var before = List.of(content("user_account"), content("user_role"), content("spring_session"));
+        var before = List.of(content("user_account"), roles(), content("spring_session"));
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(5);
 
-        assertThat(List.of(content("user_account"), content("user_role"), content("spring_session")))
+        assertThat(List.of(content("user_account"), roles(), content("spring_session")))
                 .isEqualTo(before);
         assertThat(app.update("DELETE FROM spring_session")).isEqualTo(1);
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
-        assertThatCode(() -> startOlder(older, "[1234]", 8)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[1234]", 9)).doesNotThrowAnyException();
     }
 
     /** From the state of M2-04, with an entry in the audit log. Then the migrations of M2-04 again, which do not know V6. */
     @Test
     void databaseOfAuditCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
         owner.execute("DROP TABLE password_reset_token, address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('6', '7', '8')");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('6', '7', '8', '9')");
         owner.execute("GRANT UPDATE ON user_account TO cun_app");
+        withoutGrants();
         app.update("INSERT INTO audit_log (actor_type, action, target_type, target_id, details)"
                 + " VALUES ('COMMAND', 'PASSWORD_RESET', 'ACCOUNT', " + AN + ", '{}')");
         try {
-            var before = List.of(content("user_account"), content("user_role"), content("audit_log"));
+            var before = List.of(content("user_account"), roles(), content("audit_log"));
 
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(4);
 
-            assertThat(List.of(content("user_account"), content("user_role"), content("audit_log")))
+            assertThat(List.of(content("user_account"), roles(), content("audit_log")))
                     .isEqualTo(before);
             assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
             assertThat(flyway.migrate().migrationsExecuted).isZero();
-            assertThatCode(() -> startOlder(older, "[12345]", 8)).doesNotThrowAnyException();
+            assertThatCode(() -> startOlder(older, "[12345]", 9)).doesNotThrowAnyException();
         } finally {
             owner.execute("TRUNCATE audit_log");
         }
@@ -525,39 +542,102 @@ class AccountSchemaTests {
     @Test
     void databaseOfPasswordResetCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
         owner.execute("DROP TABLE address");
-        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('7', '8')");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('7', '8', '9')");
         owner.execute("GRANT UPDATE ON user_account TO cun_app");
+        withoutGrants();
         app.update("INSERT INTO password_reset_token (user_id, token_hash, expires_at) VALUES (" + AN
                 + ", sha256('a'), now() + interval '1 hour')");
         // As text, because two equal arrays of bytes are not equal in Java.
         var links = "SELECT t::text FROM password_reset_token t";
-        var before = List.of(content("user_account"), content("user_role"), owner.queryForList(links));
+        var before = List.of(content("user_account"), roles(), owner.queryForList(links));
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(3);
 
-        assertThat(List.of(content("user_account"), content("user_role"), owner.queryForList(links)))
+        assertThat(List.of(content("user_account"), roles(), owner.queryForList(links)))
                 .isEqualTo(before);
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         app.update(ADDRESS + "'An', '0912345678', 'A', 'B', 'C', true)");
-        assertThatCode(() -> startOlder(older, "[123456]", 8)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[123456]", 9)).doesNotThrowAnyException();
         assertThat(content("address")).hasSize(1);
     }
 
     /** From the state of M2-07, where the right was too wide. Then the migrations of M2-07 again, which do not know V8. */
     @Test
     void databaseWithTooWideRightsCanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
-        owner.update("DELETE FROM flyway_schema_history WHERE version = '8'");
+        owner.update("DELETE FROM flyway_schema_history WHERE version IN ('8', '9')");
         owner.execute("GRANT UPDATE ON user_account TO cun_app");
+        withoutGrants();
         assertThat(mayRun("UPDATE user_account SET created_at = created_at")).isTrue();
-        var before = List.of(content("user_account"), content("user_role"));
+        var before = List.of(content("user_account"), roles());
 
-        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+        assertThat(flyway.migrate().migrationsExecuted).isEqualTo(2);
 
-        assertThat(List.of(content("user_account"), content("user_role"))).isEqualTo(before);
+        assertThat(List.of(content("user_account"), roles())).isEqualTo(before);
         assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
-        assertThatCode(() -> startOlder(older, "[1234567]", 8)).doesNotThrowAnyException();
+        assertThatCode(() -> startOlder(older, "[1234567]", 9)).doesNotThrowAnyException();
+    }
+
+    /** From the state of M2, with everything it can have. Then the migrations of M2 again, which do not know V9. */
+    @Test
+    void databaseOfM2CanBeUpgradedAndTheApplicationRolledBack(@TempDir Path older) {
+        owner.update("DELETE FROM flyway_schema_history WHERE version = '9'");
+        withoutGrants();
+        var session = "'0193f0a1-0000-7000-8000-00000000000a'";
+        for (var statement : List.of(
+                "INSERT INTO user_account (id, email, password_hash, display_name, security_version)"
+                        + " VALUES (uuidv7(), 'admin@example.test', '{bcrypt}invented', 'Admin', 3)",
+                "INSERT INTO user_role (user_id, role) SELECT id, role FROM user_account,"
+                        + " unnest(ARRAY['CUSTOMER', 'ADMIN']) AS role WHERE security_version = 3",
+                "INSERT INTO spring_session VALUES (" + session + ", 'a', 1, 1, 1, 1, NULL)",
+                "INSERT INTO spring_session_attributes VALUES (" + session + ", 'accountId', '')",
+                "INSERT INTO audit_log (actor_type, action, target_type, target_id, details)"
+                        + " VALUES ('COMMAND', 'ROLE_GRANTED', 'ACCOUNT', " + AN + ", '{\"role\": \"ADMIN\"}')",
+                ADDRESS + "'An', '0912345678', 'A', 'B', 'C', true)")) {
+            assertThat(app.update(statement)).as(statement).isPositive();
+        }
+        try {
+            var before = everything();
+
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
+
+            assertThat(everything()).isEqualTo(before);
+            assertThat(rights(app)).containsExactlyElementsOf(RIGHTS);
+            var grants = owner.queryForList("SELECT grant_id FROM user_role", UUID.class);
+            assertThat(grants).hasSize(3).doesNotContainNull().doesNotHaveDuplicates();
+            // Once more: nothing happens, and no role gets another grant.
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
+            assertThat(owner.queryForList("SELECT grant_id FROM user_role", UUID.class))
+                    .isEqualTo(grants);
+            assertThatCode(() -> startOlder(older, "[1-8]", 9)).doesNotThrowAnyException();
+            // The statement of M2 and of now: the database makes the grant.
+            app.update("INSERT INTO user_role (user_id, role) VALUES (" + AN + ", 'SELLER')");
+            assertThat(owner.queryForObject("SELECT count(DISTINCT grant_id) FROM user_role", Integer.class))
+                    .isEqualTo(4);
+        } finally {
+            owner.execute("TRUNCATE audit_log, spring_session CASCADE");
+        }
+    }
+
+    /** As text, because two equal arrays of bytes are not equal in Java. */
+    private List<Object> everything() {
+        var found = new ArrayList<Object>(List.of(roles()));
+        for (var table :
+                List.of("user_account", "spring_session", "spring_session_attributes", "audit_log", "address")) {
+            found.add(owner.queryForList("SELECT t::text FROM " + table + " t ORDER BY 1", String.class));
+        }
+        return found;
+    }
+
+    /** What V9 added. */
+    private void withoutGrants() {
+        owner.execute("ALTER TABLE user_role DROP COLUMN grant_id");
+    }
+
+    /** Without the grant, which exists only since V9. */
+    private List<Map<String, Object>> roles() {
+        return owner.queryForList("SELECT user_id, role, created_at FROM user_role ORDER BY user_id, role");
     }
 
     private List<Map<String, Object>> content(String table) {

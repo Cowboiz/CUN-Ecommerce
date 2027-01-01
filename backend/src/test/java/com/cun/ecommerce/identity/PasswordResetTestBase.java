@@ -37,7 +37,7 @@ abstract class PasswordResetTestBase extends LoginTestBase {
      * A thread for each action that waits. The common pool of Java has one thread less than the computer has processors, and the
      * HTTP client needs it too: on a small computer the waiting actions stop each other.
      */
-    private static final Executor THREADS = Executors.newVirtualThreadPerTaskExecutor();
+    static final Executor THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
     static final String SITE = "https://shop.example.test";
     static final String NEW_PASSWORD = "seven-green-umbrellas";

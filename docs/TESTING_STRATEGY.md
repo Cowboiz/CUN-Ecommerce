@@ -244,6 +244,11 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Password change without the lock, or the lock free before `GET /auth/me`, or none at all; work not bound to the account; late answer accepted; private cache kept; private query past the coordinator; page does not follow a new session (M2-09) | `coordinator.test.ts`, `account.test.tsx`, `accounts.spec.ts` |
 | Form of A stays for B; late answer written into the cache of B; result of A told to B; waiting change sent in the new session (M2-09.1) | `account.test.tsx`, `accounts.spec.ts` |
 | `POST` of an address repeated after a lost answer; changed address overwritten; form in the storage; no route guard; 73 bytes; focus taken twice; refused logout hidden in the menu (M2-09) | `account.test.tsx`, `schemas.test.ts`, `newPassword.test.ts`, `pages.spec.ts` |
+| SELLER without comparing the grant, only "yes or no", or by comparing times; password change reads the new grant; open session gets the missing grant; grant in a log line (M3-01) | `SellerGrantTests` |
+| Grant in `toString()` (M3-01) | `AccountRightsTests`, `AccountSessionTests` |
+| Check without a lock; `FOR SHARE` made stronger later (`40P01`); higher ID first, or the order of Java; error of the database counts as a yes; role granted without the lock (M3-01) | `IdentityApiTests` |
+| Another module uses a repository of `identity` (M3-01) | `ModuleArchitectureTests` |
+| nginx without the limit for the body of the whole API (M3-01) | `test-stack.ps1` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

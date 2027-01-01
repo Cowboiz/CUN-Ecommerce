@@ -70,8 +70,9 @@ Design: [M3_PLAN.md](M3_PLAN.md), decisions: [M3_DECISIONS.md](M3_DECISIONS.md).
 
 | ID | Task | Status | Depends on |
 |---|---|---|---|
-| M3-00 | Design review and plan, with M3-00.1 and the corrections of M3-00.2 | IN REVIEW. Design approved, with the numbers of [E15](M3_PLAN.md#14-limits). The pull request with the documents waits for the final review | M2 |
-| M3-01 | Public API of `identity`, grant ID, seller rights from a new login, lock order | TODO | M3-00 merged |
+| M3-00 | Design review and plan, with M3-00.1 and the corrections of M3-00.2 | DONE. Merged as `36bb495` ([PR 32](https://github.com/Cowboiz/CUN-Ecommerce/pull/32)); CI on `main` passed, 8 of 8 jobs ([run 53141062072](https://github.com/Cowboiz/CUN-Ecommerce/actions/runs/53141062072)) | M2 |
+| — | Flaky test of `/test/stream` in `ExceptionLogTests` | DONE. Merged as `16badaa` ([PR 33](https://github.com/Cowboiz/CUN-Ecommerce/pull/33)); CI on `main` passed, 8 of 8 jobs ([run 53145175310](https://github.com/Cowboiz/CUN-Ecommerce/actions/runs/53145175310)). Repairs the test only: [production](M3_PLAN.md#before-images-are-delivered) is checked in M3-11 | — |
+| M3-01 | Public API of `identity`, grant ID, seller rights from a new login, lock order | IN REVIEW. All tests passed locally, [results](M3_PLAN.md#results-of-m3-01) | M3-00 merged |
 | M3-02 | Table `shop`, application, own shop | TODO | M3-01 |
 | M3-03 | Decisions about shops, role, history, audit, suspended shops | TODO | M3-02 |
 | M3-04 | Shop profile, review of names, public shop | TODO | M3-03 |

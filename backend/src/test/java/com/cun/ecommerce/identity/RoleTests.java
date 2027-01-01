@@ -1,6 +1,8 @@
 package com.cun.ecommerce.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import com.cun.ecommerce.config.RoleEndpoints;
 import com.cun.fixture.ApiClient.Answer;
@@ -156,14 +158,48 @@ class RoleTests extends LoginTestBase {
                 .isEqualTo("An");
     }
 
+    /** E4: somebody else may have the same open session. Any other role counts from the next request on. */
     @Test
-    void newRoleWorksAtTheNextRequest() {
+    void newSellerRoleWorksOnlyAfterANewLogin() {
         logIn();
+
+        setRoles("CUSTOMER", "SELLER", "ADMIN");
+
         assertRefused(get("/seller"), 403, "ACCESS_DENIED");
-
-        setRoles("CUSTOMER", "SELLER");
-
+        assertThat(get("/admin").status()).isEqualTo(200);
+        logIn();
         assertThat(get("/seller").status()).isEqualTo(200);
+    }
+
+    /** The request has passed the rule. Then the right goes away, before the transaction of the action asks for it again. */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            value = {
+                "UPDATE user_account SET security_version = security_version + 1 | 401 | UNAUTHENTICATED",
+                "UPDATE user_account SET status = 'LOCKED' | 401 | UNAUTHENTICATED",
+                "DELETE FROM user_role WHERE role = 'SELLER' | 403 | ACCESS_DENIED"
+            })
+    void rightIsCheckedAgainInsideTheTransaction(String change, int status, String code) {
+        setRoles("CUSTOMER", "SELLER");
+        logIn();
+        assertThat(user.send(HttpMethod.POST, PATH + "/seller/work", null).status())
+                .isEqualTo(200);
+        assertThat(entries()).hasSize(1);
+        var session = user.session();
+        doAnswer(call -> {
+                    var result = call.callRealMethod();
+                    owner.update(change);
+                    return result;
+                })
+                .doCallRealMethod()
+                .when(logins)
+                .accountOfSession(any());
+
+        assertRefused(user.send(HttpMethod.POST, PATH + "/seller/work", null), status, code);
+
+        assertThat(entries()).hasSize(1);
+        assertThat(user.session().equals(session)).as("cookie is left alone").isTrue();
     }
 
     @Test
@@ -227,7 +263,7 @@ class RoleTests extends LoginTestBase {
 
         assertThat(sql.queryForList(
                         "SELECT attribute_name FROM spring_session_attributes ORDER BY attribute_name", String.class))
-                .containsExactly("accountId", "csrfToken", "loginTime", "securityVersion");
+                .containsExactly("accountId", "csrfToken", "loginTime", "securityVersion", "sellerGrant");
     }
 
     /** Spring MVC takes the special path although the general one is public. The rules must choose the same. */

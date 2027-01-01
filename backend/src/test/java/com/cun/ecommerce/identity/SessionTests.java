@@ -2,7 +2,6 @@ package com.cun.ecommerce.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -45,12 +44,13 @@ class SessionTests extends LoginTestBase {
     // Content and cookies
 
     @Test
-    void sessionHoldsFourPlainValuesAndNothingElse() {
+    void sessionHoldsFivePlainValuesAndNothingElse() {
         var before = Instant.now().toEpochMilli();
         browser.login(EMAIL, PASSWORD);
 
         assertThat(sql.queryForList("SELECT attribute_name FROM spring_session_attributes ORDER BY 1", String.class))
-                .containsExactly("accountId", "csrfToken", "loginTime", "securityVersion");
+                .containsExactly("accountId", "csrfToken", "loginTime", "securityVersion", "sellerGrant");
+        assertThat(sessionValue("sellerGrant")).isEqualTo("none");
         assertThat(sessionValue("accountId")).isEqualTo(account.toString());
         assertThat(sessionValue("securityVersion")).isEqualTo(0);
         assertThat((Long) sessionValue("loginTime"))
@@ -229,7 +229,7 @@ class SessionTests extends LoginTestBase {
         assertLoggedIn(other.me());
         assertThat(sessions()).isEqualTo(1);
         assertThat(sql.queryForObject("SELECT count(*) FROM spring_session_attributes", Integer.class))
-                .isEqualTo(4);
+                .isEqualTo(5);
     }
 
     /** A request has read the session, then the logout deletes it, then the request ends and saves the session. */
@@ -334,20 +334,21 @@ class SessionTests extends LoginTestBase {
     void accountIsReadOnceInARequestAndNotAtLogin() {
         browser.login(EMAIL, PASSWORD);
         browser.me();
-        verify(logins, times(1)).accountOfSession(any(), anyInt());
+        verify(logins, times(1)).accountOfSession(any());
 
         browser.logout();
-        verify(logins, times(2)).accountOfSession(any(), anyInt());
+        verify(logins, times(2)).accountOfSession(any());
     }
 
+    /** Except SELLER, which needs a new login: SellerGrantTests. */
     @Test
     void rolesComeFromTheDatabaseInEveryRequest() {
         browser.login(EMAIL, PASSWORD);
 
-        owner.update("INSERT INTO user_role (user_id, role) VALUES (?, 'SELLER')", account);
-        assertThat(browser.me().json()).containsEntry("roles", List.of("CUSTOMER", "SELLER"));
+        owner.update("INSERT INTO user_role (user_id, role) VALUES (?, 'ADMIN')", account);
+        assertThat(browser.me().json()).containsEntry("roles", List.of("CUSTOMER", "ADMIN"));
 
-        owner.update("DELETE FROM user_role WHERE role = 'SELLER'");
+        owner.update("DELETE FROM user_role WHERE role = 'ADMIN'");
         assertThat(browser.me().json()).containsEntry("roles", List.of("CUSTOMER"));
     }
 
@@ -438,7 +439,7 @@ class SessionTests extends LoginTestBase {
                     })
                     .doCallRealMethod()
                     .when(logins)
-                    .accountOfSession(any(), anyInt());
+                    .accountOfSession(any());
             status = CompletableFuture.supplyAsync(() -> meWith(sessionId));
             assertThat(running.await(20, TimeUnit.SECONDS)).isTrue();
         }
