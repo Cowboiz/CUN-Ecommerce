@@ -48,6 +48,7 @@ flowchart TB
     cart --> inventory
     inventory --> catalog
     catalog --> seller
+    catalog --> identity
     seller --> identity
     identity --> audit
     seller --> audit

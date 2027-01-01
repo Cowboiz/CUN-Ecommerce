@@ -14,7 +14,7 @@
 | [0010](0010-order-split-and-inventory.md) | Split orders and stock reservation | Accepted |
 | [0011](0011-vnpay-integration.md) | VNPay with IPN as the source of truth | Accepted |
 | [0012](0012-product-moderation.md) | Product moderation as a separate state machine | Accepted |
-| [0013](0013-category-attributes.md) | Category attributes as validated JSONB | Proposed; decide before M3 |
+| [0013](0013-category-attributes.md) | Category attributes as validated JSONB | Accepted |
 | [0014](0014-payment-result-recovery.md) | Ask VNPay for missing payment results | Proposed; decide before M6 |
 
 Accepted means the direction is approved. It does not mean implemented or proven by a build.

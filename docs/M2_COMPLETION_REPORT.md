@@ -1,6 +1,6 @@
 # M2 Completion Report
 
-**M2-10 is in review. M2 is not accepted until the owner says so.** Everything here was run between 2026-12-31 and 2027-01-01 on the owner's computer, unless it says CI. The review of `5ece8ba` led to the corrections of M2-10.1, which are included.
+**M2 is accepted by the owner since 2027-01-01, with the open limits of [section 23](#23-decision).** Everything here was run between 2026-12-31 and 2027-01-01 on the owner's computer, unless it says CI. The review of `5ece8ba` led to the corrections of M2-10.1, which are included.
 
 ## 1. Executive summary
 
@@ -22,7 +22,7 @@ Goals: [ROADMAP.md](ROADMAP.md#m2--identity). Not in M2: verification of the ema
 
 ## 4. Tasks
 
-[TASKS.md](TASKS.md#m2--identity-in-progress) names each task with its merge commit and pull request: 16 to 21 and 24 to 30, without 22 and 23, which are open proposals of Dependabot.
+[TASKS.md](TASKS.md#m2--identity) names each task with its merge commit and pull request: 16 to 21 and 24 to 30, without 22 and 23, which are open proposals of Dependabot.
 
 ## 5. Architecture
 
@@ -105,7 +105,14 @@ The same test in CI ([run 53003416135](https://github.com/Cowboiz/CUN-Ecommerce/
 | 2 | 0.4 s | 500, 500, 500 | 503 | 0.8 s | 0.8 s |
 | 3 | 0.4 s | 500, 500, 500 | 503 | 1.1 s | 0.8 s |
 
-"Away" contains the stop and all requests during the fault, so in CI those of rounds 2 and 3 failed almost at once. The time of a failed request depends on the environment.
+"Away" is the time of a **whole round**: the stop of the container and all requests during the fault, one after another. It is not the time of one request. Later runs in CI:
+
+| Run | Round 1 | Round 2 | Round 3 |
+|---|---|---|---|
+| [53007977009](https://github.com/Cowboiz/CUN-Ecommerce/actions/runs/53007977009) | 15.7 s | 0.6 s | 10.7 s |
+| [53013370525](https://github.com/Cowboiz/CUN-Ecommerce/actions/runs/53013370525), `main` | 10.5 s | 0.5 s | 0.5 s |
+
+**The time until a request fails, and until the system is back, differs between environments and between runs. The cause of the differences is not known.** A single request was only measured on the owner's computer, below.
 
 All answers were complete and in the error format, without details and without `Set-Cookie`. No 401: nobody is taken for a guest. Afterwards the **same** session gave the same account and addresses, and the hash over accounts, addresses and session rows was unchanged.
 
@@ -253,7 +260,7 @@ States: PASS, FAIL, PARTIAL, NOT TESTED, DEFERRED, ACCEPTED LIMITATION. PASS cov
 | ID-18, ID-30 | Made-up secrets in no log, entry or wrong table | `M2_PRIVACY_VERIFICATION.md` lists all classes; `test-stack.ps1` | CI, clone | PASS | ACCEPTED LIMITATION: finds only the values that were sent, on the paths that ran | Each milestone |
 | ID-19 | Audit follows the transaction and cannot be changed | `AuditTests`, `AccountSchemaTests` | CI, clone | PASS | — | — |
 | ID-20 | Guard, return path, private data at the end | `auth.test.tsx`, `account.test.tsx`, `accounts.spec.ts` | CI, clone | PASS | ACCEPTED LIMITATION: cache is examined without a real browser | — |
-| ID-21 | Database stops and returns during a session | `test-stack.ps1`, three rounds | M2-10, CI | PASS | A failed request takes up to 7 s on the owner's computer, much less in CI | M8 |
+| ID-21 | Database stops and returns during a session | `test-stack.ps1`, three rounds | M2-10, CI | PASS | The time until a failure differs between environments and runs ([section 12](#12-database-stops-and-returns-id-21)) | M8 |
 | ID-22 | Undone change keeps version and sessions | `SessionTests`, `PasswordChangeTests`, `PasswordResetTests` | CI, clone | PASS | — | — |
 | ID-23 | Removed role counts at the next request | `RoleTests` | CI, clone | PASS | Removed with SQL | M3, M7 |
 | ID-24 | Account cannot be read: error, never a guest | `SessionTests`, `test-stack.ps1` (ID-21) | CI, clone, M2-10 | PASS | — | — |
@@ -302,12 +309,12 @@ M2-10 changes tests and documents only: revert the commit. For M2 itself, contai
 
 | Item | State |
 |---|---|
-| M2 accepted | With the limits of section 23; closed after the last review and the merge |
-| OQ-11: wording of FR-CAT-09, FR-SEL-04, FR-ADM-05 | Open, owner |
-| OQ-17: review of the shop name and description | Open, owner |
-| ADR-0013: storage of attributes | **Proposed**, owner |
+| M2 accepted | Yes, with the limits of section 23 |
+| OQ-11: wording of FR-CAT-09, FR-SEL-04, FR-ADM-05 | Open, owner. Accepted on 2027-01-01 ([M3](M3_DECISIONS.md)) |
+| OQ-17: review of the shop name and description | Open, owner. Accepted on 2027-01-01 ([M3](M3_DECISIONS.md)) |
+| ADR-0013: storage of attributes | **Proposed**, owner. Accepted on 2027-01-01 ([M3](M3_DECISIONS.md)) |
 | Screens to review | SF-01 to SF-05, SF-17, SC-02 to SC-04, SC-10, AD-02 to AD-04 |
-| New session ID when somebody becomes SELLER, and parallel requests with the old one | [Requirement](M2_PLAN.md#new-seller-role-requirement-for-m3); M3 designs it |
+| New session ID when somebody becomes SELLER, and parallel requests with the old one | [Requirement](M2_PLAN.md#new-seller-role-requirement-for-m3); M3 designs it. Replaced on 2027-01-01 by rights that only a new login gives ([E4](M3_DECISIONS.md)) |
 | Data of another shop; checking rights again in the transaction; lock order with tests for deadlocks | Rules exist in [M2_PLAN.md](M2_PLAN.md#requests-that-are-already-running) and [DATABASE_DESIGN.md](DATABASE_DESIGN.md#lock-order) |
 | PG-1 to PG-4 | Not needed for M3; needed before production ([ROADMAP.md](ROADMAP.md#gates-before-production)) |
 
@@ -316,4 +323,8 @@ M2-10 changes tests and documents only: revert the commit. For M2 itself, contai
 | | |
 |---|---|
 | Decision of the owner, 2027-01-01 | M2 is accepted with these open limits: NFR-06 PARTIAL, NFR-04 PARTIAL, Firefox and Safari NOT TESTED, and the open findings of section 20 |
-| State of M2-10 | **IN REVIEW** until the last independent review |
+| Last independent review, 2027-01-01 | PASS. All ten findings of the review of `5ece8ba` are closed |
+| Accepted limits | A stop of the worker can use up one request for a link without an email. Time, privacy in the browser and the cache are proven only as far as sections 12 to 15 and 19 say. The fresh clone ran on the same computer, with its tools and build cache |
+| Merge | [PR 31](https://github.com/Cowboiz/CUN-Ecommerce/pull/31), reviewed head `dccfd6c`, merge commit `e40d954ba56914c3bc1496a69eacda16adb5b96e` |
+| CI on `main` | [Run 53013370525](https://github.com/Cowboiz/CUN-Ecommerce/actions/runs/53013370525), 8 of 8 jobs |
+| State of M2-10 | **DONE** |

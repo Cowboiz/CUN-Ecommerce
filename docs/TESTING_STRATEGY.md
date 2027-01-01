@@ -23,7 +23,7 @@ relies on. Every fixed bug gets a test that failed before the fix; that is the r
 
 ## 2. Required scenarios
 
-Planned scenarios for accounts and sessions: ID-01 to ID-30 in [M2_PLAN.md](M2_PLAN.md#10-tests).
+Planned scenarios for accounts and sessions: ID-01 to ID-30 in [M2_PLAN.md](M2_PLAN.md#10-tests). For shops and the catalog: [M3_PLAN.md](M3_PLAN.md#15-tests), **planned, none written or run**.
 
 | Area | Must be proven |
 |---|---|
@@ -71,10 +71,10 @@ transactions on PostgreSQL.
 
 | ID | Scenario | Expected |
 |---|---|---|
-| MS-01 | A seller lists a SUSPENDED product, or sends a status or approved revision in an edit | 409 `PRODUCT_SUSPENDED`; extra fields have no effect; still hidden |
+| MS-01 | A seller lists a SUSPENDED product, or sends a status or approved revision in an edit. Also each action on an archived product, and an admin's own product (2027-01-01) | 409 `PRODUCT_SUSPENDED`, `PRODUCT_ARCHIVED`, `OWN_SHOP`; extra fields have no effect; still hidden |
 | MS-02 | Admin reinstates an unchanged suspended product; also without a reason, and as a seller | APPROVED with the same revision; 400; 403 |
 | MS-03 | Suspended content is changed, then reinstated; then submitted and approved. Also changed and changed back | 409 `REVIEW_REQUIRED`; public only after approval; changing back still needs review |
-| MS-04 | Price, stock, SKU, listing and shop status change while PENDING_REVIEW | Revision unchanged; the open approval succeeds |
+| MS-04 | Price, stock, SKU, listing and shop status change while PENDING_REVIEW | Revision unchanged; `version` raised by all of them except stock; the open approval succeeds |
 | MS-05 | Admin opens revision 1; seller withdraws, edits and resubmits; admin approves 1. Also a resubmission without edits | 409 `REVISION_CONFLICT`; without edits the approval succeeds |
 | MS-06 | Each material change on an approved, listed product, including alt text, image order and variant image | Hidden from search, detail, shop page, image URL, cart and checkout; an identical save changes nothing |
 | MS-07 | New free-text value; renamed value; free text sent with a claim that it is controlled; SKU with other characters | Material; material; classified by the server; 400 |

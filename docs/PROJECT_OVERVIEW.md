@@ -24,8 +24,8 @@ The interesting engineering is in a few places, and effort should go there:
 
 ## Current state
 
-M0 (architecture and planning) was closed by the owner on 2026-12-24, M1 (foundation) on 2026-12-26. Everything described here is **designed or planned**;
-no business feature is implemented. There are only a backend skeleton with a database connection and a frontend skeleton with a technical status page. The payment gateway will be a sandbox; the project must not be
+M0 (architecture and planning) was closed by the owner on 2026-12-24, M1 (foundation) on 2026-12-26, M2 (accounts) on 2027-01-01. Accounts, sessions, addresses and the audit trail
+are implemented. Shops, products, stock, orders and payment are **designed or planned**. The payment gateway will be a sandbox; the project must not be
 described as processing real money.
 
 ## Document map
@@ -45,7 +45,8 @@ described as processing real money.
 | How do I run the local database, the backend, the frontend? | [infrastructure/README.md](../infrastructure/README.md), [backend/README.md](../backend/README.md), [frontend/README.md](../frontend/README.md) |
 | How do we work and test? | [DEVELOPMENT_WORKFLOW.md](DEVELOPMENT_WORKFLOW.md), [TESTING_STRATEGY.md](TESTING_STRATEGY.md) |
 | Which vulnerabilities are accepted for now? | [VULNERABILITY_EXCEPTIONS.md](VULNERABILITY_EXCEPTIONS.md) |
-| What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M2_PLAN.md](M2_PLAN.md) (current milestone) |
+| What comes next? | [ROADMAP.md](ROADMAP.md) (plan), [TASKS.md](TASKS.md) (status), [M3_PLAN.md](M3_PLAN.md) (current milestone, accepted design) with its [decisions](M3_DECISIONS.md), [M2_PLAN.md](M2_PLAN.md) (accounts) |
+| How was M2 proven? | [M2_COMPLETION_REPORT.md](M2_COMPLETION_REPORT.md) |
 | How is it proven that personal data stays where it belongs? | [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md) |
 | How was M1 built, and what was checked at its end? | [M1_PLAN.md](M1_PLAN.md), [M1_COMPLETION_REPORT.md](M1_COMPLETION_REPORT.md) |
 | What is uncertain? | [RISK_REGISTER.md](RISK_REGISTER.md) |

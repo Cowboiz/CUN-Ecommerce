@@ -34,6 +34,8 @@ Details are in [PRODUCT_MODERATION.md](../PRODUCT_MODERATION.md).
 - Checkout takes a shared lock on product rows.
 - Images are served through the backend so that hidden ones stay hidden.
 
+Refined on 2027-01-01 (owner, decisions E7, E8, E12 and E13 of M3): `version` also counts changes of options, variants and images; an option cannot be removed after the first approval; an admin does not approve their own shop's products; an archived product cannot be edited or approved. Two states, the revisions and the conditional approval are unchanged. Rules: [PRODUCT_MODERATION.md](../PRODUCT_MODERATION.md).
+
 ## Trade-offs
 A small correction takes a product off sale until approval, in exchange for a much smaller model. Price changes are not reviewed.
 

@@ -111,7 +111,7 @@ The customer order has no stored status. The API derives a summary from its sell
 
 ## 4. Shop states
 
-Entering SUSPENDED removes the seller's access to all seller operations and hides the shop's products.
+Entering SUSPENDED removes the seller's access to all seller operations and hides the shop's products. An admin cannot approve, reject or reinstate their own shop, but may suspend it ([M3_PLAN.md](../M3_PLAN.md#own-shop-e12)).
 
 ```mermaid
 stateDiagram-v2
@@ -141,7 +141,7 @@ stateDiagram-v2
     SUSPENDED --> PENDING_REVIEW: seller submits changed content
 ```
 
-Listing is separate and controlled by the seller:
+Listing is separate and controlled by the seller. ARCHIVED also ends every edit, submission, approval and reinstatement. An admin can still suspend an approved one; it stays ARCHIVED:
 
 ```mermaid
 stateDiagram-v2

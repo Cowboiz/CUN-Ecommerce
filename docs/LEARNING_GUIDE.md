@@ -3130,3 +3130,203 @@ Kết quả và số đo: [M2_COMPLETION_REPORT.md](M2_COMPLETION_REPORT.md). M�
 - **Trong CUN:** API địa chỉ không có phiên bản là giới hạn đã được duyệt. Thiếu metrics thì **chưa** được duyệt là đạt, nên ghi là mục mở.
 - **Đánh đổi:** sửa hết thì không bao giờ tới M3. Giấu đi thì M3 xây trên thứ sai.
 - **Hỏi:** "Khác nhau giữa bug và limitation?" **Đáp:** "Bug là sai với điều đã hứa. Limitation là điều đã nói trước là không hứa."
+
+---
+
+## 36. Thiết kế shop và catalog (M3-00)
+
+Thiết kế: [M3_PLAN.md](M3_PLAN.md), được duyệt ngày 2027-01-01. **Được duyệt (Accepted) không có nghĩa là đã làm (Implemented) hay đã chứng minh (Verified).**
+
+> **Đã làm ở M2 và dùng lại:** kiểm tra quyền sở hữu (36.4), khoá dòng và giao dịch (36.14), thu hồi phiên bằng `security_version` (36.12). **Mới chỉ là thiết kế, chưa có code:** mọi phần về shop, danh mục, sản phẩm, ảnh và tìm kiếm. Khi phỏng vấn, chỉ nói "em đã thiết kế" cho nhóm thứ hai.
+
+### 36.1 Domain modeling
+
+- **Khái niệm:** mô tả nghiệp vụ bằng đối tượng, trạng thái và luật, trước khi nghĩ tới bảng.
+- **Cơ chế hoạt động:** tìm danh từ (shop, sản phẩm), động từ (duyệt, tạm ngưng), rồi hỏi "điều gì không bao giờ được sai?". Câu trả lời là invariant.
+- **Tại sao CUN cần nó:** "sản phẩm đang bán" thật ra là bốn điều kiện khác nhau. Gộp thành một cột trạng thái thì shop bị ngưng xong mở lại sẽ không biết sản phẩm nào từng ẩn.
+- **Ví dụ thực tế:** `moderation_status`, `listing_status`, `shop_active` và `content_revision` trả lời bốn câu hỏi của bốn người khác nhau.
+- **Trade-off:** nhiều khái niệm hơn phải học, đổi lại mỗi luật có đúng một chỗ.
+- **Câu hỏi phỏng vấn:** "Sao không dùng một cột status?" **Đáp án:** "Vì admin, người bán và hệ thống thay đổi những thứ độc lập. Một cột buộc họ ghi đè lên nhau."
+
+### 36.2 Bounded context
+
+- **Khái niệm:** phạm vi mà trong đó một từ chỉ có một nghĩa.
+- **Cơ chế hoạt động:** mỗi module giữ bảng của mình. Module khác chỉ dùng API công khai và ID.
+- **Tại sao CUN cần nó:** với `seller`, shop là đơn đăng ký có lịch sử. Với `catalog`, shop chỉ là một ID và câu "có đang hoạt động không".
+- **Ví dụ thực tế:** khi shop bị ngưng, `seller` phát sự kiện, `catalog` tự sửa sản phẩm của mình. `seller` không gọi ngược lại nên không có vòng phụ thuộc.
+- **Trade-off:** `shop_active` là dữ liệu chép lại, phải giữ đồng bộ trong cùng transaction.
+- **Câu hỏi phỏng vấn:** "Có cần microservices để có bounded context?" **Đáp án:** "Không. Ranh giới là về nghĩa và quyền sở hữu dữ liệu. CUN kiểm tra nó bằng Spring Modulith trong một ứng dụng."
+
+### 36.3 Aggregate root
+
+- **Khái niệm:** đối tượng đứng đầu một nhóm luôn phải đúng cùng nhau. Muốn sửa phần bên trong phải đi qua nó.
+- **Cơ chế hoạt động:** khoá và tăng version của gốc, rồi mới sửa phần con, tất cả trong một transaction.
+- **Tại sao CUN cần nó:** đổi giá một variant mà không tăng version của sản phẩm thì trình sửa đang mở ở tab khác sẽ ghi đè giá cũ lên.
+- **Ví dụ thực tế:** `Product` là gốc của option, variant và ảnh. `Category` là gốc của thuộc tính.
+- **Trade-off:** hai người không sửa song song hai phần của một sản phẩm được. Mỗi shop chỉ có một chủ nên hiếm gặp.
+- **Câu hỏi phỏng vấn:** "Sao shop không chứa luôn sản phẩm?" **Đáp án:** "Vì khi đó mọi lần sửa giá đều phải khoá cả shop. Aggregate nên nhỏ nhất có thể mà vẫn giữ được luật."
+
+### 36.4 Multi-tenancy và ownership
+
+- **Khái niệm:** nhiều shop dùng chung hệ thống nhưng không ai thấy dữ liệu riêng của nhau.
+- **Cơ chế hoạt động:** mọi câu truy vấn của người bán có cả ID sản phẩm **và** ID shop lấy từ phiên. Không khớp thì trả 404.
+- **Tại sao CUN cần nó:** UUID khó đoán nhưng không phải quyền truy cập. ID có thể lộ qua đường link hoặc log.
+- **Ví dụ thực tế:** sổ địa chỉ ở M2 đã làm như vậy với ID tài khoản. M3 áp dụng cho sản phẩm và ảnh.
+- **Trade-off:** phải nhớ ở từng câu truy vấn. Vì thế cần test gọi mọi endpoint bằng sản phẩm của shop khác.
+- **Câu hỏi phỏng vấn:** "Trả 403 hay 404?" **Đáp án:** "404, vì 403 xác nhận rằng thứ đó có tồn tại."
+
+### 36.5 Category hierarchy
+
+- **Khái niệm:** danh mục có danh mục cha, tạo thành cây.
+- **Cơ chế hoạt động:** mỗi dòng giữ `parent_id` và `level`. Khoá ngoại ghép buộc cha phải đúng một cấp cao hơn, nên không thể tạo vòng.
+- **Tại sao CUN cần nó:** một vòng lặp trong cây làm truy vấn đệ quy chạy mãi.
+- **Ví dụ thực tế:** Thời trang → Áo khoác → Áo gió. Thêm cấp thứ tư thì database từ chối, kể cả khi ai đó dùng SQL trực tiếp.
+- **Trade-off:** chuyển một nhánh phải sửa `level` của cả nhánh trong một câu lệnh. Chấp nhận được vì cây nhỏ và ít đổi.
+- **Câu hỏi phỏng vấn:** "Còn cách nào khác?" **Đáp án:** "Materialized path hoặc closure table, đọc cây sâu nhanh hơn. Với tối đa ba cấp thì adjacency list đủ và dễ hiểu nhất."
+
+### 36.6 JSONB và EAV
+
+- **Khái niệm:** hai cách lưu thuộc tính thay đổi theo ngành hàng. JSONB để tất cả trong một cột. EAV để mỗi giá trị một dòng.
+- **Cơ chế hoạt động:** admin định nghĩa thuộc tính theo danh mục. Ứng dụng kiểm tra kiểu và giá trị rồi mới lưu.
+- **Tại sao CUN cần nó:** áo có chất liệu, tai nghe có thời lượng pin, nồi có đường kính. Không thể thêm cột cho từng loại.
+- **Ví dụ thực tế:** `{"connection": "bluetooth", "battery_hours": 30}`. Giá, SKU và biến thể vẫn là cột và bảng thường.
+- **Trade-off:** JSONB đọc nhanh và đơn giản, nhưng database không kiểm tra nội dung. EAV kiểm tra được nhiều hơn, nhưng phải join nhiều và khó đọc.
+- **Câu hỏi phỏng vấn:** "Khi nào không nên dùng JSONB?" **Đáp án:** "Khi cần khoá ngoại, khi giá trị là tiền hoặc tồn kho, hoặc khi phải lọc và thống kê thường xuyên theo nó."
+
+### 36.7 Product và SKU
+
+- **Khái niệm:** product là thứ khách xem. SKU là thứ cụ thể được bán và đếm kho.
+- **Cơ chế hoạt động:** một product có ít nhất một variant. Mỗi variant có SKU, giá và trạng thái bật tắt riêng.
+- **Tại sao CUN cần nó:** áo màu Be có thể đắt hơn màu Đen. Ở M4, kho phải đếm theo từng size.
+- **Ví dụ thực tế:** nồi chảo không có option vẫn có một variant, nên giỏ hàng và đơn hàng chỉ cần biết variant.
+- **Trade-off:** sản phẩm đơn giản cũng có hai bảng, đổi lại không có trường hợp đặc biệt.
+- **Câu hỏi phỏng vấn:** "SKU duy nhất trong phạm vi nào?" **Đáp án:** "Trong một shop. Mỗi shop tự đặt mã, hai shop trùng mã là bình thường."
+
+### 36.8 Cartesian product của variant options
+
+- **Khái niệm:** tập mọi tổ hợp của các giá trị option.
+- **Cơ chế hoạt động:** 2 màu × 3 size = 6 variant. Database có unique trên bộ (sản phẩm, giá trị 1, giá trị 2), coi hai ô trống là bằng nhau.
+- **Tại sao CUN cần nó:** hai variant "Đen / M" với hai giá khác nhau thì không biết bán giá nào.
+- **Ví dụ thực tế:** 30 × 30 là 900, nên giới hạn 100 variant. Tổ hợp không bán thì tắt, không xoá.
+- **Trade-off:** giới hạn hai option là giới hạn thật của sản phẩm, nhưng giữ được khoá ngoại và unique đơn giản. Thêm option thứ hai thì mỗi variant cũ phải nhận một giá trị, và ID của nó giữ nguyên.
+- **Câu hỏi phỏng vấn:** "Sao cần `NULLS NOT DISTINCT`?" **Đáp án:** "Mặc định PostgreSQL coi hai NULL là khác nhau, nên sản phẩm không có option có thể có hai variant giống hệt."
+
+### 36.9 State machine
+
+- **Khái niệm:** danh sách trạng thái và những bước chuyển được phép. Bước không có trong danh sách là sai.
+- **Cơ chế hoạt động:** `UPDATE … WHERE status = 'PENDING'`. Không sửa được dòng nào nghĩa là có người đã chuyển trước, trả 409.
+- **Tại sao CUN cần nó:** nếu mỗi chỗ tự gán trạng thái, sớm muộn sẽ có đường tắt làm sản phẩm chưa duyệt hiện ra.
+- **Ví dụ thực tế:** shop SUSPENDED chỉ về ACTIVE qua admin, có lý do và lịch sử.
+- **Trade-off:** thêm trạng thái phải nghĩ mọi bước chuyển. Đó cũng là lợi ích.
+- **Câu hỏi phỏng vấn:** "Test state machine thế nào?" **Đáp án:** "Thử mọi cặp trạng thái, cả cặp bị cấm. Rồi cho hai người chuyển cùng lúc trên database thật."
+
+### 36.10 Optimistic locking
+
+- **Khái niệm:** không giữ khoá trong lúc người dùng sửa, chỉ kiểm tra khi lưu.
+- **Cơ chế hoạt động:** client gửi lại `version` đã đọc. Database đã có version mới hơn thì trả 409, không ghi gì.
+- **Tại sao CUN cần nó:** người bán mở hai tab. Khoá database vài phút để chờ người gõ là không thể.
+- **Ví dụ thực tế:** tab A đổi giá, tab B lưu mô tả với giá cũ. Có version thì B bị từ chối và phần đang gõ vẫn còn.
+- **Dễ nhầm:** tồn kho ở M4 không tăng `version` và cũng không phải thay đổi cần duyệt. Nó thuộc aggregate khác, đổi liên tục theo đơn hàng.
+- **Trade-off:** người dùng đôi khi phải làm lại. Địa chỉ ở M2 không có version, và đó là giới hạn đã ghi nhận.
+- **Câu hỏi phỏng vấn:** "Khi nào dùng pessimistic lock?" **Đáp án:** "Khi việc chỉ kéo dài trong một transaction ngắn và xung đột dễ xảy ra, như trừ tồn kho."
+
+### 36.11 Content revision
+
+- **Khái niệm:** số chỉ tăng khi **nội dung khách đọc** thay đổi. Khác với version, tăng ở mọi lần ghi.
+- **Cơ chế hoạt động:** admin duyệt "bản 7". Câu UPDATE có điều kiện `content_revision = 7`. Đã thành bản 8 thì không duyệt gì cả.
+- **Tại sao CUN cần nó:** không có nó, người bán gửi nội dung tốt, đợi admin mở xem rồi đổi sang nội dung xấu trước khi admin bấm duyệt.
+- **Ví dụ thực tế:** đổi giá không tăng revision nên sản phẩm không bị ẩn. Đổi mô tả thì có.
+- **Trade-off:** phải phân loại mọi trường. Trường chưa phân loại mặc định là cần duyệt.
+- **Câu hỏi phỏng vấn:** "Sao không dùng luôn version?" **Đáp án:** "Vì khi đó đổi giá trong lúc chờ duyệt cũng làm quyết định của admin thất bại."
+
+### 36.12 Session privilege elevation
+
+- **Khái niệm:** phiên đang mở nhận thêm quyền.
+- **Cơ chế hoạt động:** thường đổi session ID để ID cũ, nếu đã lộ, không có quyền mới. Nhưng **ai gửi request trước sẽ nhận ID mới**.
+- **Tại sao CUN cần nó:** kẻ biết ID của khách trước khi shop được duyệt chỉ cần gửi request sớm hơn chủ shop.
+- **Ví dụ thực tế:** mỗi lần cấp quyền SELLER có một ID. Phiên chỉ có quyền nếu lúc đăng nhập đã đọc được ID đó. Kẻ kia không có mật khẩu nên mãi là khách. Bản nháp đầu so **giờ** đăng nhập với giờ cấp quyền và đã bị bỏ: Java và PostgreSQL có hai đồng hồ, và giờ được ghi trước khi commit.
+- **Ai thật sự chặn:** ứng dụng, không phải database. Database không cho **sửa** giá trị đã có trong phiên, nhưng quyền `INSERT` vẫn cho **thêm** giá trị còn thiếu. Bản thiết kế đầu viết rằng database chặn tuyệt đối, và review đã bác câu đó. Bài học: với mỗi quyền, hãy hỏi nó cho phép làm gì, đừng chỉ hỏi nó cấm gì.
+- **Trade-off:** chủ shop nhập mật khẩu thêm một lần trên mỗi thiết bị. Phiên bị lấy sau bước đó vẫn là rủi ro.
+- **Câu hỏi phỏng vấn:** "Đổi session ID chống được session hijacking không?" **Đáp án:** "Không. Nó chống session fixation và làm ID cũ hết giá trị. Nó không chứng minh ai đang cầm ID mới. Việc đó cần xác thực lại." **Hỏi thêm:** "Sao không so timestamp?" **Đáp:** "Timestamp không chứng minh thứ tự giữa các transaction. Thứ thấy được trong một snapshot đã commit thì có."
+
+### 36.13 File upload security
+
+- **Khái niệm:** coi mọi file người dùng gửi là dữ liệu thù địch.
+- **Cơ chế hoạt động:** xem byte đầu thay vì đuôi file, đọc kích thước trước khi giải mã, rồi giải mã và ghi ra một ảnh **mới**. File gốc không được lưu.
+- **Tại sao CUN cần nó:** file vài KB có thể nở thành hàng GB trong bộ nhớ. SVG có thể chứa script. Ảnh chụp có thể chứa toạ độ nhà.
+- **Ví dụ thực tế:** URL ảnh là `/media/{id}`, và mỗi lần tải đều kiểm tra sản phẩm có đang hiển thị không. Thư mục ảnh không mở ra ngoài.
+- **Trade-off:** ảnh đi qua Java chậm hơn để nginx tự trả, đổi lại không ai xem được ảnh chưa duyệt.
+- **Câu hỏi phỏng vấn:** "Kiểm tra Content-Type là đủ chưa?" **Đáp án:** "Chưa. Client tự đặt được. Phải kiểm tra nội dung thật, và tốt nhất là mã hoá lại ảnh."
+
+### 36.14 Transactional consistency
+
+- **Khái niệm:** nhiều thay đổi cùng xảy ra hoặc cùng không xảy ra.
+- **Cơ chế hoạt động:** một transaction cho cả nhóm, và mọi transaction lấy khoá theo cùng một thứ tự để không chờ vòng tròn.
+- **Tại sao CUN cần nó:** duyệt shop gồm đổi trạng thái, cấp quyền, ghi lịch sử và audit. Có quyền mà không có audit thì không truy được ai đã duyệt.
+- **Ví dụ thực tế:** tài khoản → shop → danh mục → sản phẩm. File ảnh nằm ngoài database nên ghi file trước, ghi dòng sau, và một job dọn file thừa.
+- **Trade-off:** ngưng shop nhiều sản phẩm sẽ khoá lâu hơn. Giới hạn 500 sản phẩm giữ việc đó nhỏ.
+- **Câu hỏi phỏng vấn:** "Sao không dùng message queue để đồng bộ shop và sản phẩm?" **Đáp án:** "Vì có một khoảng thời gian shop đã ngưng mà sản phẩm vẫn hiện. Cùng một database thì transaction đơn giản và đúng hơn."
+
+### 36.15 PostgreSQL full-text và trigram search
+
+- **Khái niệm:** full-text tìm theo **từ** đã tách. Trigram tìm theo **mảnh ba ký tự**, nên tìm được cả một phần của từ và chữ gõ sai.
+- **Cơ chế hoạt động:** CUN bỏ dấu, đổi `đ` thành `d` và chữ thường khi lưu lẫn khi tìm, rồi dùng `LIKE`. `pg_trgm` có thể thêm index cho chính câu `LIKE` đó.
+- **Tại sao CUN cần nó:** người Việt hay gõ "ao khoac". PostgreSQL không có sẵn cấu hình full-text cho tiếng Việt.
+- **Ví dụ thực tế:** ký tự `%` và `_` trong từ khoá phải được escape, nếu không "100%" sẽ khớp mọi thứ.
+- **Trade-off:** `LIKE '%…%'` không dùng được index thường. Với vài nghìn sản phẩm có thể vẫn đủ nhanh, nhưng **chưa đo**, nên M3 đo trước khi thêm extension.
+- **Câu hỏi phỏng vấn:** "Khi nào cần Elasticsearch?" **Đáp án:** "Khi đã đo và PostgreSQL không đủ, hoặc cần xếp hạng và gợi ý phức tạp. Đổi lại phải vận hành và đồng bộ thêm một hệ thống."
+
+### 36.16 N+1, indexes và EXPLAIN
+
+- **Khái niệm:** N+1 là một câu lấy danh sách rồi thêm một câu cho **mỗi** dòng. Index là cấu trúc giúp tìm mà không đọc cả bảng. `EXPLAIN` cho biết PostgreSQL thật sự làm gì.
+- **Cơ chế hoạt động:** gom ID của trang rồi hỏi một lần. Index có điều kiện `WHERE visible` chỉ chứa dòng công khai. `EXPLAIN (ANALYZE, BUFFERS)` chạy thật và đo.
+- **Tại sao CUN cần nó:** trang 24 sản phẩm mà hỏi tên shop từng cái là 25 câu. Mở 60 sản phẩm là 61 câu.
+- **Ví dụ thực tế:** thiết kế cho danh sách công khai đúng 3 câu, và có test đếm với 1 và 60 sản phẩm.
+- **Trade-off:** mỗi index làm ghi chậm hơn và tốn chỗ, nên chỉ thêm index khi có plan đo được.
+- **Câu hỏi phỏng vấn:** "Thấy Seq Scan là phải thêm index?" **Đáp án:** "Không hẳn. Bảng nhỏ hoặc lấy phần lớn các dòng thì đọc cả bảng nhanh hơn. Phải đo với dữ liệu đủ lớn."
+
+### 36.17 Tách nhiệm vụ và lịch sử quyết định
+
+- **Khái niệm:** người được lợi không tự duyệt cho mình. Mỗi quyết định để lại dấu vết không ai sửa được qua ứng dụng.
+- **Cơ chế hoạt động:** server so chủ shop với tài khoản trong phiên, ngay trong transaction. Trùng thì trả 409 `OWN_SHOP`. Lịch sử và audit chỉ có quyền INSERT.
+- **Tại sao CUN cần nó:** admin cũng có thể mở shop. Không có luật này thì một người vừa bán vừa duyệt hàng của mình.
+- **Ví dụ thực tế:** lý do từ chối nằm ở lịch sử vì người bán cần đọc. Audit log chỉ giữ ID và số bản, vì chữ tự do có thể chứa tên hay số điện thoại mà audit thì không xoá được.
+- **Trade-off:** hệ thống chỉ có một admin thì người đó không mở shop được. Hai người thông đồng thì luật này không ngăn.
+- **Câu hỏi phỏng vấn:** "Sao không ẩn nút Duyệt ở giao diện là đủ?" **Đáp án:** "Ẩn nút chỉ giúp người dùng đỡ nhầm. Ai cũng có thể gửi request trực tiếp, nên server phải từ chối."
+
+### 36.18 Thay một quyết định đã duyệt
+
+- **Khái niệm:** tài liệu thiết kế cần cho thấy luật hiện tại **và** luật cũ đã bị thay vì sao.
+- **Cơ chế hoạt động:** sửa luật ở tài liệu sở hữu nó, ghi ngày, người duyệt và lý do, giữ lại bản cũ dưới nhãn lịch sử.
+- **Tại sao CUN cần nó:** M2 yêu cầu đổi session ID khi lên SELLER. Khi thiết kế M3 mới thấy ID mới rơi vào tay ai hỏi trước, nên mục tiêu giữ nguyên còn cách làm thay đổi.
+- **Ví dụ thực tế:** [M3_DECISIONS.md](M3_DECISIONS.md) có cột "Old design" và "New design" cho từng quyết định.
+- **Trade-off:** tài liệu dài hơn, đổi lại người mới không đề xuất lại phương án đã bị loại.
+- **Câu hỏi phỏng vấn:** "Kể một lần bạn đổi thiết kế." **Đáp án:** "So sánh giờ đăng nhập với giờ cấp quyền. Em bỏ nó vì hai đồng hồ và giờ ghi trước commit không chứng minh được thứ tự, rồi thay bằng ID của lần cấp quyền."
+
+### 36.19 Nâng khoá và deadlock
+
+- **Khái niệm:** transaction giữ khoá nhẹ trên một dòng rồi xin khoá mạnh hơn trên chính dòng đó.
+- **Cơ chế hoạt động:** `FOR SHARE` cho nhiều người giữ cùng lúc. Hai người cùng giữ rồi cùng xin `FOR NO KEY UPDATE` thì mỗi người chờ người kia nhả. PostgreSQL huỷ một bên với lỗi `40P01`.
+- **Tại sao CUN cần nó:** duyệt shop phải khoá chủ shop để cấp quyền SELLER. Bản đầu khoá `FOR SHARE`, khoá shop, rồi mới nâng. Hai admin cùng duyệt một shop là kẹt.
+- **Ví dụ thực tế:** nay transaction nào sẽ đổi quyền thì khoá chủ shop `FOR NO KEY UPDATE` ngay từ đầu. Admin thứ hai chờ ở đó mà không giữ thứ gì admin thứ nhất cần.
+- **Dễ nhầm:** "mọi transaction khoá cùng thứ tự" chưa đủ. Nâng khoá là quay lại một dòng đã đi qua, tức là phá thứ tự.
+- **Trade-off:** khoá mạnh sớm thì chủ shop phải chờ lâu hơn nếu đang lưu việc khác. Với một transaction ngắn, chấp nhận được.
+- **Câu hỏi phỏng vấn:** "Làm sao tránh deadlock?" **Đáp án:** "Khoá theo một thứ tự chung, mỗi dòng một lần, ở mức mạnh nhất sẽ cần. Rồi thử bằng transaction song song thật."
+
+### 36.20 Đếm rồi mới thêm
+
+- **Khái niệm:** kiểm tra giới hạn bằng `count`, còn chỗ thì `insert`. Đây là lỗi check-then-act nếu không có khoá độc quyền.
+- **Cơ chế hoạt động:** shop có 499 sản phẩm. Hai request cùng đếm được 499, cùng thêm, thành 501. `FOR SHARE` không giúp gì vì cả hai cùng giữ được.
+- **Tại sao CUN cần nó:** mọi giới hạn ở M3 đều có dạng này: sản phẩm, danh mục, đặc điểm, ảnh.
+- **Ví dụ thực tế:** tạo sản phẩm khoá dòng shop `FOR NO KEY UPDATE`, **sau đó** mới đếm bằng một câu lệnh riêng. Ở READ COMMITTED, câu đó thấy cả sản phẩm mà người trước vừa commit.
+- **Trade-off:** một shop chỉ tạo được từng sản phẩm một. Cột đếm sẵn nhanh hơn nhưng có thể lệch với thực tế.
+- **Câu hỏi phỏng vấn:** "Unique key có thay được khoá không?" **Đáp án:** "Có khi giới hạn là 1, như một tài khoản một shop. Giới hạn 500 thì không có khoá duy nhất nào diễn đạt được."
+
+### 36.21 Giới hạn từng trường và giới hạn cả request
+
+- **Khái niệm:** mọi trường đều hợp lệ nhưng cả request vẫn quá lớn.
+- **Cơ chế hoạt động:** giới hạn trường đếm **ký tự**, giới hạn request đếm **byte**. Chữ "ế" là 3 byte, emoji là 4, viết dạng `\ud83d\ude00` là 12.
+- **Tại sao CUN cần nó:** lưu một lần cả 30 đặc điểm × 100 giá trị cần tới 774.073 byte, trong khi giới hạn là 65.536.
+- **Ví dụ thực tế:** API tách thành từng đặc điểm và từng nhóm 50 giá trị. Mỗi request vẫn là một transaction và gửi `version`. Mục không được gửi thì giữ nguyên, nên quên một mục không làm mất nó.
+- **Trade-off:** nhiều request hơn, và request sau có thể lỗi khi request trước đã lưu. Nâng giới hạn cho cả hệ thống thì dễ hơn, nhưng mở thêm chỗ cho request lớn ở mọi địa chỉ.
+- **Câu hỏi phỏng vấn:** "Nên tính kích thước khi nào?" **Đáp án:** "Ngay khi đặt giới hạn cho từng trường: nhân tất cả lên, với ký tự tốn byte nhất."
