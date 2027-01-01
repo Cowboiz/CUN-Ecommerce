@@ -53,6 +53,10 @@ own filter chain, so production stays closed. Rules for new tests of errors:
 - Put a known secret into the request and into the exception, then prove that neither response nor log contains it.
 - Use a real server for errors outside controllers. `MockMvc` has no container and never reaches `/error`.
 - Logging is set up once per process: a test of the log format needs its own ([SeparateProcess](../backend/src/test/java/com/cun/fixture/SeparateProcess.java)).
+- The chain of these endpoints writes the security headers first (`setShouldWriteHeadersEagerly`), the chain of production when the request returns. With a
+  `StreamingResponseBody` two threads otherwise change the headers of one response: headers were lost, and at times the connection broke. This is open in Spring
+  Security 7.2.1 ([issue 15510](https://github.com/spring-projects/spring-security/issues/15510)). Production streams nothing today. **Before its first streaming endpoint, decide
+  this for the chain of production too**, with the owner.
 
 ### Module boundaries
 
