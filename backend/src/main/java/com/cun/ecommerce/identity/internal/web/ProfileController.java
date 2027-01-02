@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.identity.internal.application.AccountDetails;
 import com.cun.ecommerce.identity.internal.application.ProfileService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -87,11 +88,11 @@ class ProfileController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void changePassword(
             @Valid @RequestBody PasswordChangeRequest passwords,
+            @Parameter(hidden = true) CurrentUser user,
             HttpServletRequest request,
             HttpServletResponse response)
             throws IOException {
-        int version =
-                profile.changePassword(session.login(request), passwords.currentPassword(), passwords.newPassword());
+        int version = profile.changePassword(user, passwords.currentPassword(), passwords.newPassword());
         // The annotation sets it only after this method, and renew() sends the answer.
         response.setStatus(HttpStatus.NO_CONTENT.value());
         session.renew(version, request, response);

@@ -1,9 +1,9 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.common.LoggableException;
 import com.cun.ecommerce.common.RequestIdFilter;
 import com.cun.ecommerce.identity.internal.application.AccountDetails;
-import com.cun.ecommerce.identity.internal.application.ActiveLogin;
 import com.cun.ecommerce.identity.internal.application.IdentityProperties;
 import com.cun.ecommerce.identity.internal.application.LoginService;
 import com.cun.ecommerce.identity.internal.application.LoginService.Login;
@@ -29,7 +29,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.TransactionException;
 
 /**
- * Between the session and Spring Security. The session holds only four plain values, never an account, a role or an object
+ * Between the session and Spring Security. The session holds only five plain values, never an account, a role or an object
  * of Spring Security: those would be old copies, and a new release might not be able to read them. Who is logged in is asked
  * from the database in every request that needs to know, and only then.
  */
@@ -40,6 +40,13 @@ class AccountSession implements SecurityContextRepository {
     static final String SECURITY_VERSION = "securityVersion";
     /** Milliseconds since 1970. */
     static final String LOGIN_TIME = "loginTime";
+    /** The grant of the role SELLER that the login saw, as text. */
+    static final String SELLER_GRANT = "sellerGrant";
+    /**
+     * For everybody else. Always stored, because the application may add a missing value to a session in the database, but not
+     * change one.
+     */
+    static final String NO_GRANT = "none";
 
     private static final Logger log = LoggerFactory.getLogger(AccountSession.class);
 
@@ -62,13 +69,16 @@ class AccountSession implements SecurityContextRepository {
      */
     void start(Login login, HttpServletRequest request, HttpServletResponse response) {
         end(request, response);
-        create(login.account().id(), login.securityVersion(), Instant.now().toEpochMilli(), request);
+        create(login.user(), Instant.now().toEpochMilli(), request);
         RequestIdFilter.logAccount(login.account().id());
     }
 
     /**
      * After a password change: a new session for the same login, which therefore still ends 12 hours after it. The password is
      * changed already, so a failure here is no error for the client: it loses its cookies and logs in again.
+     *
+     * <p>Takes the grant of the old session too, also if there was none. This is no new login, so a shop that was approved
+     * meanwhile gives nothing here: nobody has proven who sits at this browser since.
      *
      * <p>Sends the answer. Otherwise the session would be stored after the controller, where nobody can catch a failure, and
      * the client would get an error for a change that has happened.
@@ -78,12 +88,12 @@ class AccountSession implements SecurityContextRepository {
      */
     void renew(int securityVersion, HttpServletRequest request, HttpServletResponse response) throws IOException {
         var old = request.getSession(false);
-        var login = loginOf(old);
+        var before = userOf(old);
         var loginTime = (Long) old.getAttribute(LOGIN_TIME);
         csrfTokens.saveToken(null, request, response);
         try {
             old.invalidate();
-            create(login.accountId(), securityVersion, loginTime, request);
+            create(new CurrentUser(before.accountId(), securityVersion, before.sellerGrant()), loginTime, request);
             response.flushBuffer();
         } catch (DataAccessException | TransactionException error) {
             log.warn("No new session after a password change", LoggableException.of(error));
@@ -103,22 +113,37 @@ class AccountSession implements SecurityContextRepository {
         }
     }
 
-    private void create(UUID accountId, int securityVersion, long loginTime, HttpServletRequest request) {
+    /** The only place that stores who is logged in. An open session never gains a right, so it must be a new one. */
+    private void create(CurrentUser user, long loginTime, HttpServletRequest request) {
         var session = request.getSession();
-        session.setAttribute(ACCOUNT_ID, accountId.toString());
-        session.setAttribute(SECURITY_VERSION, securityVersion);
+        if (!session.isNew()) {
+            throw new IllegalStateException("The old session has not been ended");
+        }
+        session.setAttribute(ACCOUNT_ID, user.accountId().toString());
+        session.setAttribute(SECURITY_VERSION, user.securityVersion());
+        var grant = user.sellerGrant();
+        session.setAttribute(SELLER_GRANT, grant == null ? NO_GRANT : grant.toString());
         session.setAttribute(LOGIN_TIME, loginTime);
         csrfTokens.start(session, request);
     }
 
-    /** Only for an endpoint that needs a login, so the values have been checked at the start of this request. */
-    ActiveLogin login(HttpServletRequest request) {
-        return loginOf(request.getSession(false));
+    private static CurrentUser userOf(HttpSession session) {
+        return new CurrentUser(
+                UUID.fromString((String) session.getAttribute(ACCOUNT_ID)),
+                (Integer) session.getAttribute(SECURITY_VERSION),
+                grantOf(session));
     }
 
-    private static ActiveLogin loginOf(HttpSession session) {
-        return new ActiveLogin(UUID.fromString((String) session.getAttribute(ACCOUNT_ID)), (Integer)
-                session.getAttribute(SECURITY_VERSION));
+    /** Null is a customer: no grant, a session of M2, or something that nobody should have written. Never repaired here. */
+    private static UUID grantOf(HttpSession session) {
+        if (session.getAttribute(SELLER_GRANT) instanceof String grant && !grant.equals(NO_GRANT)) {
+            try {
+                return UUID.fromString(grant);
+            } catch (IllegalArgumentException error) {
+                return null;
+            }
+        }
+        return null;
     }
 
     /** The CSRF token ends too. The next GET /auth/me gives a new one. */
@@ -156,20 +181,23 @@ class AccountSession implements SecurityContextRepository {
         var roles = account.get().roles().stream()
                 .map(role -> "ROLE_" + role.name())
                 .toArray(String[]::new);
-        context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
-                account.get(), null, AuthorityUtils.createAuthorityList(roles)));
+        var login = UsernamePasswordAuthenticationToken.authenticated(
+                account.get(), null, AuthorityUtils.createAuthorityList(roles));
+        // For CurrentUserParameter.
+        login.setDetails(userOf(session));
+        context.setAuthentication(login);
         return context;
     }
 
     private Optional<AccountDetails> accountOf(HttpSession session) {
-        if (session.getAttribute(ACCOUNT_ID) instanceof String id
-                && session.getAttribute(SECURITY_VERSION) instanceof Integer version
+        if (session.getAttribute(ACCOUNT_ID) instanceof String
+                && session.getAttribute(SECURITY_VERSION) instanceof Integer
                 && session.getAttribute(LOGIN_TIME) instanceof Long loginTime
                 // From a release without it: no change could ever be allowed.
                 && session.getAttribute(CsrfTokens.ATTRIBUTE) instanceof String
                 // Requests extend the idle time, but never this.
                 && Instant.now().isBefore(Instant.ofEpochMilli(loginTime).plus(maxAge))) {
-            return logins.accountOfSession(UUID.fromString(id), version);
+            return logins.accountOfSession(userOf(session));
         }
         return Optional.empty();
     }

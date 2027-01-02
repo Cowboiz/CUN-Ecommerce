@@ -1,6 +1,6 @@
 # M3 Plan: Sellers and Catalog
 
-Status: design **Accepted** by the owner on 2027-01-01 (E1 to E17, [section 1](#1-decisions-for-the-owner)), corrected after the independent review (M3-00.2). Still open: the detailed design of each screen. Accepted means approved. **Nothing here is implemented or verified, and no SQL below was run.**
+Status: design **Accepted** by the owner on 2027-01-01 (E1 to E17, [section 1](#1-decisions-for-the-owner)), corrected after the independent review (M3-00.2). Still open: the detailed design of each screen. Accepted means approved, not built. **Only [section 6](#what-exists-since-m3-01) and the limit L23 have code (M3-01), [tested](#results-of-m3-01) without a shop.** All other SQL below has not run.
 Screens: [design/M3_SCREENS.md](design/M3_SCREENS.md).
 
 | State | What |
@@ -58,7 +58,7 @@ Compared: requirements, architecture, database, API, moderation, security, tests
 | X12 | "Remove an option" is allowed as a material change, but existing variants then point to nothing and could become equal | PRODUCT_MODERATION section 2 | E8 |
 | X13 | "Delete only cart lines and addresses", but images can be removed and drafts rebuilt | DATABASE_DESIGN section 1 | Exception: rows of images, and options and variants before the first approval |
 | X14 | WebP is accepted, and uploads are decoded and encoded again. Java cannot read WebP without a new library | REQUIREMENTS_TRACEABILITY FR-CAT-04, SECURITY section 3 | E9 |
-| X15 | nginx limits JSON bodies by exact address. M3 adds about 25 of them; a forgotten one gets 1 MiB and an answer in a wrong format | API_CONTRACT "Request body", `nginx.conf` | 64 KiB for all of `/api`; only the upload gets its own rule |
+| X15 | nginx limits JSON bodies by exact address. M3 adds about 25 of them; a forgotten one gets 1 MiB and an answer in a wrong format. **Solved in M3-01** | API_CONTRACT "Request body", `nginx.conf` | 64 KiB for all of `/api`; only the upload gets its own rule |
 | X16 | The client gives up after 10 seconds and holds a lock for all tabs during a change. A large upload on a slow line would fail and block the logout | ARCHITECTURE section 6 | Shrink before sending; own time limit; see [section 11](#11-images) |
 | X17 | "Apply for a shop" is for customers only in SECURITY, for any login in API_CONTRACT | SECURITY section 2, API_CONTRACT M3 | Role CUSTOMER, which every account gets at registration |
 | X18 | Missing endpoints: detail of a shop for the admin, decisions about a name. `POST .../variants` duplicates the `PUT` of the product | API_CONTRACT M3 | [Section 13](#13-api) |
@@ -371,7 +371,74 @@ Accepted too: after suspending and reinstating a shop, a valid seller session wo
 - **T keeps customer rights** with a stolen ID until logout, 30 minutes without use, or 12 hours, as today. If T has the ID of the browser in which the owner logs in again, it ends then.
 - **Accepted remaining risk (R-22): a session stolen after the seller login has seller rights** until logout, 30 minutes without use, 12 hours, or a change of the password, also after a suspension and reinstatement. Protection is that of M2: HttpOnly, Secure, SameSite, Content Security Policy, short life.
 - Somebody who knows the password is not stopped.
-- **Not proven yet:** everything above is design. SE-01 to SE-11 must show it with real PostgreSQL.
+- **Proven in M3-01** with real PostgreSQL, but with a test in the place of the shop: [results](#results-of-m3-01).
+
+### What exists since M3-01
+
+| Part | Place |
+|---|---|
+| `user_role.grant_id` | [V9](../backend/src/main/resources/db/migration/V9__identify_role_grants.sql) |
+| Which roles a session has: one method for `/auth/me` and the access rules | `AccountDetails.of` |
+| Grant of the login: part of the query that loads the account | `UserAccount.sellerGrant`, `LoginService.login` |
+| Session with five values, written by one method that refuses an open session | `AccountSession.create` |
+| `CurrentUser` as a parameter of any controller that needs a login | `common`, `CurrentUserParameter` |
+| Checks and locks for other modules | [IdentityApi](../backend/src/main/java/com/cun/ecommerce/identity/IdentityApi.java), `AccountRights` |
+
+No production code calls `IdentityApi` yet: the first will be M3-02. Tests stand for the approval of a shop. **Left for M3-03:** everything with a shop (suspended, reinstated, 409 `OWN_SHOP`, `SHOP_SUSPENDED`). **Left for M3-05:** SE-02 in a real browser with two tabs.
+
+Details that this plan did not name:
+
+- **`grantSeller` proves its condition.** `lockForGrant` leaves a note in the transaction of Spring, which ends with it. Without that note for the same account, `grantSeller` throws. So a caller that forgets the lock fails in its first test, not in a rare race.
+- **`lockForGrant` with one account for both roles throws.** The module `seller` compares first and answers 409 `OWN_SHOP`; nothing is locked.
+- **Refusals are exceptions of Spring Security**, so 401 and 403 look the same as from the access rules, whichever module the controller belongs to.
+- **Writing a second SELLER role fails at the primary key.** That two admins get one 200 and one 409 is decided by the state of the shop (M3-03).
+- `cun_app` may still name a `grant_id` in an INSERT, because V2 granted INSERT on the table. The application never does, and no request contains one.
+- **A caught refusal still ends the transaction.** An exception of `IdentityApi` marks it for rollback, so a caller cannot ignore it and commit.
+
+### Results of M3-01
+
+On 2027-01-01, on the machine of the owner, with PostgreSQL 18.7.
+
+| ID | Proven | Open |
+|---|---|---|
+| SE-01, SE-10 | Session from before the approval, of M2 and of M3, 50 requests at once during it: always a customer, no value added. `cun_app`: UPDATE and DELETE refused; INSERT refused in a new session, **accepted** in one of M2 | — |
+| SE-02 | New ID, new CSRF token, seller; the copied old session gets 401 | Two tabs in a browser: M3-05 |
+| SE-03 | Table or column cannot be read: 500, never a guess | — |
+| SE-04 | Reset and password change against a check, in both orders; role removed while the check waits | Real actions of a seller: M3-03 on |
+| SE-05 | Approval before, during and after the query of the login; undone approval leaves nothing | — |
+| SE-06 | Same role granted again: the old session stays a customer | — |
+| SE-07 | Password change, reset and logout | Suspended and reinstated shop: M3-03 |
+| SE-08 | Grant in no answer, OpenAPI document, log line or `toString()` | — |
+| SE-09 | One method writes the grant and refuses an open session; password change before, during and after an approval | — |
+| SE-11 | Modes and order read from a second connection; two admins for one owner and for each other; no `40P01`. A strengthened lock does give `40P01` | 409 for the second admin: M3-03 |
+| MO-01 | `catalog` may use `IdentityApi`, not `identity.internal` | — |
+
+**Deliberate faults:** 15 of 15 found, each alone on a copy ([list](TESTING_STRATEGY.md#break-it-on-purpose)).
+
+**Rollback, with both JARs on one database:** V9 changed no account, session, role or version. The JAR of M2 then ran on V9: health, login, name, address, password change, registration, and the INSERT of the first admin as `cun_app`. The limit is real: after SELLER was granted, an open **customer** session was a seller under the JAR of M2, and a customer again under the new one. So the **database** is compatible, the **rights are not**: [steps for going back](DEVELOPMENT_WORKFLOW.md#back-to-a-version-before-m3-01).
+
+### Left for later tasks
+
+Required by the owner after the review of M3-01. None of it is proven yet.
+
+**M3-03, decisions about shops**
+
+- Approving the shop and granting SELLER happen in one transaction. Role, shop, history and audit entry are committed together or not at all.
+- Two admins approve one shop: one succeeds, the other gets 409.
+- No deadlock because a lock is made stronger later.
+- The approval does **not** call `requireAdmin` before `lockForGrant`. That would lock the admin first, whatever the order of the IDs, and two admins who approve each other could wait in a circle. `lockForGrant` checks the admin itself.
+- Nothing is granted if the admin has lost the role or the owner is not ACTIVE.
+- Nobody approves their own shop.
+- Suspending and reinstating follow E4: no open session gains a right by it.
+
+**M3-05, in a real browser**
+
+- A session from before the approval stays a customer.
+- The login afterwards gives a new session ID and a new CSRF token.
+- Two tabs never send an action with the wrong session or account.
+- No private data of one session appears in another.
+
+**M3-11:** the [checks before images are delivered](#before-images-are-delivered).
 
 ### Public API of `identity` (E5)
 
@@ -986,6 +1053,17 @@ New complete order. Every transaction takes what it needs in this order, never b
 | More than 5 MiB | 413 `CONTENT_TOO_LARGE` |
 | No free place | 429 `RATE_LIMITED` with `Retry-After` |
 
+### Before images are delivered
+
+Required by the owner on 2027-01-01, in M3-11 and before `GET /media/{imageId}` is built:
+
+- Choose how the file is returned, and compare `ResponseEntity<Resource>` with `StreamingResponseBody` if that fits.
+- Find out when the security headers are written. Spring Security writes them at the end of a request or when the answer starts, and an asynchronous answer can start in another thread ([issue 15510](https://github.com/spring-projects/spring-security/issues/15510)). Repeat the fault that `ExceptionLogTests` had.
+- Check that the answer is complete, and its security headers, authorization, visibility and cache.
+- A change of the production security chain needs the approval of the owner first.
+
+Pull request 33 writes the headers early **in the chain of the test only**. Production is not protected by it. It has no such endpoint today.
+
 ### Limits and memory
 
 | Place | Limit |
@@ -1199,7 +1277,7 @@ New codes: `SHOP_EXISTS`, `SHOP_SUSPENDED` (403), `OWNER_LOCKED`, `OWN_SHOP`, `C
 | L22 | `GET /products` | 10 a second for each address, burst 20 | nginx | Setting | Accepted |
 | L23 | JSON body | 64 KiB, for all of `/api` | nginx and backend | Setting | Accepted (M2-02, E15) |
 | L24 | Lists for sellers and admins: page size | 20, at most 100 | Request | Code | Accepted ([contract](API_CONTRACT.md#lists)) |
-| L25 | Values of an attribute in one request | 50 | Request | Code | Designed in M3-00.2, for the final review |
+| L25 | Values of an attribute in one request | 50 | Request | Code | Accepted (owner, 2027-01-01) |
 
 ### Largest JSON bodies
 
@@ -1289,11 +1367,11 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 
 | Task | Goal and scope | Main places | Depends on | Accepted when | Effort, risk |
 |---|---|---|---|---|---|
-| M3-01 | Public API of `identity`: current user, check in the transaction, grant ID, seller rights only from a new login. Lock order. nginx limit for all JSON | `identity`, `common`, `config`, nginx, V9 | E4, E5 | SE-01 to SE-11 without shops, MO-01; lock order and deadlocks on real PostgreSQL; all tests of M2 unchanged and green | M, **high** |
+| M3-01 | Public API of `identity`: current user, check in the transaction, grant ID, seller rights only from a new login. Lock order. nginx limit for all JSON | `identity`, `common`, `config`, nginx, V9 | E4, E5 | SE-01 to SE-11 without shops, MO-01; lock order and deadlocks on real PostgreSQL; all tests of M2 green; only those change that stated the replaced rules (four values, SELLER at the next request) | M, **high** |
 | M3-02 | Table `shop`, application, own shop | `seller`, V10 | M3-01, E1, E2, E6 | SH-01, DB-01 | M, medium |
-| M3-03 | Four decisions, role, history, audit, event, guard for suspended shops | `seller`, `audit` | M3-02, E12 | SH-02 to SH-05, SH-08, AU-01 | M, **high** |
+| M3-03 | Four decisions, role, history, audit, event, guard for suspended shops | `seller`, `audit` | M3-02, E12 | SH-02 to SH-05, SH-08, AU-01; [conditions](#left-for-later-tasks) | M, **high** |
 | M3-04 | Profile, review of names, public shop | `seller` | M3-03, E7 | SH-04, SH-06, SH-07 | M, medium |
-| M3-05 | SF-17 with password, Seller Center frame, SC-02, SC-10 | `features/seller`, `app` | M3-04, E17 | SE-02, UI-01, UI-02 | M, medium |
+| M3-05 | SF-17 with password, Seller Center frame, SC-02, SC-10 | `features/seller`, `app` | M3-04, E17 | SE-02, UI-01, UI-02; [conditions](#left-for-later-tasks) | M, medium |
 | M3-06 | Admin frame, AD-02 | `features/admin` | M3-05 | UI-01; conflict shown | M, low |
 
 **Slice B: product and moderation**
@@ -1304,7 +1382,7 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 | M3-08 | AD-04 | `features/admin` | M3-06, M3-07 | UI-01 | M, low |
 | M3-09 | Product, options, variants, classification, versions | `catalog`, V12 | M3-07, E8, E11 | PR-01 to PR-05, LI-02 to LI-04; generated column, constraints and keys proven with real SQL | **L, high** |
 | M3-10 | Moderation, decisions, history, `shop_active` | `catalog` | M3-09, E13 | MS-01 to MS-10 without images, public pages, cart and checkout; PR-06, PR-07 | **L, high** |
-| M3-11 | Upload, storage, delivery, cleaning, volume | `catalog`, V13, infrastructure | M3-10, E9 | IM-01 to IM-04, LI-03; memory measured in the container with 1 GB | **L, high** |
+| M3-11 | Upload, storage, delivery, cleaning, volume | `catalog`, V13, infrastructure | M3-10, E9 | IM-01 to IM-04, LI-03; memory measured in the container with 1 GB; [checks before delivery](#before-images-are-delivered) | **L, high** |
 | M3-12 | SC-03, SC-04 | `features/seller` | M3-05, M3-11 | UI-01, UI-02, IM-05 | **L**, medium |
 | M3-13 | AD-03 | `features/admin` | M3-08, M3-11 | UI-01; conflict shown | M, medium |
 

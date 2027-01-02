@@ -215,7 +215,10 @@ class OpenApiDocumentTests {
         assertThat(schemas.at("/User/properties").propertyNames())
                 .containsExactlyInAnyOrder("id", "email", "displayName", "roles");
         assertThat(document.toString())
-                .doesNotContainIgnoringCase("hash", "$2a$", "securityVersion", "security_version");
+                .doesNotContainIgnoringCase(
+                        "hash", "$2a$", "securityVersion", "security_version", "grant", "accountId");
+        // The type for controllers, as a schema or as a parameter. The operation currentUser is another thing.
+        assertThat(schemas.has("CurrentUser")).isFalse();
     }
 
     @Test

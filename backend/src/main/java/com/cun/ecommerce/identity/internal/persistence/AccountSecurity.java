@@ -1,15 +1,19 @@
 package com.cun.ecommerce.identity.internal.persistence;
 
+import com.cun.ecommerce.common.Role;
 import com.cun.ecommerce.identity.internal.domain.AccountStatus;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Changes of an account that end its sessions (rules V1 and V2 in docs/M2_PLAN.md). Only inside a transaction that has locked
+ * Locks of an account, and its changes that end sessions or give a role (rules V1 and V2 in docs/M2_PLAN.md). Only inside a transaction that has locked
  * the account first, otherwise the checks before the change prove nothing.
  */
 @Repository
@@ -32,7 +36,19 @@ public class AccountSecurity {
      * such as a new link, does not have to wait.
      */
     public Optional<Locked> lock(UUID accountId) {
-        return sql.sql("SELECT status, security_version FROM user_account WHERE id = :id FOR NO KEY UPDATE")
+        return lock(accountId, "FOR NO KEY UPDATE");
+    }
+
+    /**
+     * For an operation that depends on the account but does not change it: several may run together, and every change waits for
+     * them. Never {@link #lock} the same account afterwards.
+     */
+    public Optional<Locked> lockShared(UUID accountId) {
+        return lock(accountId, "FOR SHARE");
+    }
+
+    private Optional<Locked> lock(UUID accountId, String mode) {
+        return sql.sql("SELECT status, security_version FROM user_account WHERE id = :id " + mode)
                 .param("id", accountId)
                 .query((row, number) ->
                         new Locked(AccountStatus.valueOf(row.getString("status")), row.getInt("security_version")))
@@ -58,6 +74,32 @@ public class AccountSecurity {
                 .param("id", accountId)
                 .query(Integer.class)
                 .single();
+    }
+
+    /** The identity of this granted role, or empty if the account does not have it. */
+    public Optional<UUID> grantOf(UUID accountId, Role role) {
+        return sql.sql("SELECT grant_id FROM user_role WHERE user_id = :id AND role = :role")
+                .param("id", accountId)
+                .param("role", role.name())
+                .query(UUID.class)
+                .optional();
+    }
+
+    /** No new security version: nobody is logged out for opening a shop. PostgreSQL makes the grant. */
+    public void addSellerRole(UUID accountId) {
+        sql.sql("INSERT INTO user_role (user_id, role) VALUES (:id, 'SELLER')")
+                .param("id", accountId)
+                .update();
+    }
+
+    public Map<UUID, String> displayNames(Set<UUID> accountIds) {
+        return sql
+                .sql("SELECT id, display_name FROM user_account WHERE id IN (:ids)")
+                .param("ids", accountIds)
+                .query((row, number) -> Map.entry(row.getObject("id", UUID.class), row.getString("display_name")))
+                .list()
+                .stream()
+                .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     public void addAdminRole(UUID accountId) {

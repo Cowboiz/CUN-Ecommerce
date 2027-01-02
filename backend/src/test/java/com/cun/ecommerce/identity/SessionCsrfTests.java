@@ -2,7 +2,6 @@ package com.cun.ecommerce.identity;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 
 import com.cun.ecommerce.CunApplication;
@@ -369,7 +368,7 @@ class SessionCsrfTests extends LoginTestBase {
                 })
                 .doCallRealMethod()
                 .when(logins)
-                .accountOfSession(any(), anyInt());
+                .accountOfSession(any());
         var late = CompletableFuture.supplyAsync(request);
         assertThat(running.await(20, TimeUnit.SECONDS)).isTrue();
 

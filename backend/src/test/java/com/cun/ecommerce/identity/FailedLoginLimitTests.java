@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verify;
 
 import com.cun.ecommerce.CunApplication;
 import com.cun.ecommerce.identity.internal.application.InvalidCredentialsException;
-import com.cun.ecommerce.identity.internal.application.LoginService;
 import com.cun.ecommerce.identity.internal.application.RateLimitedException;
 import com.cun.ecommerce.identity.internal.persistence.AttemptCounter.Reservation;
 import com.cun.fixture.Browser;
@@ -324,7 +323,7 @@ class FailedLoginLimitTests extends LoginTestBase {
 
     private void assertSuccess(String address) {
         assertThat(logins.login(EMAIL, PASSWORD, address))
-                .extracting(LoginService.Login::securityVersion)
+                .extracting(login -> login.user().securityVersion())
                 .isEqualTo(0);
     }
 

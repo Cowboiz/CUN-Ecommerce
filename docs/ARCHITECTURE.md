@@ -110,7 +110,7 @@ or a database.
 | | Modules |
 |---|---|
 | Designed (table above) | 11: 9 business, `common`, `config` |
-| Exist in code | 4: `common`, `config`, since M2-01 `identity`, which has only `internal` types and no public API yet, and since M2-04 `audit` with [AuditApi](../backend/src/main/java/com/cun/ecommerce/audit/AuditApi.java). Four dependencies: `config`, `identity` and `audit` → `common`, and since M2-05 `identity` → `audit`, the first call between two business modules |
+| Exist in code | 4: `common`, `config`, since M2-01 `identity` with [IdentityApi](../backend/src/main/java/com/cun/ecommerce/identity/IdentityApi.java) since M3-01, and since M2-04 `audit` with [AuditApi](../backend/src/main/java/com/cun/ecommerce/audit/AuditApi.java). Four dependencies: `config`, `identity` and `audit` → `common`, and since M2-05 `identity` → `audit`, the first call between two business modules |
 | Rules proven in production code | Those 4, with the one call from `identity` to `AuditApi`. Small examples in the test sources prove that violations are found |
 
 | Refused | Found by |

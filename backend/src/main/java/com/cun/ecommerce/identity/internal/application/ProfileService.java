@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.application;
 
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.identity.internal.domain.UserAccount;
 import com.cun.ecommerce.identity.internal.persistence.UserAccountRepository;
 import org.slf4j.Logger;
@@ -44,7 +45,7 @@ public class ProfileService {
      *
      * @return the security version of exactly this change. Only a session with this number may continue.
      */
-    public int changePassword(ActiveLogin login, String currentPassword, String newPassword) {
+    public int changePassword(CurrentUser login, String currentPassword, String newPassword) {
         // Hash and version come from one query, so they belong together.
         var account = accounts.findById(login.accountId())
                 .filter(it -> it.getSecurityVersion() == login.securityVersion())
@@ -53,7 +54,7 @@ public class ProfileService {
         policy.problemOf(newPassword, account.getEmail()).ifPresent(reason -> {
             throw new UnacceptablePasswordException(reason);
         });
-        var attempt = limit.reserve(AccountDetails.of(account));
+        var attempt = limit.reserve(account.getEmail());
         if (!passwords.matches(currentPassword, account.getPasswordHash())) {
             logWrongPassword(account);
             throw new CurrentPasswordWrongException();

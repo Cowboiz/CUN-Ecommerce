@@ -15,6 +15,7 @@ import java.util.EnumSet;
 import java.util.Set;
 import java.util.UUID;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.Immutable;
 import org.hibernate.annotations.SourceType;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -65,6 +66,13 @@ public class UserAccount {
     @Column(name = "role", nullable = false)
     private Set<Role> roles = EnumSet.noneOf(Role.class);
 
+    /**
+     * The identity of the granted role SELLER, or null without that role. Part of the query that loads the account, so it always
+     * belongs to the same moment as the roles. Hibernate never writes it: PostgreSQL makes it.
+     */
+    @Formula("(SELECT r.grant_id FROM user_role r WHERE r.user_id = id AND r.role = 'SELLER')")
+    private UUID sellerGrant;
+
     /** Both times come from the clock of the database, also when several backends run. */
     @CreationTimestamp(source = SourceType.DB)
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -111,6 +119,11 @@ public class UserAccount {
 
     public Set<Role> getRoles() {
         return Set.copyOf(roles);
+    }
+
+    /** A secret of the server: never in an answer or a log. */
+    public UUID getSellerGrant() {
+        return sellerGrant;
     }
 
     public Instant getCreatedAt() {

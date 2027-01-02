@@ -3,7 +3,9 @@ package com.cun.ecommerce.config;
 import com.cun.ecommerce.audit.AuditActor;
 import com.cun.ecommerce.audit.AuditApi;
 import com.cun.ecommerce.audit.AuditEvent;
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.config.EndpointRule.Access;
+import com.cun.ecommerce.identity.IdentityApi;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -42,6 +44,7 @@ public class RoleEndpoints {
             new EndpointRule(HttpMethod.GET, PATH + "/seller", Access.SELLER),
             new EndpointRule(HttpMethod.GET, PATH + "/admin", Access.ADMIN),
             new EndpointRule(HttpMethod.POST, PATH + "/admin/name", Access.ADMIN),
+            new EndpointRule(HttpMethod.POST, PATH + "/seller/work", Access.SELLER),
             // The general one first, on purpose.
             new EndpointRule(HttpMethod.GET, PATH + "/shops/{id}", Access.PUBLIC),
             new EndpointRule(HttpMethod.GET, PATH + "/shops/mine", Access.SELLER));
@@ -65,8 +68,10 @@ public class RoleEndpoints {
 
         private final JdbcClient sql;
         private final AuditApi audit;
+        private final IdentityApi identity;
 
-        Endpoints(JdbcClient sql, AuditApi audit) {
+        Endpoints(JdbcClient sql, AuditApi audit, IdentityApi identity) {
+            this.identity = identity;
             this.sql = sql;
             this.audit = audit;
         }
@@ -93,6 +98,14 @@ public class RoleEndpoints {
         @GetMapping(PATH + "/shops/{id}")
         public int shop(@PathVariable String id) {
             return calls.incrementAndGet();
+        }
+
+        /** As a module such as seller or catalog will do it: the check is the first statement of the transaction. */
+        @PostMapping(PATH + "/seller/work")
+        @Transactional
+        public void work(CurrentUser user) {
+            identity.requireSeller(user);
+            audit.append(new AuditActor.Account(user.accountId()), new AuditEvent.PasswordChanged(user.accountId()));
         }
 
         /** Stands for any action that is audited. The kind of event does not matter here. */

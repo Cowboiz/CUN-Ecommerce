@@ -290,7 +290,7 @@ Where that matters, the operation checks again **inside its own transaction**: i
 
 ### New SELLER role: requirement for M3
 
-**Replaced on 2027-01-01 by E4 of M3 ([design](M3_PLAN.md#6-seller-rights-and-sessions), owner).** The aim stays: an ID that was learned earlier must not become a seller session. The way changed, because a new session ID goes to whoever asks first, which can be the wrong person. Now an open session never gets seller rights; only a login after the approval does, and nobody is logged out. The text below is the old requirement, kept as history.
+**Replaced on 2027-01-01 by E4 of M3 ([design](M3_PLAN.md#6-seller-rights-and-sessions), owner).** The aim stays: an ID that was learned earlier must not become a seller session. The way changed, because a new session ID goes to whoever asks first, which can be the wrong person. Now an open session never gets seller rights; only a login after the approval does, and nobody is logged out. Built in M3-01. The text below is the old requirement, kept as history.
 
 **Mandatory for M3:** when a user gets the SELLER role, the ID of their session changes before the first request with seller rights is answered. An ID that somebody learned while the account was only a customer must not become a seller session. The roadmap contains this as an acceptance criterion.
 
@@ -298,7 +298,7 @@ An admin approves the shop in another session, so the change has to happen at th
 
 ### Session details
 
-- The session holds four plain values: account ID, version, login time, CSRF token (the fourth accepted 2026-12-27). M3-01 adds a fifth, the ID of the seller grant (E4 of M3, accepted 2027-01-01, not implemented). Sessions without it stay valid. No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
+- The session holds four plain values: account ID, version, login time, CSRF token (the fourth accepted 2026-12-27). M3-01 added a fifth, the ID of the seller grant or `none` (E4 of M3). Sessions without it stay valid, as customers. No email, role, hash or Java object, so a new release can still read old sessions. A small `SecurityContextRepository`, [AccountSession](../backend/src/main/java/com/cun/ecommerce/identity/internal/web/AccountSession.java), writes and reads them.
 - The check costs one short query for each request with a login. M8 measures it. Public pages do not need it.
 - **New session** at login and after a password change; the second one keeps the time of the login. A session exists only after login, so nobody can prepare one for a victim.
 - **End:** logout; 30 minutes without a request; 12 hours after login; password change (other sessions); reset, lock, removed role or new ADMIN (all). Spring Session removes expired rows every minute.

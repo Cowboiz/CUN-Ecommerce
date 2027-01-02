@@ -59,7 +59,7 @@ flowchart LR
 
 | Check | Same on your computer |
 |---|---|
-| Backend | `mvnw clean verify`; at least 533 fast and 618 PostgreSQL tests, none skipped. Includes the comparison with `docs/openapi.json` |
+| Backend | `mvnw clean verify`; at least 562 fast and 686 PostgreSQL tests, none skipped. Includes the comparison with `docs/openapi.json` |
 | Frontend | `npm ci`, `api:check` (types fit `docs/openapi.json`, and no generated file is missing in Git), `typecheck`, `typecheck:browser`, `lint`, `format:check`, `test:run` (at least 355 tests), `test:browser` (builds; at least 41 tests in Chrome) |
 | Secrets | `gitleaks git .` and `gitleaks dir .` |
 | Dependencies | Trivy on all Maven and npm packages |
@@ -139,11 +139,26 @@ Migrations, `common`, `config` and the API contract are shared: change them in o
 | Case | Action |
 |---|---|
 | Faulty merge | `git revert` in a new pull request; never rewrite `main` |
-| Faulty release | Redeploy the previous image tag |
+| Faulty release | Redeploy the previous image tag. To a version before M3-01: [only in these steps](#back-to-a-version-before-m3-01) |
 | Faulty migration | Forward-fix migration. Restore a backup only for data loss, accepting loss since that backup |
 | Leaked secret | Rotate first, then clean up |
 
 Because the previous version may have to run on the new schema, breaking schema changes are spread over two releases.
+
+### Back to a version before M3-01
+
+Two different questions. **Does the old version run on the database?** Yes: it starts on V9, and [the functions that were tried](M3_PLAN.md#results-of-m3-01) work. Password reset and the complete command for the first admin were not tried. **Does it keep the rules for rights?** No. It does not know the grant in the session (E4) and takes the role alone as proof. So from the first granted SELLER role on, an open customer session, perhaps a stolen one, becomes a seller session at once.
+
+As soon as one account has, or had, the role SELLER:
+
+1. Stop the traffic to the application.
+2. Stop every backend that can create or use a session.
+3. End **all** sessions with the approved operating procedure.
+4. Only then start the old version.
+5. Never run backends from before and after M3-01 side by side, not even for a moment.
+6. Keep V9 and the column `grant_id`. Nothing in the database is undone.
+
+**Open:** there is no approved procedure for step 3 yet. The owner approves one before the first shop can be approved outside of development (M3-03 creates the first SELLER roles).
 
 ## 5. Bugs
 

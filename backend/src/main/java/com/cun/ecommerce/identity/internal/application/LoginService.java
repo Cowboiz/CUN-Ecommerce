@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.application;
 
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.identity.internal.domain.AccountStatus;
 import com.cun.ecommerce.identity.internal.domain.UserAccount;
 import com.cun.ecommerce.identity.internal.persistence.UserAccountRepository;
@@ -29,8 +30,8 @@ public class LoginService {
         this.accounts = accounts;
     }
 
-    /** @param securityVersion the one that belongs to the checked password, for the session */
-    public record Login(AccountDetails account, int securityVersion) {}
+    /** @param user for the session: the version that belongs to the checked password, and the grant that this login saw */
+    public record Login(AccountDetails account, CurrentUser user) {}
 
     /** Expects both values in their normal form. */
     public Login login(String email, String password, String clientAddress) {
@@ -54,7 +55,8 @@ public class LoginService {
             throw new InvalidCredentialsException();
         }
 
-        // The calculation takes long enough for a password change, a reset or a lock.
+        // The calculation takes long enough for a password change, a reset or a lock. One query, so status, version,
+        // roles and grant are of one moment. A grant that is not committed by then is for the next login.
         var current = accounts.findById(checked.getId()).orElseThrow(InvalidCredentialsException::new);
         if (current.getSecurityVersion() != checked.getSecurityVersion()) {
             log(Level.WARN, "Login failed: the account has changed meanwhile", checked.getId(), clientAddress);
@@ -68,18 +70,21 @@ public class LoginService {
         log(Level.INFO, "Login succeeded", checked.getId(), clientAddress);
         // The version from before the calculation. If the account changes from now on, this one is old and the session
         // useless.
-        return new Login(AccountDetails.of(current), checked.getSecurityVersion());
+        var grant = current.getSellerGrant();
+        return new Login(
+                AccountDetails.of(current, grant),
+                new CurrentUser(checked.getId(), checked.getSecurityVersion(), grant));
     }
 
     /**
-     * The account behind a session, with its present roles. Empty if the session no longer counts. A database error is an
+     * The account behind a session, with the roles that count for it now. Empty if the session no longer counts. A database error is an
      * exception and must end the request: it is neither a login nor a guest.
      */
-    public Optional<AccountDetails> accountOfSession(UUID id, int securityVersion) {
-        return accounts.findById(id)
+    public Optional<AccountDetails> accountOfSession(CurrentUser user) {
+        return accounts.findById(user.accountId())
                 .filter(account -> account.getStatus() == AccountStatus.ACTIVE)
-                .filter(account -> account.getSecurityVersion() == securityVersion)
-                .map(AccountDetails::of);
+                .filter(account -> account.getSecurityVersion() == user.securityVersion())
+                .map(account -> AccountDetails.of(account, user.sellerGrant()));
     }
 
     /** Never the email address: the log is for operators, and the ID is enough to find the account. */

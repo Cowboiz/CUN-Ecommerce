@@ -19,7 +19,7 @@ $project = "cun-stack-$([guid]::NewGuid().ToString('N'))"
 $work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) $project)
 $infrastructure = Join-Path $work 'infrastructure'
 $results = [Collections.Generic.List[bool]]::new()
-$expectedChecks = $Part -eq 'All' ? 77 : 8
+$expectedChecks = $Part -eq 'All' ? 80 : 8
 $secrets = [Collections.Generic.List[string]]::new()
 $index = $null
 . "$PSScriptRoot/test-support.ps1"
@@ -286,11 +286,19 @@ try {
         Add-Check 'name and address are stored, and no answer contains the host that the client claims' ("$($named.Status) $($home1.Status)" -eq '200 201' -and ($named.Body | ConvertFrom-Json).displayName -ceq "name$person" -and
             $home1.Headers['Location'] -ceq "/api/v1/me/addresses/$addressId" -and $listed.items.Count -eq 1 -and $listed.items[0].phone -eq '0912345678' -and $listed.items[0].isDefault) "$($named.Status) $($home1.Status) $($home1.Headers['Location'])"
         $tooLarge = @(('PATCH', ''), ('PUT', '/password'), ('POST', '/addresses'), ('PUT', "/addresses/$addressId") | ForEach-Object { Send-Mine $_[0] $_[1] ('x' * ($limit + 1)) @('-H', 'X-Request-ID: size-test-3') })
-        Add-Check 'JSON endpoints below /me have the limit for the body' ("$($tooLarge.Status)" -eq '413 413 413 413' -and
+        Add-Check 'addresses of the API without a block of their own have the limit for the body too' ("$($tooLarge.Status)" -eq '413 413 413 413' -and
             $tooLarge[3].Body -ceq (($expected -replace 'auth/register', "me/addresses/$addressId") + 'size-test-3"}')) "$($tooLarge.Status) $($tooLarge[3].Body)"
-        # Neither a line break nor a quotation mark may get into the text that nginx writes. These go to the backend, which answers itself.
+        $padded = Get-Filled (@{ displayName = "name$person" } | ConvertTo-Json -Compress) $limit
+        $edge = (Send-Mine PATCH '' $padded.Remove($padded.LastIndexOf('x'), 1)), (Send-Mine PATCH '' $padded), (Send-Mine PATCH '' $padded $chunked),
+            (Send-Mine PATCH '' "$padded "), (Send-Mine PATCH '' "$padded " $chunked)
+        Add-Check '65,535 and 65,536 bytes reach the backend there, 65,537 do not, with and without a length' ("$($edge.Status)" -eq '200 200 200 413 413') "$($edge.Status)"
+        # Neither a line break nor a quotation mark may get into the text that nginx writes, so it names only /api then.
         $strange = @('%0A', '/addresses/%22x%22', '/addresses/x' | ForEach-Object { Send-Mine PUT $_ ('x' * ($limit + 1)) })
-        Add-Check 'similar addresses do not reach the answer of nginx' (@($strange | Where-Object { $_.Headers['X-Request-ID'] -match '^[0-9a-f-]{36}$' -and ($_.Body | ConvertFrom-Json).requestId -eq $_.Headers['X-Request-ID'] }).Count -eq 3) "$($strange.Status) $($strange.Body)"
+        $named = @($strange | ForEach-Object { $problem = $_.Body | ConvertFrom-Json; if ($problem.requestId -ceq $_.Headers['X-Request-ID']) { $problem.instance } })
+        Add-Check 'text of the client does not reach the answer of nginx' ("$($strange.Status) $named" -ceq '413 413 413 /api /api /api/v1/me/addresses/x') "$($strange.Status) $($strange.Body)"
+        # Unknown, later milestones, and written in another way: nginx decodes an address before it chooses the block.
+        $other = '/api', '/api/v1/unknown', '/api/v1/seller/products', '/%61pi/v1/me', '//api/v1/me' | ForEach-Object { Get-Page $_ @('-H', 'Expect:', '-H', 'Content-Type: application/json', '--data-binary', "@$work/mine.json") }
+        Add-Check 'no spelling and no unknown address of the API escapes the limit' (@($other | Where-Object { $_.Status -eq '413' -and ($_.Body | ConvertFrom-Json).code -eq 'CONTENT_TOO_LARGE' }).Count -eq 5) "$($other.Status)"
         $changedPassword = "changed$person"
         foreach ($value in $changedPassword, "to$person", "in$person", "ward$person", "at$person", '0912345678', '912 345 678') { $secrets.Add($value) }
         $changed = Send-Mine PUT '/password' @{ currentPassword = "pass$person"; newPassword = $changedPassword }
@@ -488,6 +496,9 @@ services:
         $ready = Wait-Until { Test-Start '/status' }
         $gateway = Get-Page '/api/actuator/health'
         Add-Check 'backend stopped: nginx even starts, the page opens, the API is 502 without request ID' ($ready -and $gateway.Status -eq '502' -and -not $gateway.Headers['X-Request-ID'] -and $gateway.Body -notmatch 'backend|nginx/\d') "$ready $($gateway.Status) $($gateway.Body)"
+        [IO.File]::WriteAllText("$work/mine.json", 'x' * ($limit + 1))
+        $alone = Get-Page '/api/v1/unknown' @('-H', 'Expect:', '-H', 'Content-Type: application/json', '--data-binary', "@$work/mine.json")
+        Add-Check 'backend stopped: nginx refuses a body that is too large by itself' ($alone.Status -eq '413' -and ($alone.Body | ConvertFrom-Json).code -eq 'CONTENT_TOO_LARGE') "$($alone.Status) $($alone.Body)"
         $web = Get-Container web
         # The logs of a container disappear with it. This one has registered and logged in.
         $log = Invoke-Compose logs --no-log-prefix backend

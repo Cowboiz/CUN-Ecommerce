@@ -15,7 +15,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAd
 
 /**
  * Refuses a JSON body that is too large with 413, before all of it is read. Tomcat limits only forms and uploads, and a
- * JSON text could fill the memory. The second barrier: nginx refuses such registrations before.
+ * JSON text could fill the memory. The second barrier: nginx refuses such requests before.
  *
  * <p>Works only for parameters with @RequestBody (or HttpEntity). Uploads, forms and controllers that read the stream
  * themselves do not come here and need their own limit.

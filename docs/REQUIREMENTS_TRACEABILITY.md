@@ -75,6 +75,8 @@ Non-functional requirements: NFR-01 M5–M6; NFR-02 M8; NFR-03 every milestone; 
 UI milestone and M8; NFR-06 M1 and M8; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.
 For M2, NFR-03 and NFR-06 are checked together in [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md).
 
+FR-SEL-02 is **not** done. M3-01 has built and tested one part of it: a granted role gives rights only to a session that logs in afterwards ([results](M3_PLAN.md#results-of-m3-01)). The shop, its approval and its states follow in M3-02 and M3-03.
+
 State at the end of M2 ([report](M2_COMPLETION_REPORT.md#17-traceability)):
 
 | ID | State | Shown | Missing |

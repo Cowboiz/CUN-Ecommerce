@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.identity.internal.application.AccountDetails;
 import com.cun.ecommerce.identity.internal.application.AddressService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -8,7 +9,6 @@ import io.swagger.v3.oas.annotations.headers.Header;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.UUID;
@@ -37,11 +37,9 @@ class AddressController {
     private static final String NOT_FOUND = "NOT_FOUND: missing, or the address of somebody else.";
 
     private final AddressService addresses;
-    private final AccountSession session;
 
-    AddressController(AddressService addresses, AccountSession session) {
+    AddressController(AddressService addresses) {
         this.addresses = addresses;
-        this.session = session;
     }
 
     @Operation(operationId = "listAddresses", tags = "Account", summary = "All delivery addresses")
@@ -67,8 +65,9 @@ class AddressController {
                             schema = @Schema(type = "string")))
     @ApiResponse(responseCode = "409", description = "ADDRESS_LIMIT_REACHED: the account has 20 addresses.")
     @PostMapping(path = PATH, consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
-    ResponseEntity<AddressResponse> add(@Valid @RequestBody AddressRequest address, HttpServletRequest request) {
-        var added = addresses.add(session.login(request), address.content());
+    ResponseEntity<AddressResponse> add(
+            @Valid @RequestBody AddressRequest address, @Parameter(hidden = true) CurrentUser user) {
+        var added = addresses.add(user, address.content());
         return ResponseEntity.created(URI.create(PATH + "/" + added.id())).body(AddressResponse.of(added));
     }
 
@@ -84,8 +83,10 @@ class AddressController {
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.APPLICATION_JSON_VALUE)
     AddressResponse replace(
-            @PathVariable UUID id, @Valid @RequestBody AddressRequest address, HttpServletRequest request) {
-        return AddressResponse.of(addresses.replace(session.login(request), id, address.content()));
+            @PathVariable UUID id,
+            @Valid @RequestBody AddressRequest address,
+            @Parameter(hidden = true) CurrentUser user) {
+        return AddressResponse.of(addresses.replace(user, id, address.content()));
     }
 
     @Operation(
@@ -98,7 +99,7 @@ class AddressController {
     @ApiResponse(responseCode = "404", description = NOT_FOUND)
     @DeleteMapping(PATH + "/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    void delete(@PathVariable UUID id, HttpServletRequest request) {
-        addresses.delete(session.login(request), id);
+    void delete(@PathVariable UUID id, @Parameter(hidden = true) CurrentUser user) {
+        addresses.delete(user, id);
     }
 }

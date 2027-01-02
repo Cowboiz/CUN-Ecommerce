@@ -7,6 +7,7 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -153,6 +154,31 @@ class ModuleArchitectureTests {
         assertThatThrownBy(() -> ModuleRules.parse("| `catalog` | Products | — |\n" + rows))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("'cart'");
+    }
+
+    /** MO-01: the real identity, and two classes of a catalog that exists only here. */
+    @Test
+    void catalogMayUseThePublicApiOfIdentityOnly() {
+        var modules = ApplicationModules.of(
+                "com.cun.ecommerce",
+                location ->
+                        location.contains("/classes/") || location.contains("/com/cun/ecommerce/catalog/internal/"));
+
+        assertThat(RULES.violations(modules))
+                .isNotEmpty()
+                .allSatisfy(violation -> assertThat(violation)
+                        .contains(
+                                "Module 'catalog' depends on non-exposed type",
+                                "TakesShortcutToIdentity",
+                                "identity.internal.persistence.UserAccountRepository"));
+
+        // Without the line in the table, the public API is refused too.
+        var before = new TreeMap<>(RULES.allowed());
+        before.put("catalog", Set.of("audit", "common", "seller"));
+        assertThat(new ModuleRules(before).violations(modules))
+                .anySatisfy(violation -> assertThat(violation)
+                        .startsWith("Module 'catalog' must not depend on module 'identity'")
+                        .contains("UsesIdentityApi", "IdentityApi"));
     }
 
     /** By default Spring Modulith ignores test classes, but the examples are test classes. */

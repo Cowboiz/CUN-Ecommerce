@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.application;
 
+import com.cun.ecommerce.common.CurrentUser;
 import com.cun.ecommerce.identity.internal.domain.Address;
 import com.cun.ecommerce.identity.internal.persistence.AccountSecurity;
 import com.cun.ecommerce.identity.internal.persistence.Addresses;
@@ -31,7 +32,7 @@ public class AddressService {
 
     /** The first one is always the default. */
     @Transactional
-    public Address add(ActiveLogin login, Address.Content content) {
+    public Address add(CurrentUser login, Address.Content content) {
         lock(login);
         int existing = addresses.count(login.accountId());
         if (existing >= MAX_ADDRESSES) {
@@ -52,7 +53,7 @@ public class AddressService {
 
     /** Replaces every value. If the default is replaced by one that is not, there is no default afterwards. */
     @Transactional
-    public Address replace(ActiveLogin login, UUID id, Address.Content content) {
+    public Address replace(CurrentUser login, UUID id, Address.Content content) {
         lock(login);
         if (content.isDefault()) {
             addresses.clearDefault(login.accountId());
@@ -62,14 +63,14 @@ public class AddressService {
 
     /** No other address becomes the default. The customer chooses, because a wrong parcel costs more than a click. */
     @Transactional
-    public void delete(ActiveLogin login, UUID id) {
+    public void delete(CurrentUser login, UUID id) {
         lock(login);
         if (!addresses.delete(login.accountId(), id)) {
             throw new AddressNotFoundException();
         }
     }
 
-    private void lock(ActiveLogin login) {
+    private void lock(CurrentUser login) {
         if (!security.lockIfUnchanged(login.accountId(), login.securityVersion())) {
             throw new LoginEndedException();
         }

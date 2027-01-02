@@ -4,7 +4,7 @@ Status: PostgreSQL and the overall model are **Accepted**; column-level details 
 milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), since M2-01 the tables `user_account` and `user_role`
 ([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), since M2-04 [`audit_log`](#audit_log), since M2-05 [`password_reset_token`](#password_reset_token), and since M2-06 [`address`](#address). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
-The 11 tables of M3, one new column in `user_role`, and the migrations V9 to V14 are **Accepted as a design** (owner, 2027-01-01), not created. This file names them; columns, constraints, rights and the complete ERD are in [M3_PLAN.md](M3_PLAN.md#8-domain-and-tables) until each migration exists.
+The 11 tables of M3 and the migrations V10 to V14 are **Accepted as a design** (owner, 2027-01-01), not created. V9 exists since M3-01. This file names them; columns, constraints, rights and the complete ERD are in [M3_PLAN.md](M3_PLAN.md#8-domain-and-tables) until each migration exists.
 
 ## 1. Conventions
 
@@ -26,7 +26,7 @@ UQ = unique, FK = foreign key.
 | Owner | Table | Main columns and constraints |
 |---|---|---|
 | identity | `user_account` | email, password_hash, display_name, status, security_version. UQ (email), stored in normal form |
-| identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN. V9 (M3-01) adds `grant_id` uuid UQ, random for each granted role |
+| identity | `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN. `grant_id` uuid UQ, random for each granted role (V9) |
 | identity | `auth_throttle` | PK (scope, key_hash); window_start, attempts. Counts for limits, see below |
 | identity | `address` | user_id FK, recipient, phone, province, ward, street, is_default. Partial UQ (user_id) where is_default |
 | identity | `password_reset_token` | user_id FK, token_hash UQ, expires_at, used_at, created_at. The token itself is never stored |
@@ -68,8 +68,11 @@ Implemented by [V2](../backend/src/main/resources/db/migration/V2__create_user_a
 | `status` | ACTIVE, LOCKED | ACTIVE |
 | `security_version` | Not negative | 0 |
 | `created_at`, `updated_at` | Not null | Now |
-| `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN; FK to the account | `created_at`: now |
+| `user_role` | PK (user_id, role); role in CUSTOMER, SELLER, ADMIN; FK to the account; `grant_id` unique and not null ([V9](../backend/src/main/resources/db/migration/V9__identify_role_grants.sql)) | `created_at`: now; `grant_id`: random |
 
+- **`grant_id` is the identity of one granted role, not of the role.** PostgreSQL makes it (`gen_random_uuid()`), also for the rows that existed before V9 and for an application that does not know the column. A role that is removed and granted again gets another one. The rights
+  stay: `cun_app` may SELECT and INSERT, never UPDATE or DELETE. Only the grant of SELLER is used ([why](M3_PLAN.md#6-seller-rights-and-sessions)).
+- **Rollback of V9:** the application of M2 starts on it and ignores the column. It then takes the role alone as proof, so **every** open session of a seller would be a seller again. Harmless while M2 has no endpoint for sellers; once a shop was approved, go back only [in these steps](DEVELOPMENT_WORKFLOW.md#back-to-a-version-before-m3-01), which end all sessions first. That it starts says nothing about rights. The column itself stays.
 - **Email: one rule instead of two.** Until M2-01 this document said UQ `lower(email)`, while [M2_PLAN.md](M2_PLAN.md#3-data) said "stored in lower case, plain UNIQUE". The plan won. With an index on `lower(email)`, two spellings of an address
   could be stored, and every query would have to repeat `lower()`. Now a value that is not normalised is refused, so forgetting it in Java is an error and not a second account. The price: the database does not correct anything;
   the application normalises before it stores (since M2-02).
@@ -105,7 +108,7 @@ Implemented by [V4](../backend/src/main/resources/db/migration/V4__create_sessio
 | Table | Content | The application may |
 |---|---|---|
 | `spring_session` | ID, times, end. `principal_name` stays empty | SELECT, INSERT, UPDATE, DELETE |
-| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime`, `csrfToken` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session. INSERT can also add a **missing** value to a stored session: that no seller grant is added is a rule of the application ([M3](M3_PLAN.md#6-seller-rights-and-sessions)) |
+| `spring_session_attributes` | `accountId`, `securityVersion`, `loginTime`, `csrfToken`, `sellerGrant` as Java values | SELECT, INSERT. Deleted by PostgreSQL together with the session. INSERT can also add a **missing** value to a stored session: that no seller grant is added is a rule of the application ([M3](M3_PLAN.md#6-seller-rights-and-sessions)) |
 
 - No foreign key to `user_account`: the library does not know it. A session whose account is missing is refused.
 - Rollback: the application of M2-02 starts on this database and ignores both tables ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping them only logs everybody out.

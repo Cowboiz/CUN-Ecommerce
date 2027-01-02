@@ -29,8 +29,8 @@ class PasswordChangeLimit {
         this.limit = properties.wrongCurrentPasswords();
     }
 
-    Reservation reserve(AccountDetails account) {
-        var key = CounterKey.ofAccount(account.email());
+    Reservation reserve(String normalizedEmail) {
+        var key = CounterKey.ofAccount(normalizedEmail);
         return counter.reserve(ACCOUNT, key, limit.attempts(), limit.window()).orElseThrow(() -> {
             log.atWarn().addKeyValue("limit", ACCOUNT).log("Password change refused: too many attempts");
             return new RateLimitedException(counter.untilWindowEnds(ACCOUNT, key, limit.window()));
