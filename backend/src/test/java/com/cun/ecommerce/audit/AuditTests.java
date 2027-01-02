@@ -82,7 +82,7 @@ class AuditTests {
     @AfterEach
     void cleanUp() {
         MDC.clear();
-        owner.execute("TRUNCATE audit_log, user_account, user_role, password_reset_token, address");
+        owner.execute("TRUNCATE audit_log, user_account, user_role, password_reset_token, address, shop_history, shop");
     }
 
     @AfterAll
@@ -196,8 +196,19 @@ class AuditTests {
         assertThat(owner.queryForList("""
                 SELECT (regexp_matches(pg_get_constraintdef(oid), '''([A-Z_]+)''', 'g'))[1]
                   FROM pg_constraint WHERE conname = 'audit_log_action_known' ORDER BY 1""", String.class))
-                .containsExactlyElementsOf(
-                        owner.queryForList("SELECT action FROM audit_log ORDER BY action", String.class));
+                .containsExactlyElementsOf(Stream.concat(
+                                owner.queryForList("SELECT action FROM audit_log", String.class).stream(),
+                                // V10 already knows the decisions of M3-03 and M3-04. Each leaves this list with its
+                                // event.
+                                Stream.of(
+                                        "SHOP_APPROVED",
+                                        "SHOP_NAME_APPROVED",
+                                        "SHOP_NAME_REJECTED",
+                                        "SHOP_REINSTATED",
+                                        "SHOP_REJECTED",
+                                        "SHOP_SUSPENDED"))
+                        .sorted()
+                        .toList());
         // A command has neither an account nor a request.
         assertThat(owner.queryForObject(
                         "SELECT count(*) FROM audit_log WHERE actor_type = 'COMMAND' AND actor_id IS NULL AND correlation_id IS NULL",
@@ -221,7 +232,7 @@ class AuditTests {
                         "'COMMAND', NULL, 'an@example.test', 'ACCOUNT', uuidv7(), '{}', NULL"),
                 Arguments.of(
                         "audit_log_target_type_known",
-                        "'COMMAND', NULL, 'PASSWORD_RESET', 'SHOP', uuidv7(), '{}', NULL"),
+                        "'COMMAND', NULL, 'PASSWORD_RESET', 'PRODUCT', uuidv7(), '{}', NULL"),
                 Arguments.of(
                         "audit_log_details_object",
                         "'COMMAND', NULL, 'PASSWORD_RESET', 'ACCOUNT', uuidv7(), '\"text\"', NULL"));

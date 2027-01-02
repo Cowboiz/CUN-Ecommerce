@@ -27,7 +27,10 @@ final class EndpointRules {
             new EndpointRule(HttpMethod.GET, "/api/v1/me/addresses", Access.LOGIN),
             new EndpointRule(HttpMethod.POST, "/api/v1/me/addresses", Access.LOGIN),
             new EndpointRule(HttpMethod.PUT, "/api/v1/me/addresses/{id}", Access.LOGIN),
-            new EndpointRule(HttpMethod.DELETE, "/api/v1/me/addresses/{id}", Access.LOGIN));
+            new EndpointRule(HttpMethod.DELETE, "/api/v1/me/addresses/{id}", Access.LOGIN),
+            new EndpointRule(HttpMethod.POST, "/api/v1/shop-applications", Access.CUSTOMER),
+            // Not SELLER: also for somebody who waits, was rejected, or has not logged in again since the approval.
+            new EndpointRule(HttpMethod.GET, "/api/v1/seller/shop", Access.LOGIN));
 
     private EndpointRules() {}
 }

@@ -1,6 +1,6 @@
 # M3 Decisions: Complete File
 
-Status: **E1 to E17 Accepted** by the owner on 2027-01-01, E17 for the scope only. Accepted means approved: **nothing is implemented or verified.** The design itself is in [M3_PLAN.md](M3_PLAN.md); this file keeps what was decided, what it replaced and why. Test IDs: [section 15](M3_PLAN.md#15-tests).
+Status: **E1 to E17 Accepted** by the owner on 2027-01-01, E17 for the scope only. Accepted means approved, not built. Implemented so far: E4 and E5, verified in the scope of M3-01 only ([results](M3_PLAN.md#results-of-m3-01)). The design itself is in [M3_PLAN.md](M3_PLAN.md); this file keeps what was decided, what it replaced and why. Test IDs: [section 15](M3_PLAN.md#15-tests).
 
 ## What changes something that is accepted
 
@@ -28,6 +28,8 @@ The others fill open questions or details. The owning documents were changed wit
 | M3-00.2, 2027-01-01 | Corrections after the independent review, no new decision: the account of the owner is locked in its final mode (E5); the database does **not** prevent a grant in an old session, the application does (E4); attributes are saved in parts, quotas count after an exclusive lock (E15) |
 | Final review, 2027-01-01 | Merged as `36bb495`. Accepted in it: at most 50 values of an attribute in one request (L25), `sellerGrant` = `none` in every new session of a customer, 409 `LAST_VALUE` |
 | Review of M3-01, 2027-01-01 | Conditional go. Approved: V9 and the grant; `none`, also no right for sessions of M2; a password change keeps the old grant; the note in the transaction that `grantSeller` needs; lock modes and order of IDs; 64 KiB for all JSON; the changed tests of M2. [Conditions for later tasks](M3_PLAN.md#left-for-later-tasks) |
+| Merge of M3-01, 2027-01-02 | Approved, merged as `7878edc`, finding P3-A closed. [Six limits accepted](M3_PLAN.md#accepted-limits-of-m3-01) |
+| M3-02, 2027-01-02 | Rules for the slug of a shop, and S2 to S5 ([details](#details-of-m3-02)) |
 
 | # | Chosen by the owner | Not chosen |
 |---|---|---|
@@ -108,7 +110,7 @@ The others fill open questions or details. The owning documents were changed wit
 
 | | |
 |---|---|
-| State | **Accepted** (owner, 2027-01-01). Not implemented |
+| State | **Accepted** (owner, 2027-01-01). Implemented, and verified in the scope of M3-01 only. Shops and browser: [open](M3_PLAN.md#left-for-later-tasks) |
 | Changes something accepted | **Yes**: M2_PLAN "New SELLER role", rule V6, "four plain values"; acceptance text of M3 in the ROADMAP |
 | Decision | A session has SELLER only if it stores the ID of the present grant. Only a login after the approval can store it |
 | Related | FR-SEL-02, ADR-0006; [section 6](M3_PLAN.md#6-seller-rights-and-sessions) |
@@ -125,7 +127,7 @@ The others fill open questions or details. The owning documents were changed wit
 
 | | |
 |---|---|
-| State | **Accepted** (owner, 2027-01-01). Not implemented |
+| State | **Accepted** (owner, 2027-01-01). Implemented, and verified in the scope of M3-01 only. Shops and browser: [open](M3_PLAN.md#left-for-later-tasks) |
 | Changes something accepted | **Yes**: module table in ARCHITECTURE, read by the build |
 | Decision | One new arrow, only to the public `IdentityApi` |
 | Related | ADR-0002, ADR-0007, M2_PLAN "Requests that are already running"; [section 6](M3_PLAN.md#public-api-of-identity-e5) |
@@ -341,3 +343,17 @@ The others fill open questions or details. The owning documents were changed wit
 | Security | No page decides about rights. Pages of hidden things look like unknown ones |
 | Effect on M4–M9 | M4 adds cart and stock, M5 orders, M7 the dashboards in the same frames |
 | Accepted when, tests | UI-01, UI-02 for each screen. The owner approves each slice |
+
+## Details of M3-02
+
+| # | Question | Decision | State |
+|---|---|---|---|
+| S1 | How is the slug of a shop made, and what if it is taken? | The plain slug if it is free, otherwise a random ending. It stays from the first application on ([rules](M3_PLAN.md#slug-of-a-shop)) | **Accepted** (owner, 2027-01-02) |
+| S2 | What happens to `decision_reason` when a rejected shop applies again? | It is cleared. The history keeps it | **Accepted** (owner, 2027-01-02) |
+| S3 | Which action does another application get in the history? | `APPLIED`, as the first one; `from_status` shows the difference | **Accepted** (owner, 2027-01-02) |
+| S4 | May the application change the slug in the table? | No. Narrower than the accepted design, which named only ID, owner and creation; it follows from S1 | **Accepted** (owner, 2027-01-02) |
+| S5 | Which form does a missing value have in `OwnShop`? | The field is missing, never `null` | **Accepted** (owner, 2027-01-02) |
+
+**Not chosen for S1:** numbers such as `-2` show how many shops have the name, and parallel applications compete for the same number. An ending for everybody makes every link longer. A new slug after a rejection would give a name back, but the owner prefers one rule without exception.
+**Not chosen for S2:** keeping the reason would let the seller read it while the application waits, but a waiting shop with a reason for a rejection is misleading, and no constraint could check it.
+**Not chosen for S3:** `REAPPLIED` would say the same thing in two columns.

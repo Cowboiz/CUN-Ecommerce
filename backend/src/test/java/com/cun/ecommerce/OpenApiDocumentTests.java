@@ -191,7 +191,9 @@ class OpenApiDocumentTests {
                         "/api/v1/me",
                         "/api/v1/me/password",
                         "/api/v1/me/addresses",
-                        "/api/v1/me/addresses/{id}");
+                        "/api/v1/me/addresses/{id}",
+                        "/api/v1/shop-applications",
+                        "/api/v1/seller/shop");
 
         var register = document.at("/paths/~1api~1v1~1auth~1register/post");
         assertThat(register.path("responses").propertyNames())
@@ -312,6 +314,46 @@ class OpenApiDocumentTests {
                 .hasSize(5);
         assertThat(schemas.at("/Address/properties").propertyNames())
                 .containsExactlyInAnyOrder("id", "recipient", "phone", "province", "ward", "street", "isDefault");
+    }
+
+    @Test
+    void documentDescribesTheOwnShop() throws Exception {
+        var document = JsonMapper.shared().readTree(generate());
+        var apply = document.at("/paths/~1api~1v1~1shop-applications/post");
+        assertThat(apply.path("responses").propertyNames())
+                .containsExactlyInAnyOrder("201", "400", "401", "403", "406", "409", "413", "415", "500");
+        assertThat(apply.at("/responses/409/description").asString()).contains("SHOP_EXISTS");
+        assertThat(apply.at("/responses/403/description").asString()).contains("ACCESS_DENIED", "CSRF_TOKEN_INVALID");
+        assertThat(apply.at("/responses/201/headers").propertyNames()).contains("Location");
+        var own = document.at("/paths/~1api~1v1~1seller~1shop/get");
+        assertThat(own.path("responses").propertyNames()).containsExactlyInAnyOrder("200", "401", "404", "406", "500");
+        // Nobody can ask for the shop of somebody else.
+        assertThat(own.has("parameters")).isFalse();
+        for (var operation : List.of(apply, own)) {
+            assertThat(operation.at("/security/0/session").isArray()).isTrue();
+        }
+
+        var schemas = document.at("/components/schemas");
+        assertThat(schemas.at("/ShopApplicationRequest/properties").propertyNames())
+                .containsExactlyInAnyOrder("name", "description");
+        assertThat(schemas.at("/ShopApplicationRequest/required"))
+                .extracting(JsonNode::asString)
+                .containsExactlyInAnyOrder("name", "description");
+        assertThat(schemas.at("/OwnShop/properties").propertyNames())
+                .containsExactlyInAnyOrder(
+                        "name",
+                        "slug",
+                        "description",
+                        "status",
+                        "decisionReason",
+                        "proposedName",
+                        "nameReview",
+                        "nameReviewReason",
+                        "reviewRevision",
+                        "version");
+        assertThat(schemas.at("/OwnShop/required"))
+                .extracting(JsonNode::asString)
+                .containsExactlyInAnyOrder("name", "slug", "description", "status", "reviewRevision", "version");
     }
 
     private String generate() throws Exception {

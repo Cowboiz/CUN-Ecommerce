@@ -114,7 +114,7 @@ class FirstAdminCommandTests {
 
     @AfterEach
     void removeAccounts() {
-        owner.execute("TRUNCATE user_account, user_role, password_reset_token, address, audit_log");
+        owner.execute("TRUNCATE user_account, user_role, password_reset_token, address, shop_history, shop, audit_log");
     }
 
     @AfterAll

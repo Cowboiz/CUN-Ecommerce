@@ -3498,3 +3498,153 @@ Thiết kế: [M3_PLAN.md, mục 6](M3_PLAN.md#6-seller-rights-and-sessions). Co
 - **Trade-off:** endpoint upload ở M3-11 phải xin ngoại lệ một cách rõ ràng. Đó là điều tốt.
 - **Ví dụ thực tế:** câu trả lời 413 chứa đường dẫn. `$uri` đã giải mã có thể chứa dấu ngoặc kép hay xuống dòng, nên chỉ đường dẫn "sạch" mới được lặp lại.
 - **Câu hỏi phỏng vấn:** "Backend đã giới hạn, sao nginx còn phải làm?" **Đáp án:** "nginx chặn trước khi tốn tài nguyên của backend. Backend vẫn giữ giới hạn vì nginx có thể bị cấu hình sai hoặc bị đi vòng."
+
+## 38. Đơn mở shop (M3-02)
+
+Code: module `seller`, [V10](../backend/src/main/resources/db/migration/V10__create_shops.sql). Luật: [M3_PLAN.md](M3_PLAN.md#what-m3-02-adds).
+
+> **Trạng thái:** đã làm và đã thử trên PostgreSQL thật ([kết quả](M3_PLAN.md#results-of-m3-02)). Việc duyệt, từ chối và cấp quyền người bán **chưa có**: đó là M3-03.
+
+### 38.1 Aggregate shop
+
+- **Khái niệm:** nhóm dữ liệu luôn đổi cùng nhau và chỉ đổi qua một cửa.
+- **Cơ chế hoạt động:** `shop` là gốc, `shop_history` nằm bên trong. Muốn đổi bất cứ gì, khoá dòng shop trước.
+- **Tại sao CUN cần nó:** trạng thái, `review_revision` và lịch sử phải khớp. Nếu có nhiều cửa, sẽ có cửa quên ghi lịch sử.
+- **Trade-off:** hai việc trên cùng shop phải chờ nhau. Một shop có một chủ nên hiếm khi thành vấn đề.
+- **Ví dụ thực tế:** `OwnShopService.apply` là nơi duy nhất tạo shop.
+- **Câu hỏi phỏng vấn:** "Aggregate to hay nhỏ thì tốt?" **Đáp án:** "Nhỏ nhất mà vẫn giữ được invariant. Sản phẩm không nằm trong shop, vì sửa giá không cần khoá cả shop."
+
+### 38.2 State machine của đơn
+
+- **Khái niệm:** danh sách trạng thái và những bước được phép đi.
+- **Cơ chế hoạt động:** M3-02 chỉ có hai bước: chưa có gì → PENDING, và REJECTED → PENDING. Trạng thái được đọc **sau khi** khoá dòng.
+- **Tại sao CUN cần nó:** nếu đọc trước rồi mới khoá, một admin có thể đã duyệt đơn trong lúc đó.
+- **Trade-off:** mỗi bước mới phải sửa cả code lẫn CHECK của lịch sử. Đó là chủ ý: bước chưa thiết kế thì không lưu được.
+- **Ví dụ thực tế:** shop ACTIVE nộp lại nhận 409 và không có gì đổi.
+- **Câu hỏi phỏng vấn:** "Sao không để client gửi trạng thái?" **Đáp án:** "Client chỉ gửi ý định. Server quyết định kết quả, nếu không ai cũng tự duyệt được shop của mình."
+
+### 38.3 UNIQUE constraint
+
+- **Khái niệm:** lời hứa của database rằng một giá trị chỉ xuất hiện một lần.
+- **Cơ chế hoạt động:** index duy nhất trên `owner_user_id`. PostgreSQL kiểm tra lúc ghi, kể cả với dòng chưa commit của transaction khác.
+- **Tại sao CUN cần nó:** "mỗi tài khoản một shop" phải đúng cả khi code sai hoặc có người ghi SQL bằng tay.
+- **Trade-off:** muốn cho một người hai shop sẽ cần migration mới.
+- **Ví dụ thực tế:** `oneShopForEachAccount` ghi SQL thẳng vào bảng. Chỉ constraint mới từ chối được ở đó.
+- **Câu hỏi phỏng vấn:** "Bỏ UNIQUE mà test chạy song song vẫn xanh, vậy có cần nó không?" **Đáp án:** "Vẫn cần. Test song song có thể may mắn không trúng khe hở. Test SQL trực tiếp mới chứng minh constraint."
+
+### 38.4 Race condition khi INSERT
+
+- **Khái niệm:** kết quả phụ thuộc vào việc ai nhanh hơn.
+- **Cơ chế hoạt động:** mười request cùng hỏi "đã có shop chưa?", cùng nhận "chưa", rồi cùng ghi.
+- **Tại sao CUN cần nó:** người dùng bấm hai lần, hoặc trình duyệt gửi lại, là chuyện hằng ngày.
+- **Trade-off:** kiểm tra trước khi ghi chỉ để có câu trả lời đẹp. An toàn đến từ constraint.
+- **Ví dụ thực tế:** `tenApplicationsThatHaveAllFoundNoShop` giữ một dòng chưa commit để cả mười request cùng dừng ở đúng INSERT.
+- **Câu hỏi phỏng vấn:** "Check-then-act sai ở đâu?" **Đáp án:** "Giữa hai bước có khe hở. Phải gộp thành một thao tác nguyên tử, hoặc khoá thứ gì đó chung."
+
+### 38.5 Row lock và dòng chưa tồn tại
+
+- **Khái niệm:** `SELECT … FOR UPDATE` chỉ khoá những dòng nó tìm thấy.
+- **Cơ chế hoạt động:** không có dòng thì không có gì để khoá, và không ai phải chờ ai. PostgreSQL ở READ COMMITTED không khoá "khoảng trống".
+- **Tại sao CUN cần nó:** đơn đầu tiên chưa có dòng shop. Đơn nộp lại thì có, nên hai trường hợp được bảo vệ bằng hai cách khác nhau.
+- **Trade-off:** có thể khoá tài khoản ở mức độc quyền thay cho UNIQUE, nhưng khi đó mọi việc khác của người dùng phải chờ, và luật vẫn chỉ nằm trong code.
+- **Ví dụ thực tế:** nộp lại khoá dòng shop `FOR NO KEY UPDATE`. Request thứ hai chờ, rồi thấy PENDING và trả 409.
+- **Câu hỏi phỏng vấn:** "Làm sao khoá thứ chưa tồn tại?" **Đáp án:** "Khoá dòng cha, dùng advisory lock, hoặc để unique index làm trọng tài."
+
+### 38.6 Transaction và rollback
+
+- **Khái niệm:** nhiều thao tác thành công cùng nhau hoặc không có gì xảy ra.
+- **Cơ chế hoạt động:** `@Transactional` mở transaction khi vào `apply`, commit khi ra, rollback khi có `RuntimeException`.
+- **Tại sao CUN cần nó:** shop không có lịch sử là shop không giải thích được.
+- **Trade-off:** giữ khoá đến hết transaction, nên không gọi hệ thống ngoài bên trong.
+- **Ví dụ thực tế:** `shopAndHistoryExistTogetherOrNotAtAll` làm cho bảng lịch sử từ chối, rồi kiểm tra rằng shop cũng không còn.
+- **Câu hỏi phỏng vấn:** "Gọi method `@Transactional` từ chính class đó thì sao?" **Đáp án:** "Spring dùng proxy, gọi nội bộ không đi qua proxy nên annotation bị bỏ qua. `Shops` dùng MANDATORY để lộ lỗi này ngay."
+
+### 38.7 Transaction bị PostgreSQL huỷ
+
+- **Khái niệm:** sau một lỗi SQL, cả transaction hỏng, không chỉ câu lệnh đó.
+- **Cơ chế hoạt động:** mọi câu lệnh sau nhận `25P02`, cho tới khi rollback. Bắt exception trong Java không cứu được.
+- **Tại sao CUN cần nó:** slug bị trùng thì phải thử slug khác **trong cùng transaction**.
+- **Trade-off:** savepoint cũng giải quyết được, nhưng phức tạp hơn. `ON CONFLICT DO NOTHING` không tạo ra lỗi nào.
+- **Ví dụ thực tế:** `Shops.add` trả về `Optional` rỗng thay vì ném exception.
+- **Câu hỏi phỏng vấn:** "Bắt `DuplicateKeyException` rồi thử lại được không?" **Đáp án:** "Với PostgreSQL thì không, trong cùng transaction. Phải dùng savepoint, `ON CONFLICT`, hoặc transaction mới."
+
+### 38.8 Xử lý conflict thành câu trả lời
+
+- **Khái niệm:** biến một va chạm dự kiến trước thành 409 có mã rõ ràng.
+- **Cơ chế hoạt động:** `ON CONFLICT DO NOTHING` không nói constraint nào bị trùng. Service hỏi lại: nếu tài khoản đã có shop thì 409 `SHOP_EXISTS`, nếu không thì trùng slug và thử tiếp.
+- **Tại sao CUN cần nó:** 500 nói "chúng tôi hỏng", 409 nói "bạn đã có shop". Giao diện cần phân biệt.
+- **Trade-off:** thêm một câu SELECT, nhưng chỉ khi có va chạm.
+- **Ví dụ thực tế:** ở READ COMMITTED, câu SELECT sau thấy được dòng mà bên kia vừa commit. Ở REPEATABLE READ thì không.
+- **Câu hỏi phỏng vấn:** "Sao không đọc tên constraint từ message lỗi?" **Đáp án:** "Vì không có lỗi nào để đọc, và dựa vào text của message thì dễ vỡ."
+
+### 38.9 Chủ sở hữu bất biến
+
+- **Khái niệm:** shop thuộc về một tài khoản mãi mãi.
+- **Cơ chế hoạt động:** `cun_app` không có quyền UPDATE cột `owner_user_id`, `id`, `slug` và `created_at`.
+- **Tại sao CUN cần nó:** đổi được chủ nghĩa là chiếm được shop, kèm sản phẩm và tiền của nó.
+- **Trade-off:** chuyển nhượng shop không làm được nếu không có thiết kế mới.
+- **Ví dụ thực tế:** `UPDATE shop SET name = …, owner_user_id = …` bị từ chối cả câu với `42501`.
+- **Câu hỏi phỏng vấn:** "JPA có `updatable = false`, sao còn cần quyền database?" **Đáp án:** "Annotation chỉ giữ JPA. Quyền database giữ cả SQL viết tay và SQL injection."
+
+### 38.10 Lịch sử chỉ thêm
+
+- **Khái niệm:** bảng chỉ cho thêm dòng, không sửa và không xoá.
+- **Cơ chế hoạt động:** `cun_app` chỉ có SELECT và INSERT trên `shop_history`, và không được tự ghi `created_at`.
+- **Tại sao CUN cần nó:** khi có tranh cãi "ai từ chối, vì sao", dữ liệu phải đáng tin.
+- **Trade-off:** ghi sai thì chỉ có thể ghi thêm dòng mới. Dữ liệu cá nhân trong lý do cũng không tự xoá được (OQ-14).
+- **Ví dụ thực tế:** nộp lại xoá `shop.decision_reason`, nhưng lý do cũ vẫn nằm trong lịch sử.
+- **Câu hỏi phỏng vấn:** "Append-only có chống được quản trị viên database không?" **Đáp án:** "Không. Nó chỉ là lời hứa về ứng dụng."
+
+### 38.11 Shop history và security audit
+
+- **Khái niệm:** hai nhật ký cho hai người đọc khác nhau.
+- **Cơ chế hoạt động:** `shop_history` chứa tên và lý do, cho người bán và admin. `audit_log` chỉ chứa ID và tên cố định, cho việc kiểm tra an ninh.
+- **Tại sao CUN cần nó:** chữ tự do có thể chứa dữ liệu cá nhân, mà `audit_log` không xoá được.
+- **Trade-off:** một quyết định của admin phải ghi hai nơi, trong cùng transaction.
+- **Ví dụ thực tế:** nộp đơn không phải là quyết định, nên M3-02 không ghi gì vào `audit_log`.
+- **Câu hỏi phỏng vấn:** "Sao không ghi hết vào một bảng?" **Đáp án:** "Vì quyền đọc, thời gian lưu và nội dung khác nhau. Gộp lại thì phải chọn luật nghiêm nhất cho tất cả, hoặc làm lộ dữ liệu."
+
+### 38.12 Unicode code point
+
+- **Khái niệm:** số hiệu của một ký tự trong Unicode. Khác với byte và khác với `char` của Java.
+- **Cơ chế hoạt động:** 😀 là 1 code point, 2 `char`, 4 byte UTF-8. Chữ "ế" có thể là 1 hoặc 3 code point; NFC đưa về 1.
+- **Tại sao CUN cần nó:** Java và PostgreSQL phải đếm giống nhau, nếu không request hợp lệ sẽ thành lỗi 500 ở CHECK.
+- **Trade-off:** code point vẫn chưa phải "một chữ mắt thấy": emoji gia đình gồm nhiều code point.
+- **Ví dụ thực tế:** regex của Java đếm theo code point, giống `char_length`. `String.length()` thì không.
+- **Câu hỏi phỏng vấn:** "Tên 60 emoji có hợp lệ không?" **Đáp án:** "Có, và chiếm 240 byte. Giới hạn ký tự không phải là giới hạn byte."
+
+### 38.13 Slug và va chạm
+
+- **Khái niệm:** tên thân thiện trong địa chỉ web.
+- **Cơ chế hoạt động:** tách dấu bằng NFD, bỏ dấu, đổi `đ` thành `d`, phần còn lại thành `-`. Trùng thì thêm 6 ký tự ngẫu nhiên, tối đa 6 lần thử.
+- **Tại sao CUN cần nó:** nhiều tiệm có thể cùng tên, còn địa chỉ phải là duy nhất.
+- **Trade-off:** slug không đổi để link sống lâu, nên có thể mang tên cũ. Đơn không bao giờ được duyệt vẫn giữ slug.
+- **Ví dụ thực tế:** NFD không tách được `đ`, vì đó là một chữ cái riêng chứ không phải `d` có dấu. Quên điều này thì "Đồ gỗ" thành "o-go".
+- **Câu hỏi phỏng vấn:** "Sao phải giới hạn số lần thử?" **Đáp án:** "Vòng lặp vô hạn giữ transaction và khoá mãi. Có hơn hai tỷ đuôi, nên trượt sáu lần nghĩa là có lỗi khác."
+
+### 38.14 Horizontal authorization
+
+- **Khái niệm:** hai người cùng vai trò không được đụng vào dữ liệu của nhau.
+- **Cơ chế hoạt động:** `GET /seller/shop` không có tham số nào. Chủ shop lấy từ phiên và nằm trong câu SQL.
+- **Tại sao CUN cần nó:** kiểm tra role không đủ. Mọi khách hàng đều có role CUSTOMER.
+- **Trade-off:** admin muốn xem shop phải có endpoint riêng, với luật riêng.
+- **Ví dụ thực tế:** gửi kèm `ownerUserId` của người khác không đổi được gì, và ADMIN gọi endpoint này cũng chỉ thấy shop của chính mình.
+- **Câu hỏi phỏng vấn:** "IDOR là gì?" **Đáp án:** "Đổi ID trong request để đọc dữ liệu của người khác. Cách chắc nhất là không nhận ID khi server đã biết."
+
+### 38.15 Ranh giới module
+
+- **Khái niệm:** module chỉ nói chuyện qua API công khai.
+- **Cơ chế hoạt động:** `seller` gọi `IdentityApi.requireCustomer` trong transaction của mình. Nó không đọc bảng `user_account`.
+- **Tại sao CUN cần nó:** luật "tài khoản còn hiệu lực" chỉ nằm ở `identity`. Sửa một chỗ là đủ.
+- **Trade-off:** foreign key vẫn nối hai bảng, nên tách thành hai database sau này sẽ tốn công.
+- **Ví dụ thực tế:** không có `SellerApi`, vì chưa module nào cần. Build sẽ đỏ nếu `seller` dùng class trong `identity.internal`.
+- **Câu hỏi phỏng vấn:** "Hai module chung một transaction có sai không?" **Đáp án:** "Không, đó là lợi thế của modular monolith. Microservices sẽ phải dùng saga cho việc này."
+
+### 38.16 Migration tương thích
+
+- **Khái niệm:** ứng dụng cũ vẫn chạy được trên schema mới.
+- **Cơ chế hoạt động:** V10 chỉ thêm bảng và nới CHECK của `audit_log`. Không cột cũ nào đổi.
+- **Tại sao CUN cần nó:** khi bản mới lỗi, ta quay lại JAR cũ mà giữ nguyên shop đã tạo.
+- **Trade-off:** bảng mới vẫn ảnh hưởng code cũ một chút: tài khoản có shop không xoá được nữa vì foreign key.
+- **Ví dụ thực tế:** thay CHECK buộc PostgreSQL quét lại `audit_log` và khoá bảng trong lúc đó. Bảng nhỏ thì không sao, bảng lớn phải dùng `NOT VALID` rồi `VALIDATE`.
+- **Câu hỏi phỏng vấn:** "Quay lại JAR cũ có cần xoá bảng mới không?" **Đáp án:** "Không. Xoá là mất dữ liệu, và Flyway sẽ thấy lịch sử không khớp."

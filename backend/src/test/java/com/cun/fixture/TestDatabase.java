@@ -100,7 +100,8 @@ public final class TestDatabase {
     public static void removeAccounts() throws Exception {
         current()
                 .administrator(
-                        "cun", "TRUNCATE cun.user_account, cun.user_role, cun.password_reset_token, cun.address");
+                        "cun",
+                        "TRUNCATE cun.user_account, cun.user_role, cun.password_reset_token, cun.address, cun.shop_history, cun.shop");
     }
 
     /** Removes one protection of the server for new connections of the application. Only for tests tagged "container". */

@@ -31,7 +31,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Sends made-up values through every outcome of a change of name, password and addresses and searches for them, for the phone
+ * Sends made-up values through every outcome of a change of name, password and addresses and of an application for a shop, and searches for them, for the phone
  * number, both password hashes, the session IDs and the CSRF tokens in the error answers, the audit log and the logs of the
  * application and the server (ID-30). As in LoginPrivacyTests.
  */
@@ -78,6 +78,7 @@ class AccountPrivacyTests {
                 "undone|Request failed",
                 "changed|Password changed",
                 "address-undone|Request failed",
+                "shop-undone|Request failed",
                 "name-undone|Request failed")) {
             var parts = line.split("\\|");
             assertThat(run.log().lines())
@@ -85,7 +86,7 @@ class AccountPrivacyTests {
                     .anyMatch(it -> it.contains("privacy-" + parts[0]) && it.contains(parts[1]));
         }
         assertThat(run.log()).contains("SQLState 23514");
-        assertThat(run.serverLog()).contains("no_entry", "no_address", "no_name");
+        assertThat(run.serverLog()).contains("no_entry", "no_address", "no_history", "no_name");
         assertThat(run.entries()).contains("PASSWORD_CHANGED").hasLineCount(1);
     }
 
@@ -142,6 +143,11 @@ class AccountPrivacyTests {
                         "changed 204",
                         "limited 429",
                         "address-undone 500",
+                        "bad-shop 400",
+                        "shop-undone 500",
+                        "shop 201",
+                        "shop-exists 409",
+                        "own-shop 200",
                         "name-undone 500",
                         "address-deleted 204");
         var secrets = new ArrayList<>(List.of(canary, phone));
@@ -186,6 +192,7 @@ class AccountPrivacyTests {
                         "INSERT INTO user_account (id, email, password_hash, display_name) VALUES (uuidv7(), ?, ?, 'An')",
                         email,
                         hash);
+                owner.update("INSERT INTO user_role (user_id, role) SELECT id, 'CUSTOMER' FROM user_account");
                 browser = new Browser(context.getEnvironment().getProperty("local.server.port", Integer.class), false);
                 browser.login(email, password);
                 browser.me();
@@ -232,6 +239,17 @@ class AccountPrivacyTests {
                         "address",
                         "no_address",
                         () -> send("address-undone", HttpMethod.PUT, path, address("Third ")));
+                var applications = "/api/v1/shop-applications";
+                var shop = Map.of("name", "Shop " + canary, "description", "Line\n" + canary);
+                send("bad-shop", HttpMethod.POST, applications, Map.of("name", "A\n" + canary, "description", canary));
+                refusing(
+                        owner,
+                        "shop_history",
+                        "no_history",
+                        () -> send("shop-undone", HttpMethod.POST, applications, shop));
+                send("shop", HttpMethod.POST, applications, shop);
+                send("shop-exists", HttpMethod.POST, applications, shop);
+                send("own-shop", HttpMethod.GET, "/api/v1/seller/shop", null);
                 refusing(
                         owner,
                         "user_account",

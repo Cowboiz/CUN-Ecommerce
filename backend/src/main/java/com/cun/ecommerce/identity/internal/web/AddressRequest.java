@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.PlainText;
 import com.cun.ecommerce.identity.internal.domain.Address;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.swagger.v3.oas.annotations.media.Schema;

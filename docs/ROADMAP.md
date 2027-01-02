@@ -92,7 +92,7 @@ starts by validating their detailed design with the owner. Items below are addit
 | Requirements | FR-SEL-01 to 03, FR-CAT-01 to 06, FR-CAT-08 and 09, FR-ADM-02 |
 | Scope | Shop application and approval, categories with attributes, products, variants, images, product review, search |
 | Out of scope | Stock, customer reviews, filtering by attribute |
-| Plan | [M3_PLAN.md](M3_PLAN.md): design and tasks M3-01 to M3-16 **Accepted** (owner, 2027-01-01), limits and details of screens still to be confirmed. No task has started |
+| Plan | [M3_PLAN.md](M3_PLAN.md): design and tasks M3-01 to M3-16 **Accepted** (owner, 2027-01-01), details of screens still to be confirmed. Progress: [TASKS.md](TASKS.md#m3--sellers-and-catalog) |
 | Dependencies | M2; OQ-11, OQ-17 and ADR-0013 (all decided on 2027-01-01); the screens of each slice validated before they are built |
 | Tasks | Shop state machine; category tree; product and variant model; attribute validation; moderation state machine with content revisions and change classification; protected image delivery; search; seller, admin and public pages |
 | Deliverables | Public catalog and seller product management |

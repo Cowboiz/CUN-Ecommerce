@@ -23,7 +23,7 @@ relies on. Every fixed bug gets a test that failed before the fix; that is the r
 
 ## 2. Required scenarios
 
-Planned scenarios for accounts and sessions: ID-01 to ID-30 in [M2_PLAN.md](M2_PLAN.md#10-tests). For shops and the catalog: [M3_PLAN.md](M3_PLAN.md#15-tests), **planned, none written or run**.
+Planned scenarios for accounts and sessions: ID-01 to ID-30 in [M2_PLAN.md](M2_PLAN.md#10-tests). For shops and the catalog: [M3_PLAN.md](M3_PLAN.md#15-tests): SE-01 to SE-11 and MO-01 passed in the scope of M3-01 ([results](M3_PLAN.md#results-of-m3-01)); SH-01 and DB-01 for shops passed in M3-02 ([results](M3_PLAN.md#results-of-m3-02)); the others are only planned.
 
 | Area | Must be proven |
 |---|---|
@@ -249,6 +249,11 @@ A test that cannot fail proves nothing. After changing one of these areas, break
 | Check without a lock; `FOR SHARE` made stronger later (`40P01`); higher ID first, or the order of Java; error of the database counts as a yes; role granted without the lock (M3-01) | `IdentityApiTests` |
 | Another module uses a repository of `identity` (M3-01) | `ModuleArchitectureTests` |
 | nginx without the limit for the body of the whole API (M3-01) | `test-stack.ps1` |
+| Two shops for one account: no unique key (M3-02) | `ShopSchemaTests`, `ShopRaceTests` |
+| Right to change the owner; right to change or delete the history; no limit in the table (M3-02) | `ShopSchemaTests`, the rights also by `AccountSchemaTests` |
+| Shop read without its owner; application in every state; revision stays; no history, or only after the commit; SELLER with the application; client chooses state or owner; no limit in the request (M3-02) | `ShopTests` |
+| Account not asked again in the transaction (M3-02) | `OwnShopServiceTests` |
+| Shop not locked when a rejected one applies again (M3-02) | `ShopRaceTests` |
 | State of a test is not removed; a test forgets to announce a request | `test/setup.test.tsx`, `test/setup.ts` |
 
 Delete `backend/target/classes` when a file is removed: Maven keeps the old copy, and the build stays green.

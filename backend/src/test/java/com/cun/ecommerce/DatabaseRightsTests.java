@@ -182,6 +182,19 @@ class DatabaseRightsTests {
                             + account + ", 'An', '0912345678', 'A', 'B', 'C', true)",
                     "UPDATE address SET street = 'D', updated_at = now() WHERE user_id = " + account,
                     "DELETE FROM address WHERE user_id = " + account,
+                    "INSERT INTO shop (owner_user_id, slug, name, description) VALUES (" + account
+                            + ", 'shop', 'Shop', '')",
+                    "UPDATE shop SET status = 'REJECTED', decision_reason = 'Ten characters', version = 1, updated_at = now()",
+                    "UPDATE shop SET status = 'PENDING', decision_reason = NULL, name = 'Other', description = 'Text',"
+                            + " review_revision = 2 WHERE owner_user_id = " + account,
+                    "UPDATE shop SET status = 'ACTIVE', proposed_name = 'Third', name_review = 'REJECTED',"
+                            + " name_review_reason = 'Ten characters'",
+                    "INSERT INTO shop_history (shop_id, action, to_status, review_revision, name, actor_id)"
+                            + " SELECT id, 'APPLIED', 'PENDING', 1, 'Shop', owner_user_id FROM shop",
+                    "INSERT INTO shop_history (shop_id, action, from_status, to_status, review_revision, reason, actor_id)"
+                            + " SELECT id, 'REJECTED', 'PENDING', 'REJECTED', 1, 'Ten characters', owner_user_id FROM shop",
+                    "INSERT INTO audit_log (actor_type, action, target_type, target_id, details)"
+                            + " VALUES ('COMMAND', 'SHOP_APPROVED', 'SHOP', " + account + ", '{}')",
                     "INSERT INTO audit_log (actor_type, action, target_type, target_id, details)"
                             + " VALUES ('COMMAND', 'PASSWORD_RESET', 'ACCOUNT', " + account + ", '{}')")) {
                 assertThat(app.update(sql)).as(sql).isEqualTo(1);

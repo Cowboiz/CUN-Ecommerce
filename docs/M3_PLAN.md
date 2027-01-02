@@ -1,6 +1,6 @@
 # M3 Plan: Sellers and Catalog
 
-Status: design **Accepted** by the owner on 2027-01-01 (E1 to E17, [section 1](#1-decisions-for-the-owner)), corrected after the independent review (M3-00.2). Still open: the detailed design of each screen. Accepted means approved, not built. **Only [section 6](#what-exists-since-m3-01) and the limit L23 have code (M3-01), [tested](#results-of-m3-01) without a shop.** All other SQL below has not run.
+Status: design **Accepted** by the owner on 2027-01-01 (E1 to E17, [section 1](#1-decisions-for-the-owner)), corrected after the independent review (M3-00.2). Still open: the detailed design of each screen. Accepted means approved, not built. **[Section 6](#what-exists-since-m3-01) and the limit L23 are built and [tested](#results-of-m3-01) without a shop (M3-01). The application for a shop is built and [tested](#results-of-m3-02) (M3-02, in review).** All other SQL below has not run.
 Screens: [design/M3_SCREENS.md](design/M3_SCREENS.md).
 
 | State | What |
@@ -192,12 +192,27 @@ stateDiagram-v2
 | Shop is suspended with an open proposal | It stays stored, leaves the queue, and cannot be decided until the shop is active again |
 | Two admins at once | One conditional `UPDATE` wins, the other gets 409 |
 | Two tabs of the seller | `version`: the second gets 409 `VERSION_CONFLICT` |
-| Slug and links | **Never changes after the first approval**, so links keep working. It can show an old name |
+| Slug and links | **Never changes after the first application** ([rules](#slug-of-a-shop)), so links keep working. It can show an old name |
 | Old name | Stays in the history. Orders will keep the name at the time of the order (BR-07, M5). Products show the present approved name |
 | Same name as another shop | Allowed. The admin sees shops with the same name (without accents) before deciding |
 | Description | Public at once, plain text. The history records that it changed, not the old text. An admin can only suspend |
 
 While the first application waits, nothing can be edited. After a rejection, a new application replaces name and description.
+
+### Slug of a shop
+
+**Accepted** (owner, 2027-01-02). Code: [Slug](../backend/src/main/java/com/cun/ecommerce/seller/internal/domain/Slug.java), `OwnShopService`.
+
+1. From the first name: lower case, without accents, `đ` becomes `d`. Every other run of characters than `a-z` and `0-9` becomes one `-`; none at the beginning or the end.
+2. At most 60 characters, the ending included.
+3. If it is free, it is used as it is: `tiem-may-an`.
+4. If it is taken, it gets an ending of 6 random characters from `a-z0-9`: `tiem-may-an-k7m2qx`.
+5. If nothing is left of the name, such as with emoji or Chinese characters only: `shop-` and an ending.
+6. The unique key decides, not a question before. `INSERT … ON CONFLICT DO NOTHING` waits for somebody who is just storing the same slug and then returns no row, without an error that would end the transaction. At most 6 attempts, then 500 and nothing is stored.
+7. Nothing else goes into it: no email address, account ID or other personal data. Only the name, which is public anyway, and chance.
+8. It stays from the first application on, also after a rejection with another name. A shop that waits or was rejected keeps its slug; nothing gives it back in the MVP.
+
+Price of rule 8: somebody can hold a good slug with an application that is never approved. One account holds at most one.
 
 ## 6. Seller rights and sessions
 
@@ -384,7 +399,7 @@ Accepted too: after suspending and reinstating a shop, a valid seller session wo
 | `CurrentUser` as a parameter of any controller that needs a login | `common`, `CurrentUserParameter` |
 | Checks and locks for other modules | [IdentityApi](../backend/src/main/java/com/cun/ecommerce/identity/IdentityApi.java), `AccountRights` |
 
-No production code calls `IdentityApi` yet: the first will be M3-02. Tests stand for the approval of a shop. **Left for M3-03:** everything with a shop (suspended, reinstated, 409 `OWN_SHOP`, `SHOP_SUSPENDED`). **Left for M3-05:** SE-02 in a real browser with two tabs.
+Until M3-02 no production code called `IdentityApi`; now `seller` calls `requireCustomer`. Tests stand for the approval of a shop. **Left for M3-03:** everything with a shop (suspended, reinstated, 409 `OWN_SHOP`, `SHOP_SUSPENDED`). **Left for M3-05:** SE-02 in a real browser with two tabs.
 
 Details that this plan did not name:
 
@@ -416,6 +431,17 @@ On 2027-01-01, on the machine of the owner, with PostgreSQL 18.7.
 **Deliberate faults:** 15 of 15 found, each alone on a copy ([list](TESTING_STRATEGY.md#break-it-on-purpose)).
 
 **Rollback, with both JARs on one database:** V9 changed no account, session, role or version. The JAR of M2 then ran on V9: health, login, name, address, password change, registration, and the INSERT of the first admin as `cun_app`. The limit is real: after SELLER was granted, an open **customer** session was a seller under the JAR of M2, and a customer again under the new one. So the **database** is compatible, the **rights are not**: [steps for going back](DEVELOPMENT_WORKFLOW.md#back-to-a-version-before-m3-01).
+
+### Accepted limits of M3-01
+
+Owner, 2027-01-02, with the approval of the merge. E4 and E5 are implemented and verified **in the scope of M3-01**; what depends on a shop or a browser is [left for later tasks](#left-for-later-tasks).
+
+1. A session that is stolen after the login of a seller has the rights of a seller (R-22).
+2. `cun_app` can INSERT the missing attribute into a session of M2. The application is the main guard.
+3. The JAR of M2 works on V9 in the functions that were tried, but does not keep E4.
+4. Going back to M2 after the first SELLER role: stop the traffic, stop the backends, end all sessions, never mix versions ([steps](DEVELOPMENT_WORKFLOW.md#back-to-a-version-before-m3-01)).
+5. The procedure that ends all sessions is **open**. It must be approved and tried before the first shop is approved outside of development.
+6. The one failure of `test-stack-failures.ps1` with the Mailpit image is in the [backlog](RISK_REGISTER.md#maintenance-backlog). Its cause is not proven.
 
 ### Left for later tasks
 
@@ -758,7 +784,7 @@ All: `id uuid` version 7 unless a natural key is named, `created_at` not null, c
 | Table | Columns, constraints, indexes | Rights and life |
 |---|---|---|
 | `user_role` (M2) | New: `grant_id` not null, UQ, default random. Existing rows and the code of M2, which does not know the column, get one by themselves | Unchanged |
-| `shop` | `owner_user_id` FK, **UQ**; `slug` UQ; `name` 3–60; `description` 0–1000; `status` CHECK of 4; `decision_reason` null; `proposed_name` null; `name_review` null or PENDING, REJECTED; `name_review_reason` null; `review_revision` ≥ 1; `version` ≥ 0; `updated_at`. CHECK: proposal and its state exist together. Index `(status, created_at)`; partial index where a name is PENDING | INSERT; UPDATE without `id`, `owner_user_id`, `created_at`. Never deleted |
+| `shop` | `owner_user_id` FK, **UQ**; `slug` UQ; `name` 3–60; `description` 0–1000; `status` CHECK of 4; `decision_reason` null; `proposed_name` null; `name_review` null or PENDING, REJECTED; `name_review_reason` null; `review_revision` ≥ 1; `version` ≥ 0; `updated_at`. CHECK: proposal and its state exist together. Index `(status, created_at)`; partial index where a name is PENDING | INSERT of owner, slug, name, description; UPDATE without `id`, `owner_user_id`, `slug`, `created_at`. Never deleted |
 | `shop_history` | `shop_id` FK; `action`; `from_status`, `to_status`; `review_revision`; `name` null; `reason` null; `actor_id`. Index `(shop_id, created_at)` | INSERT only |
 | `category` | `parent_id`, `parent_level` null; `level` 1–3; UQ `(id, level)`; `name` 1–60; `slug` UQ, fixed; `position`; `version`. UQ `(parent_id, lower(name))` with NULLS NOT DISTINCT | INSERT, UPDATE of changeable columns, DELETE. Deleted only without children and products: the foreign keys refuse |
 | `category_attribute` | `category_id` FK; `code` 1–40 `a-z0-9_`; `label` 1–60; `type`; `required`; `variant_option` only with SELECT; `position`; `retired`. UQ `(category_id, code)` | INSERT, UPDATE of 4 columns. Falls with its category (CASCADE) |
@@ -829,6 +855,47 @@ They are ordinary foreign keys with several columns. The helper columns let the 
 | Query | Product by ID **and** shop ID; children through the product that was found |
 | Request | No shop ID is accepted; it comes from the account of the session |
 | Limit | PostgreSQL does not know who is logged in. A query without the shop ID would read foreign rows; only PR-02 finds that. Row-level security was not chosen: one database user for all, and a second place for rules |
+
+### What M3-02 adds
+
+| Part | Place |
+|---|---|
+| Tables, constraints, rights, names for the audit log | [V10](../backend/src/main/resources/db/migration/V10__create_shops.sql), [explained](DATABASE_DESIGN.md#shop-and-shop_history) |
+| Application, also after a rejection; own shop | `OwnShopService` and `Shops` in `seller` |
+| `POST /shop-applications`, `GET /seller/shop` | `OwnShopController`, [contract](API_CONTRACT.md#apply-for-a-shop) |
+
+Details that this plan did not name, accepted by the owner on 2027-01-02 ([list](M3_DECISIONS.md#details-of-m3-02)):
+
+- **History of an application:** one action `APPLIED`. `from_status` is empty for the first one and `REJECTED` for another one.
+- **Applying again clears `decision_reason`.** So a waiting shop has no reason, a rejected or suspended one always has one, and a constraint checks it. The old reason stays in `shop_history`.
+- **The application cannot change the slug either**, not only ID, owner and creation. And it can only insert a shop that waits: it has no right to insert a state, revision or version.
+- **V10 knows the actions of M3-03 and M3-04** with their transitions, because no other migration for shops is planned.
+- **Fields without a value are missing** in the answer instead of `null`.
+- There is no public `SellerApi` yet. The first module that needs one is `catalog`.
+
+**Two applications at once.** The account is locked only `FOR SHARE`, so both pass the check. Both see that there is no shop: a row that does not exist cannot be locked. The unique key of the owner decides at the `INSERT`; the second one waits there, gets no row, finds the shop of the first and answers 409. An application after a rejection locks the row that exists, so the second one sees `PENDING`.
+
+**For M3-03:** another application keeps `created_at`. With the queue of [section 13](#13-api) "oldest first", a shop that applies again comes before shops that applied meanwhile. Decide there whether that is wanted.
+
+### Results of M3-02
+
+On 2027-01-02, on the machine of the owner, with PostgreSQL 18.7. One complete run passed with 614 fast tests and 893 with PostgreSQL, none skipped. Afterwards only two test classes changed, now 895; both passed on their own. **The complete run with all 895 was stopped for lack of memory**, so CI has to show it.
+
+| ID | Proven | Open |
+|---|---|---|
+| SH-01 | 10 applications of one account at once, 20 rounds with a new account each: one 201, nine 409, one shop, one history entry, no 500. Also with all ten held at their `INSERT` by a row that is not committed, which is then kept or undone. The constraint alone, with plain SQL in all four states | — |
+| DB-01 | Exact list of rights; 23 statements refused with `42501`; each rule of both tables refuses a row that is accepted without it; V9 to V10 changes no row of M2 or M3-01 | — |
+| Applying again | 10 at once for a rejected shop, 10 rounds: one 201, one new revision, old history unchanged | The rejection itself was written with SQL: M3-03 |
+| Same name | 10 accounts at once, 5 rounds: ten 201, ten slugs. Endings that are taken, also at the same moment; six attempts, then nothing is stored | — |
+| With an account that changes | Lock, new version or removed role before the check in the transaction: refused, nothing stored. Application first: complete, and a reset or password change waits for it. 10 rounds without a fixed order: no deadlock | — |
+| Who | Guest, ended login, wrong role, missing CSRF token, foreign shop, also for an admin: refused or 404 | — |
+| Privacy | Name, description and reason only in the two tables; not in logs, also at DEBUG, or in `audit_log` | — |
+
+**What the parallel tests do not prove:** they start together, but nobody forces every possible order. Without the constraint they fail here; on another machine they might pass. That is why the constraint has its own test.
+
+**Deliberate faults:** 15 of 15 found, each alone on a copy, the control passed ([list](TESTING_STRATEGY.md#break-it-on-purpose)). One of them first failed only by a timeout, because a filter hides the missing check in every simple request. The test that seemed to cover it was empty; it now calls the service directly.
+
+**Rollback, with three JARs on one database:** V10 changed no row of the seven tables with accounts, roles, addresses, links, audit entries and sessions. Then a shop was created with the new JAR. The JARs of M3-01 and of M2 both ran on V10: health, login, logout, name, address, password change, registration. They answer 403 for the addresses of shops. Shop and history stayed the same, and the new JAR found them again. An account that was made with the JAR of M2 could then apply, with an ending because the slug was taken. **Not tried:** password reset and the command for the first admin. The [limit of M2](#accepted-limits-of-m3-01) for sellers stays.
 
 ### Migrations
 
@@ -1361,7 +1428,7 @@ The rules of [TESTING_STRATEGY.md](TESTING_STRATEGY.md) apply. Levels: U without
 
 ## 16. Tasks
 
-**Accepted as the plan (E16); none has started.** Each one needs its own brief from the owner. Each task is one pull request with its own review; heavy suites run one after another. Effort is relative: S, M, L. For all: rollback is reverting the pull request, migrations only add and stay; documents, OpenAPI and Learning Guide are updated in the same change.
+**Accepted as the plan (E16);** progress is in [TASKS.md](TASKS.md). Each one needs its own brief from the owner. Each task is one pull request with its own review; heavy suites run one after another. Effort is relative: S, M, L. For all: rollback is reverting the pull request, migrations only add and stay; documents, OpenAPI and Learning Guide are updated in the same change.
 
 **Slice A: seller and shop**
 
