@@ -74,6 +74,40 @@ export type NewPasswordRequest = {
     token: string;
 };
 
+export type OwnShop = {
+    /**
+     * The last reason of an admin. Missing while an application waits.
+     */
+    decisionReason?: string;
+    description: string;
+    name: string;
+    /**
+     * Present together with `proposedName`.
+     */
+    nameReview?: 'PENDING' | 'REJECTED';
+    /**
+     * Only if the proposed name was rejected.
+     */
+    nameReviewReason?: string;
+    /**
+     * Another name that is not public. Missing if there is none.
+     */
+    proposedName?: string;
+    /**
+     * Counts the applications and proposed names. An admin decides about one of them.
+     */
+    reviewRevision: number;
+    /**
+     * For the address of the public page, which exists only while the shop is ACTIVE. Never changes.
+     */
+    slug: string;
+    status: 'PENDING' | 'ACTIVE' | 'REJECTED' | 'SUSPENDED';
+    /**
+     * Counts every change of the shop.
+     */
+    version: number;
+};
+
 export type PasswordChangeRequest = {
     /**
      * At most 72 bytes in UTF-8 after NFC. Never trimmed.
@@ -128,6 +162,17 @@ export type RegisterRequest = {
      * Spaces at the ends are removed and letters become lower case.
      */
     email: string;
+};
+
+export type ShopApplicationRequest = {
+    /**
+     * Up to 1000 characters, counted like the name. Plain text with line breaks. May be empty.
+     */
+    description: string;
+    /**
+     * 3 to 60 characters (Unicode code points) after NFC and without spaces at the ends.
+     */
+    name: string;
 };
 
 export type User = {
@@ -776,3 +821,99 @@ export type ChangePasswordResponses = {
 };
 
 export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
+export type OwnShopData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/seller/shop';
+};
+
+export type OwnShopErrors = {
+    /**
+     * UNAUTHENTICATED: nobody is logged in, or the login has ended during this request.
+     */
+    401: Problem;
+    /**
+     * NOT_FOUND: the account has never applied for a shop.
+     */
+    404: Problem;
+    /**
+     * NOT_ACCEPTABLE
+     */
+    406: Problem;
+    /**
+     * INTERNAL_ERROR
+     */
+    500: Problem;
+};
+
+export type OwnShopError = OwnShopErrors[keyof OwnShopErrors];
+
+export type OwnShopResponses = {
+    /**
+     * The shop.
+     */
+    200: OwnShop;
+};
+
+export type OwnShopResponse = OwnShopResponses[keyof OwnShopResponses];
+
+export type ApplyForShopData = {
+    body: ShopApplicationRequest;
+    headers: {
+        /**
+         * The value of the cookie XSRF-TOKEN, which every answer to a GET request sets if it is missing.
+         */
+        'X-XSRF-TOKEN': string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/shop-applications';
+};
+
+export type ApplyForShopErrors = {
+    /**
+     * MALFORMED_REQUEST, or VALIDATION_FAILED with `errors`.
+     */
+    400: Problem;
+    /**
+     * UNAUTHENTICATED: nobody is logged in, or the login has ended during this request.
+     */
+    401: Problem;
+    /**
+     * ACCESS_DENIED: the account is no customer. CSRF_TOKEN_INVALID: get a new token and repeat once.
+     */
+    403: Problem;
+    /**
+     * NOT_ACCEPTABLE
+     */
+    406: Problem;
+    /**
+     * SHOP_EXISTS: the account has a shop, or an application that waits.
+     */
+    409: Problem;
+    /**
+     * CONTENT_TOO_LARGE: the body has more than 64 KiB.
+     */
+    413: Problem;
+    /**
+     * UNSUPPORTED_MEDIA_TYPE
+     */
+    415: Problem;
+    /**
+     * INTERNAL_ERROR
+     */
+    500: Problem;
+};
+
+export type ApplyForShopError = ApplyForShopErrors[keyof ApplyForShopErrors];
+
+export type ApplyForShopResponses = {
+    /**
+     * The shop, which now waits for a decision.
+     */
+    201: OwnShop;
+};
+
+export type ApplyForShopResponse = ApplyForShopResponses[keyof ApplyForShopResponses];

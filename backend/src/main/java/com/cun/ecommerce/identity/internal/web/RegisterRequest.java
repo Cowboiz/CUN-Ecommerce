@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.PlainText;
 import com.cun.ecommerce.identity.internal.application.EmailAddress;
 import com.cun.ecommerce.identity.internal.application.PasswordPolicy;
 import io.swagger.v3.oas.annotations.media.Schema;

@@ -128,7 +128,8 @@ Since M1-03 the filter chain denies every request that is not listed in [Securit
 |---|---|
 | Open to everybody: `GET /api/actuator/health` (only the status), `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `POST /api/v1/auth/password-reset-requests`, `POST /api/v1/auth/password-resets` | Public pages of the shop (M3) |
 | With a login: `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`, and below `/api/v1/me`: `PATCH` itself, `PUT /password`, `GET` and `POST /addresses`, `PUT` and `DELETE /addresses/{id}` | — |
-| Rules for customer, seller and admin exist and are tested (M2-04), but no endpoint needs one yet | With each endpoint, first in M3 |
+| Only with the role CUSTOMER: `POST /api/v1/shop-applications`. With any login: `GET /api/v1/seller/shop`, which reads only the shop of the account in the session (M3-02) | — |
+| Rules for seller and admin exist and are tested (M2-04), but no endpoint needs one yet | With each endpoint, first in M3-03 |
 | Everything else is denied: 401 for a guest, 403 with a login | Stays |
 | 401 and 403 use the [error format](API_CONTRACT.md#errors), without the reason for the denial | Stays |
 | A change without a valid CSRF token gets 403 before the login is checked. Only the header counts | Stays |

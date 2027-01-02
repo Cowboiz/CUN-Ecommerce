@@ -2,9 +2,9 @@
 
 Status: PostgreSQL and the overall model are **Accepted**; column-level details are finalised by the migration of each
 milestone. Since M1-04 the database has its roles and privileges ([section 8](#8-roles-and-privileges)), since M2-01 the tables `user_account` and `user_role`
-([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), since M2-04 [`audit_log`](#audit_log), since M2-05 [`password_reset_token`](#password_reset_token), and since M2-06 [`address`](#address). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
+([details](#user_account-and-user_role)), since M2-02 [`auth_throttle`](#auth_throttle), since M2-03 the [sessions](#sessions), since M2-04 [`audit_log`](#audit_log), since M2-05 [`password_reset_token`](#password_reset_token), since M2-06 [`address`](#address), and since M3-02 [`shop` and `shop_history`](#shop-and-shop_history). All other tables are only designed. ERD: [diagrams/erd.md](diagrams/erd.md).
 
-The 11 tables of M3 and the migrations V10 to V14 are **Accepted as a design** (owner, 2027-01-01), not created. V9 exists since M3-01. This file names them; columns, constraints, rights and the complete ERD are in [M3_PLAN.md](M3_PLAN.md#8-domain-and-tables) until each migration exists.
+The other 9 tables of M3 and the migrations V11 to V14 are **Accepted as a design** (owner, 2027-01-01), not created. V9 exists since M3-01, V10 since M3-02. This file names them; columns, constraints, rights and the complete ERD are in [M3_PLAN.md](M3_PLAN.md#8-domain-and-tables) until each migration exists.
 
 ## 1. Conventions
 
@@ -166,6 +166,25 @@ Implemented by [V7](../backend/src/main/resources/db/migration/V7__create_addres
 - Orders (M5) copy the address. They never point to this table, because here it can be changed and deleted.
 - Rollback: the application of M2-05 starts on this database and ignores the table ([AccountSchemaTests](../backend/src/test/java/com/cun/ecommerce/identity/AccountSchemaTests.java)). Dropping it loses the addresses of the users.
 
+### `shop` and `shop_history`
+
+Implemented by [V10](../backend/src/main/resources/db/migration/V10__create_shops.sql). Only `Shops` in the module `seller` uses them. Columns: [M3_PLAN.md](M3_PLAN.md#tables). What the database itself refuses:
+
+| Rule | How |
+|---|---|
+| Second shop of an account, in every state | `shop_owner_user_id_key`. The last protection when one account applies several times at once |
+| Two shops with one slug; another form than `tiem-may-an` or more than 60 characters | `shop_slug_key`, `shop_slug_form` |
+| Name, description or reason outside the limits L2 and L3, in characters, not bytes | `char_length` |
+| Rejected or suspended without a reason; waiting with one | `shop_decision_reason_fits`. An active shop may have one: that of the reinstatement |
+| Proposed name without its state, or the other way round; rejected name without a reason | `shop_name_review_complete`, `shop_name_review_reason_fits` |
+| History of a transition that [section 4](M3_PLAN.md#4-shop-lifecycle) does not know, or with a reason in the wrong place | `shop_history_transition`, `shop_history_reason_fits` |
+
+- **The database does not check that `shop` and the last row of its history agree.** The service writes both in one transaction.
+- Rights of `cun_app` on `shop`: SELECT, INSERT of owner, slug, name and description, UPDATE without ID, owner, slug and creation. So each new shop waits with revision 1, whatever the code does. Nothing can be deleted.
+- Rights on `shop_history`: SELECT and INSERT without ID and time, as for `audit_log`.
+- V10 also teaches `audit_log` the six decisions about shops and the target `SHOP`. Nothing writes them before M3-03: an application is no decision and is only in `shop_history`.
+- Rollback: the applications of M3-01 and M2 run on V10 and ignore both tables ([tried](M3_PLAN.md#results-of-m3-02)). Never drop them once a real account has applied.
+
 ### Registration
 
 [AccountInsertionImpl](../backend/src/main/java/com/cun/ecommerce/identity/internal/persistence/AccountInsertionImpl.java) writes account and role in one transaction, with `ON CONFLICT ON CONSTRAINT user_account_email_key DO NOTHING RETURNING id`. No row means "email taken". Every other violated constraint stays an error.
@@ -266,7 +285,7 @@ Every transaction takes locks in this order, which prevents deadlocks between th
 
 **A row is locked once, in the strongest mode that the transaction will need.** Taking `FOR SHARE` first and more later deadlocks as soon as two transactions do it. A count that decides about an insert needs an exclusive lock before it: `FOR SHARE` lets both count.
 
-Kinds of locks in M3: [M3_PLAN.md](M3_PLAN.md#10-transactions-and-locks). The order is a design; M3-01 is the first task that tests it with two modules.
+Kinds of locks in M3: [M3_PLAN.md](M3_PLAN.md#10-transactions-and-locks). The order is a design; M3-01 tested the accounts alone; the application for a shop (M3-02) is the first code that locks in two modules, account before shop.
 
 Bulk changes, such as hiding all products of a suspended shop, first lock the rows with `SELECT ... ORDER BY id FOR UPDATE`, because an
 `UPDATE` alone does not guarantee an order.

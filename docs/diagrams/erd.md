@@ -1,6 +1,6 @@
 # Entity Relationship Diagram
 
-Logical model. In the database: `user_account` and `user_role` (M2-01), `auth_throttle` (M2-02), `spring_session` and `spring_session_attributes` (M2-03), `audit_log` (M2-04), `password_reset_token` (M2-05), `address` (M2-06). `audit_log` has the drawn relation only in meaning, without a foreign key. `auth_throttle` has no relation on purpose: it knows only hashes. A session names its account inside a value, so the database knows no relation. Everything else is not implemented. The tables of M3 follow the design accepted on 2027-01-01, with all columns in [M3_PLAN.md](../M3_PLAN.md#8-domain-and-tables). Only key columns are shown; full constraints are in
+Logical model. In the database: `user_account` and `user_role` (M2-01), `auth_throttle` (M2-02), `spring_session` and `spring_session_attributes` (M2-03), `audit_log` (M2-04), `password_reset_token` (M2-05), `address` (M2-06), `shop` and `shop_history` (M3-02). `audit_log` has the drawn relation only in meaning, without a foreign key. `auth_throttle` has no relation on purpose: it knows only hashes. A session names its account inside a value, so the database knows no relation. Everything else is not implemented. The tables of M3 follow the design accepted on 2027-01-01, with all columns in [M3_PLAN.md](../M3_PLAN.md#8-domain-and-tables). Only key columns are shown; full constraints are in
 [DATABASE_DESIGN.md](../DATABASE_DESIGN.md#2-tables).
 
 ```mermaid

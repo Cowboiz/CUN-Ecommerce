@@ -50,6 +50,11 @@ class StoredValuesTests extends PasswordResetTestBase {
                         "address.ward: ward",
                         "password_reset_token.token_hash: hash of the open link",
                         "password_reset_token.token_hash: hash of the used link",
+                        "shop.decision_reason: reason of an admin",
+                        "shop.description: description of the shop",
+                        "shop.name: name of the shop",
+                        "shop_history.name: name of the shop",
+                        "shop_history.reason: reason of an admin",
                         // Ended sessions are gone: the first with the change of the password, the second when it was
                         // used again
                         // after the reset. The token of a guest exists only in the browser.
@@ -60,7 +65,7 @@ class StoredValuesTests extends PasswordResetTestBase {
                         // The hashes of the first two passwords are gone. Each was here before the next change.
                         "user_account.password_hash: hash of the third password");
         assertThat(openLinks()).isEqualTo(1);
-        // Both changes left an entry, the name and the address none.
+        // Both changes left an entry, the name, the address and the application for a shop none.
         assertThat(sql.queryForList("SELECT action FROM audit_log ORDER BY id", String.class))
                 .containsExactly("PASSWORD_CHANGED", "PASSWORD_RESET");
         assertThat(sql.queryForObject("SELECT count(*) FROM auth_throttle", Integer.class))
@@ -143,6 +148,19 @@ class StoredValuesTests extends PasswordResetTestBase {
         assertThat(send(browser, HttpMethod.POST, "/api/v1/me/addresses", address)
                         .status())
                 .isEqualTo(201);
+
+        var shop = Map.of(
+                "name", values.add("name of the shop", "Shop " + canary),
+                "description", values.add("description of the shop", "About " + canary));
+        assertThat(send(browser, HttpMethod.POST, "/api/v1/shop-applications", shop)
+                        .status())
+                .isEqualTo(201);
+        // Stands for an admin until M3-03.
+        var reason = values.add("reason of an admin", "Because " + canary);
+        sql.update("UPDATE shop SET status = 'REJECTED', decision_reason = ?", reason);
+        sql.update("""
+                INSERT INTO shop_history (shop_id, action, from_status, to_status, review_revision, reason, actor_id)
+                SELECT id, 'REJECTED', 'PENDING', 'REJECTED', 1, ?, owner_user_id FROM shop""", reason);
 
         var second = values.add("second password", "second" + canary);
         var change = Map.of("currentPassword", password, "newPassword", second);

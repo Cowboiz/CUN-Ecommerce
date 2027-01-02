@@ -1,5 +1,6 @@
 package com.cun.ecommerce.identity.internal.web;
 
+import com.cun.ecommerce.common.PlainText;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;

@@ -31,23 +31,23 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The application with a mail server on this computer. */
-abstract class PasswordResetTestBase extends LoginTestBase {
+public abstract class PasswordResetTestBase extends LoginTestBase {
 
     /**
      * A thread for each action that waits. The common pool of Java has one thread less than the computer has processors, and the
      * HTTP client needs it too: on a small computer the waiting actions stop each other.
      */
-    static final Executor THREADS = Executors.newVirtualThreadPerTaskExecutor();
+    protected static final Executor THREADS = Executors.newVirtualThreadPerTaskExecutor();
 
-    static final String SITE = "https://shop.example.test";
-    static final String NEW_PASSWORD = "seven-green-umbrellas";
-    static final MailServer MAIL = start();
+    protected static final String SITE = "https://shop.example.test";
+    protected static final String NEW_PASSWORD = "seven-green-umbrellas";
+    protected static final MailServer MAIL = start();
     private static final Pattern LINK = Pattern.compile(Pattern.quote(SITE) + "/reset-password#token=(\\S+)");
 
-    TransactionTemplate transaction;
+    protected TransactionTemplate transaction;
 
     @Autowired
-    void transactions(PlatformTransactionManager manager) {
+    protected void transactions(PlatformTransactionManager manager) {
         transaction = new TransactionTemplate(manager);
     }
 
@@ -60,7 +60,7 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     }
 
     @DynamicPropertySource
-    static void mailServer(DynamicPropertyRegistry registry) {
+    protected static void mailServer(DynamicPropertyRegistry registry) {
         registry.add("spring.mail.host", () -> "localhost");
         registry.add("spring.mail.port", MAIL::port);
         // EmailSenderTests checks the real value.
@@ -70,24 +70,24 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     }
 
     @BeforeEach
-    void noEmailsAndNoEntries() {
+    protected void noEmailsAndNoEntries() {
         MAIL.reset();
         owner.execute("TRUNCATE audit_log");
     }
 
-    Answer request(String email, String... headers) {
+    protected Answer request(String email, String... headers) {
         return request(new Browser(port), email, headers);
     }
 
-    static Answer request(Browser browser, String email, String... headers) {
+    protected static Answer request(Browser browser, String email, String... headers) {
         return post(browser, "password-reset-requests", Map.of("email", email), headers);
     }
 
-    static Answer reset(Browser browser, String token, String password) {
+    protected static Answer reset(Browser browser, String token, String password) {
         return post(browser, "password-resets", Map.of("token", token, "newPassword", password));
     }
 
-    Answer reset(String token, String password) {
+    protected Answer reset(String token, String password) {
         return reset(new Browser(port), token, password);
     }
 
@@ -100,7 +100,7 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     }
 
     /** Asks for a link and takes the token out of the email. */
-    String tokenFromEmail(int numberOfEmails) throws InterruptedException {
+    protected String tokenFromEmail(int numberOfEmails) throws InterruptedException {
         assertThat(request(EMAIL).status()).isEqualTo(202);
         var link = LINK.matcher(MAIL.await(numberOfEmails).text());
         assertThat(link.find()).as("the email has a link").isTrue();
@@ -108,7 +108,7 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     }
 
     /** A working link without an email, for tests that need many. */
-    String newToken(UUID owner) {
+    protected String newToken(UUID owner) {
         var bytes = new byte[32];
         new SecureRandom().nextBytes(bytes);
         var token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
@@ -120,33 +120,33 @@ abstract class PasswordResetTestBase extends LoginTestBase {
         return token;
     }
 
-    int openLinks() {
+    protected int openLinks() {
         return sql.queryForObject("SELECT count(*) FROM password_reset_token WHERE used_at IS NULL", Integer.class);
     }
 
-    int version() {
+    protected int version() {
         return sql.queryForObject("SELECT security_version FROM user_account WHERE id = ?", Integer.class, account);
     }
 
-    String storedHash() {
+    protected String storedHash() {
         return sql.queryForObject("SELECT password_hash FROM user_account WHERE id = ?", String.class, account);
     }
 
     /** Everything that a reset changes, to show that nothing has changed. */
-    List<Object> state() {
+    protected List<Object> state() {
         return List.of(
                 sql.queryForObject("SELECT a::text FROM user_account a WHERE id = ?", String.class, account),
                 sql.queryForList("SELECT t::text FROM password_reset_token t ORDER BY id", String.class),
                 entries());
     }
 
-    List<String> entries() {
+    protected List<String> entries() {
         return sql.queryForList(
                 "SELECT actor_type || ' ' || (actor_id = target_id) || ' ' || action || ' ' || details FROM audit_log",
                 String.class);
     }
 
-    static void await(String what, BooleanSupplier condition) throws InterruptedException {
+    protected static void await(String what, BooleanSupplier condition) throws InterruptedException {
         var end = System.nanoTime() + Duration.ofSeconds(20).toNanos();
         while (!condition.getAsBoolean() && System.nanoTime() < end) {
             Thread.sleep(10);
@@ -155,7 +155,7 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     }
 
     /** Until so many statements of the application wait for a lock of another transaction. */
-    void awaitWaiting(int statements) throws InterruptedException {
+    protected void awaitWaiting(int statements) throws InterruptedException {
         await(
                 statements + " statements wait",
                 () -> sql.queryForObject(
@@ -165,7 +165,7 @@ abstract class PasswordResetTestBase extends LoginTestBase {
     }
 
     /** The same inside a transaction of this test. */
-    void waitFor(int statements) {
+    protected void waitFor(int statements) {
         try {
             // From another connection, because this one is inside the transaction.
             var outside = CompletableFuture.runAsync(
@@ -183,12 +183,12 @@ abstract class PasswordResetTestBase extends LoginTestBase {
         }
     }
 
-    void lockAccount() {
+    protected void lockAccount() {
         sql.queryForList("SELECT id FROM user_account WHERE id = ? FOR NO KEY UPDATE", account);
     }
 
     /** Starts the actions one after another while the account is locked, so they get the lock in this order. */
-    List<Answer> whileLocked(List<Supplier<Answer>> actions, Runnable beforeCommit) {
+    protected List<Answer> whileLocked(List<Supplier<Answer>> actions, Runnable beforeCommit) {
         var running = transaction.execute(status -> {
             lockAccount();
             var started = new ArrayList<CompletableFuture<Answer>>();

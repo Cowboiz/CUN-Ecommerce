@@ -53,7 +53,7 @@ Every MVP requirement in [REQUIREMENTS.md](REQUIREMENTS.md) maps to one owning m
 
 ### Tests and tasks of M3
 
-Planned, **none written or run**. The tests are in [M3_PLAN.md](M3_PLAN.md#15-tests), the scenarios MS in [TESTING_STRATEGY.md](TESTING_STRATEGY.md#moderation-scenarios).
+The plan for all of M3; what has run is below the table. The tests are in [M3_PLAN.md](M3_PLAN.md#15-tests), the scenarios MS in [TESTING_STRATEGY.md](TESTING_STRATEGY.md#moderation-scenarios).
 
 | Requirement | Decisions | Tests | Tasks | Screens |
 |---|---|---|---|---|
@@ -75,7 +75,9 @@ Non-functional requirements: NFR-01 M5–M6; NFR-02 M8; NFR-03 every milestone; 
 UI milestone and M8; NFR-06 M1 and M8; NFR-07 M9; NFR-08 M1; NFR-09 every milestone.
 For M2, NFR-03 and NFR-06 are checked together in [M2_PRIVACY_VERIFICATION.md](M2_PRIVACY_VERIFICATION.md).
 
-FR-SEL-02 is **not** done. M3-01 has built and tested one part of it: a granted role gives rights only to a session that logs in afterwards ([results](M3_PLAN.md#results-of-m3-01)). The shop, its approval and its states follow in M3-02 and M3-03.
+FR-SEL-01 is **not** done. M3-02 has built and tested the application and the own shop: a second application is refused with 409 ([results](M3_PLAN.md#results-of-m3-02)). The new name of an approved shop follows in M3-04, the screens in M3-05.
+
+FR-SEL-02 is **not** done. M3-01 has built and tested one part of it: a granted role gives rights only to a session that logs in afterwards ([results](M3_PLAN.md#results-of-m3-01)). The approval and the other decisions follow in M3-03.
 
 State at the end of M2 ([report](M2_COMPLETION_REPORT.md#17-traceability)):
 

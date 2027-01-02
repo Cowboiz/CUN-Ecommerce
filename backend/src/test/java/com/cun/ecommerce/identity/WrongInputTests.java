@@ -47,16 +47,18 @@ class WrongInputTests extends PasswordResetTestBase {
     private static final String MALFORMED = "400 MALFORMED_REQUEST";
 
     /** Without the token of a link and the email address, which depend on the request. */
-    private static final Map<String, String> VALID = Map.of(
-            "password", PASSWORD,
-            "currentPassword", PASSWORD,
-            "newPassword", NEW_PASSWORD,
-            "displayName", "An",
-            "recipient", "An",
-            "phone", "0912345678",
-            "province", "A",
-            "ward", "B",
-            "street", "C");
+    private static final Map<String, String> VALID = Map.ofEntries(
+            Map.entry("password", PASSWORD),
+            Map.entry("currentPassword", PASSWORD),
+            Map.entry("newPassword", NEW_PASSWORD),
+            Map.entry("displayName", "An"),
+            Map.entry("recipient", "An"),
+            Map.entry("phone", "0912345678"),
+            Map.entry("province", "A"),
+            Map.entry("ward", "B"),
+            Map.entry("street", "C"),
+            Map.entry("name", "Shop"),
+            Map.entry("description", "Text"));
 
     private final String canary = "canary" + UUID.randomUUID().toString().replace("-", "");
     private UUID address;
@@ -87,7 +89,7 @@ class WrongInputTests extends PasswordResetTestBase {
 
     @Test
     void contractHasBodies() throws IOException {
-        assertThat(bodies()).hasSizeGreaterThanOrEqualTo(8);
+        assertThat(bodies()).hasSizeGreaterThanOrEqualTo(9);
     }
 
     @ParameterizedTest(name = "{0} {1}")
@@ -203,6 +205,9 @@ class WrongInputTests extends PasswordResetTestBase {
             // The only value that may be missing. The others are texts here.
             return kind.equals("null") ? ACCEPTED : MALFORMED;
         }
+        if (field.equals("description") && kind.equals("empty")) {
+            return ACCEPTED;
+        }
         if (field.equals("token") && !kind.equals("null")) {
             return "400 RESET_LINK_INVALID";
         }
@@ -234,7 +239,7 @@ class WrongInputTests extends PasswordResetTestBase {
 
     /** The state in which every request with good values works, whatever the request before has done. */
     private void prepare() {
-        owner.execute("TRUNCATE auth_throttle, password_reset_token, address, audit_log");
+        owner.execute("TRUNCATE auth_throttle, password_reset_token, address, audit_log, shop_history, shop");
         owner.update("DELETE FROM user_role WHERE user_id <> ?", account);
         owner.update("DELETE FROM user_account WHERE id <> ?", account);
         sql.update("UPDATE user_account SET password_hash = ? WHERE id = ?", HASH, account);
@@ -267,7 +272,9 @@ class WrongInputTests extends PasswordResetTestBase {
         return List.of(
                 state(),
                 sql.queryForObject("SELECT count(*) FROM user_account", Integer.class),
-                sql.queryForList("SELECT a::text FROM address a ORDER BY id", String.class));
+                sql.queryForList("SELECT a::text FROM address a ORDER BY id", String.class),
+                sql.queryForList("SELECT s::text FROM shop s", String.class),
+                sql.queryForList("SELECT h::text FROM shop_history h", String.class));
     }
 
     /**

@@ -137,7 +137,7 @@ Password change answers with 204, a new session cookie and without `XSRF-TOKEN`,
 
 ### M3 — Sellers and catalog
 
-**Accepted as a design** (owner, 2027-01-01), not built. Bodies, errors, locks and audit entries are in [M3_PLAN.md](M3_PLAN.md#13-api). For all changes: the old `version`, or the revision for a decision, is sent in the body, or in the address for an upload and `DELETE`, never as `ETag` (E7).
+**Accepted as a design** (owner, 2027-01-01). Only the first two endpoints have code ([M3-02](#apply-for-a-shop)). Bodies, errors, locks and audit entries are in [M3_PLAN.md](M3_PLAN.md#13-api). For all changes: the old `version`, or the revision for a decision, is sent in the body, or in the address for an upload and `DELETE`, never as `ETag` (E7).
 
 | Endpoint | Access | Requirement |
 |---|---|---|
@@ -227,6 +227,34 @@ Reject, suspend and reinstate also need `reason`. Suspend needs no revision: it 
 
 The answer to a seller's edit includes `materialChange`, `moderationStatus` and `visible`, so that the editor can explain the effect. The seller's
 client cannot set any of them.
+
+### Apply for a shop
+
+`POST /shop-applications` for the first application and for another one after a rejection. Exact types: [openapi.json](openapi.json).
+
+```json
+{ "name": "Tiệm May An", "description": "Quần áo may đo." }
+```
+
+Both fields are required; the description may be empty. Both are stored in NFC and without white space at the ends, and then counted in Unicode code points. Everything else, such as an owner, a state or a slug, is ignored like every unknown field.
+
+Answer 201 with `Location: /api/v1/seller/shop` and the own shop:
+
+```json
+{
+  "name": "Tiệm May An", "slug": "tiem-may-an", "description": "Quần áo may đo.",
+  "status": "PENDING", "reviewRevision": 1, "version": 0
+}
+```
+
+| Answer | When |
+|---|---|
+| 409 `SHOP_EXISTS` | The account has a shop that waits, is active or is suspended. Also for all but one of several applications at once |
+| 403 `ACCESS_DENIED` | The account has not the role CUSTOMER, for example an admin without it |
+| 401 `UNAUTHENTICATED` | Guest, or the login ended while the request was running: nothing is stored |
+
+`GET /seller/shop` gives the same object in every state, 404 `NOT_FOUND` if the account has never applied. It needs a login, not the role SELLER. `decisionReason`, `proposedName`, `nameReview` and `nameReviewReason` are **missing** when they have no value, never `null`. The answer never says who decided.
+An application changes no role and no session: [only a login after the approval](M3_PLAN.md#6-seller-rights-and-sessions) gives the rights of a seller.
 
 ### Request a password reset
 

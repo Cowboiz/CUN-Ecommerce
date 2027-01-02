@@ -29,7 +29,14 @@ class ModuleArchitectureTests {
         assertThat(RULES.violations(modules)).isEmpty();
         // Not vacuous: the modules and the dependency that exist are really seen.
         assertThat(modules.stream().map(ApplicationModule::getIdentifier).map(Object::toString))
-                .contains("audit", "common", "config", "identity");
+                .contains("audit", "common", "config", "identity", "seller");
+        assertThat(modules.getModuleByName("seller")
+                        .orElseThrow()
+                        .getDirectDependencies(modules)
+                        .uniqueModules())
+                .containsExactlyInAnyOrder(
+                        modules.getModuleByName("common").orElseThrow(),
+                        modules.getModuleByName("identity").orElseThrow());
         assertThat(modules.getModuleByName("config")
                         .orElseThrow()
                         .getDirectDependencies(modules)

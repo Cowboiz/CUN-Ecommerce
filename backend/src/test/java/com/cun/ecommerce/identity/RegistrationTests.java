@@ -92,14 +92,16 @@ class RegistrationTests {
     @BeforeEach
     void emptyTables() {
         owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
-        owner.execute("TRUNCATE user_account, user_role, password_reset_token, address, auth_throttle");
+        owner.execute(
+                "TRUNCATE user_account, user_role, password_reset_token, address, shop_history, shop, auth_throttle");
         api = new ApiClient(port);
     }
 
     @AfterAll
     static void cleanUp(@Autowired Flyway flyway) throws Exception {
         new JdbcTemplate(flyway.getConfiguration().getDataSource())
-                .execute("TRUNCATE user_account, user_role, password_reset_token, address, auth_throttle");
+                .execute(
+                        "TRUNCATE user_account, user_role, password_reset_token, address, shop_history, shop, auth_throttle");
         TestDatabase.assertControlDatabaseIsUntouched();
     }
 

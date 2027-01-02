@@ -54,7 +54,7 @@ class UserAccountRepositoryTests {
     @AfterEach
     void removeAccounts() {
         new JdbcTemplate(flyway.getConfiguration().getDataSource())
-                .execute("TRUNCATE user_account, user_role, password_reset_token, address");
+                .execute("TRUNCATE user_account, user_role, password_reset_token, address, shop_history, shop");
     }
 
     @AfterAll

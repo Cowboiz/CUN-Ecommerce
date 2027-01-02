@@ -37,46 +37,46 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** One application for all tests of login and sessions, with the settings of production: no profile, so secure cookies. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "cun.identity.password-hashing.max-wait=60s")
-abstract class LoginTestBase {
+public abstract class LoginTestBase {
 
-    static final String EMAIL = "an@example.test";
-    static final String PASSWORD = "violet-kettle-on-a-boat";
+    protected static final String EMAIL = "an@example.test";
+    protected static final String PASSWORD = "violet-kettle-on-a-boat";
     /** The lowest cost, because most tests are not about the calculation. */
-    static final String HASH = hash(PASSWORD);
+    protected static final String HASH = hash(PASSWORD);
 
     @LocalServerPort
-    int port;
+    protected int port;
 
     @Autowired
-    JdbcTemplate sql;
+    protected JdbcTemplate sql;
 
     @Autowired
-    Flyway flyway;
+    protected Flyway flyway;
 
     @Autowired
-    AttemptCounter counter;
+    protected AttemptCounter counter;
 
     @MockitoSpyBean
-    PasswordHasher passwords;
+    protected PasswordHasher passwords;
 
     @MockitoSpyBean
-    LoginService logins;
+    protected LoginService logins;
 
     /** Runs normally, unless a test stops it between the commit and the new session. */
     @MockitoSpyBean
-    ProfileService profile;
+    protected ProfileService profile;
 
-    JdbcTemplate owner;
-    UUID account;
-    Browser browser;
+    protected JdbcTemplate owner;
+    protected UUID account;
+    protected Browser browser;
 
     @DynamicPropertySource
-    static void databaseOfThisRun(DynamicPropertyRegistry registry) {
+    protected static void databaseOfThisRun(DynamicPropertyRegistry registry) {
         TestDatabase.register(registry);
     }
 
     @BeforeEach
-    void oneAccount() {
+    protected void oneAccount() {
         owner = new JdbcTemplate(flyway.getConfiguration().getDataSource());
         empty(owner);
         account = account(EMAIL, HASH);
@@ -84,21 +84,21 @@ abstract class LoginTestBase {
     }
 
     @AfterAll
-    static void cleanUp(@Autowired Flyway flyway) throws Exception {
+    protected static void cleanUp(@Autowired Flyway flyway) throws Exception {
         empty(new JdbcTemplate(flyway.getConfiguration().getDataSource()));
         TestDatabase.assertControlDatabaseIsUntouched();
     }
 
     private static void empty(JdbcTemplate owner) {
         owner.execute(
-                "TRUNCATE user_account, user_role, password_reset_token, address, auth_throttle, spring_session, spring_session_attributes");
+                "TRUNCATE user_account, user_role, password_reset_token, address, shop_history, shop, auth_throttle, spring_session, spring_session_attributes");
     }
 
-    static String hash(String password) {
+    protected static String hash(String password) {
         return "{bcrypt}" + new BCryptPasswordEncoder(4).encode(password);
     }
 
-    UUID account(String email, String hash) {
+    protected UUID account(String email, String hash) {
         var id = sql.queryForObject(
                 "INSERT INTO user_account (id, email, password_hash, display_name) VALUES (uuidv7(), ?, ?, 'An') RETURNING id",
                 UUID.class,
@@ -109,7 +109,7 @@ abstract class LoginTestBase {
     }
 
     /** As a password reset will do it (V1 and V2 in M2_PLAN.md). */
-    void changePassword(String hash) {
+    protected void changePassword(String hash) {
         assertThat(sql.update(
                         "UPDATE user_account SET password_hash = ?, security_version = security_version + 1 WHERE id = ?",
                         hash,
@@ -118,7 +118,7 @@ abstract class LoginTestBase {
     }
 
     /** As the frontend: asks for a token first if there is none. */
-    static Answer send(Browser browser, HttpMethod method, String path, Object body) {
+    protected static Answer send(Browser browser, HttpMethod method, String path, Object body) {
         if (browser.token() == null) {
             browser.me();
         }
@@ -126,15 +126,15 @@ abstract class LoginTestBase {
                 method, path, body == null ? null : JsonMapper.shared().writeValueAsString(body));
     }
 
-    void setStatus(String status) {
+    protected void setStatus(String status) {
         sql.update("UPDATE user_account SET status = ? WHERE id = ?", status, account);
     }
 
-    int sessions() {
+    protected int sessions() {
         return sql.queryForObject("SELECT count(*) FROM spring_session", Integer.class);
     }
 
-    Object sessionValue(String name) {
+    protected Object sessionValue(String name) {
         return new DeserializingConverter()
                 .convert(sql.queryForObject(
                         "SELECT attribute_bytes FROM spring_session_attributes WHERE attribute_name = ?",
@@ -142,7 +142,7 @@ abstract class LoginTestBase {
                         name));
     }
 
-    void setSessionValue(String name, Object value) {
+    protected void setSessionValue(String name, Object value) {
         assertThat(owner.update(
                         "UPDATE spring_session_attributes SET attribute_bytes = ? WHERE attribute_name = ?",
                         new SerializingConverter().convert(value),
@@ -151,30 +151,30 @@ abstract class LoginTestBase {
     }
 
     /** Scope and number, in this order. */
-    List<String> attempts() {
+    protected List<String> attempts() {
         return sql.queryForList(
                 "SELECT scope || ' ' || attempts FROM auth_throttle ORDER BY scope, attempts", String.class);
     }
 
-    static void assertLoggedIn(Answer answer) {
+    protected static void assertLoggedIn(Answer answer) {
         assertThat(answer.status()).as(answer.body()).isEqualTo(200);
         assertThat(answer.json()).containsOnlyKeys("id", "email", "displayName", "roles");
     }
 
-    static void assertRefused(Answer answer, int status, String code) {
+    protected static void assertRefused(Answer answer, int status, String code) {
         assertThat(answer.status()).as(answer.body()).isEqualTo(status);
         assertThat(answer.json()).containsEntry("code", code).containsEntry("requestId", answer.requestId());
     }
 
     /** The Set-Cookie headers with "ID" instead of session IDs and tokens, so that no failure prints one. */
-    static List<String> cookiesOf(Answer answer) {
+    protected static List<String> cookiesOf(Answer answer) {
         return answer.headers().getOrEmpty(HttpHeaders.SET_COOKIE).stream()
                 .map(cookie -> cookie.replaceAll("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "ID"))
                 .toList();
     }
 
     /** Without printing the text or the secrets. */
-    static void assertHidden(CharSequence text, String... secrets) {
+    protected static void assertHidden(CharSequence text, String... secrets) {
         for (int i = 0; i < secrets.length; i++) {
             assertThat(secrets[i]).as("secret %d exists", i).isNotNull();
             assertThat(text.toString().contains(secrets[i]))
@@ -184,17 +184,17 @@ abstract class LoginTestBase {
     }
 
     /** Without printing the values. */
-    static void assertDifferent(String first, String second) {
+    protected static void assertDifferent(String first, String second) {
         assertThat(first != null && second != null).as("both exist").isTrue();
         assertThat(first.equals(second)).as("same value").isFalse();
     }
 
-    interface Numbered<T> {
+    protected interface Numbered<T> {
         T run(int number) throws Exception;
     }
 
     /** All start together. */
-    static <T> List<T> parallel(int size, Numbered<T> action) throws Exception {
+    protected static <T> List<T> parallel(int size, Numbered<T> action) throws Exception {
         var start = new CyclicBarrier(size);
         try (var threads = Executors.newFixedThreadPool(size)) {
             var tasks = IntStream.range(0, size)
